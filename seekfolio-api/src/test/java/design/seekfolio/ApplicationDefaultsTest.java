@@ -76,6 +76,16 @@ class ApplicationDefaultsTest {
     }
 
     @Test
+    void readApiTrustsOnlyTheConnectionAndOneCorsOrigin() {
+        assertThat(resolver.getProperty("seekfolio.api.trust-forwarded"))
+                .as("X-Forwarded-For is spoofable: it is read only when the owner says a proxy sets it")
+                .isEqualTo("false");
+        assertThat(resolver.getProperty("seekfolio.api.cors-origin")).isEqualTo("http://localhost:8080");
+        assertThat(resolver.getProperty("seekfolio.api.rate-limit.burst")).isEqualTo("30");
+        assertThat(resolver.getProperty("seekfolio.api.rate-limit.requests-per-minute")).isEqualTo("60");
+    }
+
+    @Test
     void serverPortIsFixedAt8081() {
         assertThat(resolver.getProperty("server.port")).isEqualTo("8081");
     }

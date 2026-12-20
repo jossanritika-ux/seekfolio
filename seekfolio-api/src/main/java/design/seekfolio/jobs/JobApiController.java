@@ -1,0 +1,181 @@
+package design.seekfolio.jobs;
+
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.HashMap;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import jakarta.servlet.http.HttpServletRequest;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.http.CacheControl;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.CrossOrigin;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestMethod;
+import org.springframework.web.bind.annotation.RestController;
+
+/**
+ * {@code GET /api/jobs}: every open posting plus how the last crawl went, in the shape of spec §4.1.
+ *
+ * <p>The body is built from the store and kept in memory. Each request does one single-row read of the
+ * stored {@link CrawlStatus}; the body is rebuilt only when that crawl's {@code fetchedAt} changed (or
+ * the kept copy is older than {@code seekfolio.api.cache-max-age}, so a closure made outside a crawl
+ * still shows up). If the store cannot be read, the last good body is served with its own
+ * {@code fetchedAt}, which is how stale data stays honest. The ETag is a strong hash of the body and
+ * {@code If-None-Match} is honoured with 304.
+ *
+ * <p>Requests are rationed per client address by a token bucket. Only the one configured origin may
+ * read the response from another origin, and only by GET.
+ */
+@RestController
+@RequestMapping("/api/jobs")
+@CrossOrigin(origins = "${seekfolio.api.cors-origin:http://localhost:8080}", methods = RequestMethod.GET,
+        allowedHeaders = "If-None-Match", exposedHeaders = {"ETag", "Retry-After"})
+public class JobApiController {
+
+    private static final Logger LOG = LoggerFactory.getLogger(JobApiController.class);
+    private static final ObjectMapper JSON = new ObjectMapper();
+
+    private final JobRepository jobs;
+    private final CrawlStatusRepository statuses;
+    private final ApiProperties properties;
+    private final Clock clock;
+    private final RateLimiter limiter;
+    private volatile Snapshot current;
+
+    public JobApiController(JobRepository jobs, CrawlStatusRepository statuses, ApiProperties properties, Clock clock) {
+        this.jobs = jobs;
+        this.statuses = statuses;
+        this.properties = properties;
+        this.clock = clock;
+        this.limiter = new RateLimiter(properties.rateLimit(), clock);
+    }
+
+    @GetMapping
+    public ResponseEntity<byte[]> list(
+            HttpServletRequest request,
+            @RequestHeader(value = HttpHeaders.IF_NONE_MATCH, required = false) String ifNoneMatch) {
+        long wait = limiter.tryAcquire(clientAddress(request));
+        if (wait > 0) {
+            return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                    .header(HttpHeaders.RETRY_AFTER, Long.toString(wait)).build();
+        }
+        Snapshot snapshot = snapshot();
+        if (matches(ifNoneMatch, snapshot.etag())) {
+            return ResponseEntity.status(HttpStatus.NOT_MODIFIED)
+                    .eTag(snapshot.etag()).cacheControl(CacheControl.noCache()).build();
+        }
+        return ResponseEntity.ok()
+                .eTag(snapshot.etag()).cacheControl(CacheControl.noCache())
+                .contentType(MediaType.APPLICATION_JSON).body(snapshot.body());
+    }
+
+    /** The connection's address; {@code X-Forwarded-For} (its last entry, the one our proxy added) only when trusted. */
+    private String clientAddress(HttpServletRequest request) {
+        if (properties.trustForwarded()) {
+            String forwarded = request.getHeader("X-Forwarded-For");
+            if (forwarded != null && !forwarded.isBlank()) {
+                String[] hops = forwarded.split(",");
+                return hops[hops.length - 1].strip();
+            }
+        }
+        return request.getRemoteAddr();
+    }
+
+    private Snapshot snapshot() {
+        Snapshot kept = current;
+        try {
+            Optional<CrawlStatus> status = statuses.find();
+            if (kept != null && fresh(kept, status)) {
+                return kept;
+            }
+            synchronized (this) {
+                kept = current;
+                if (kept != null && fresh(kept, status)) {
+                    return kept;
+                }
+                current = build(status);
+                return current;
+            }
+        } catch (RuntimeException e) {
+            if (kept == null) {
+                throw e;
+            }
+            // Never the message: a driver error can carry connection details.
+            LOG.warn("job store unreadable, serving the last good response: {}", e.getClass().getSimpleName());
+            return kept;
+        }
+    }
+
+    private boolean fresh(Snapshot kept, Optional<CrawlStatus> status) {
+        return Objects.equals(kept.fetchedAt(), status.map(CrawlStatus::fetchedAt).orElse(null))
+                && kept.builtAt().plus(properties.cacheMaxAge()).isAfter(clock.instant());
+    }
+
+    private Snapshot build(Optional<CrawlStatus> status) {
+        List<Job> open = jobs.findAllOpen();
+        Map<String, String> companies = new HashMap<>();
+        open.forEach(job -> companies.putIfAbsent(job.source(), job.company()));
+        List<String> failed = status.map(CrawlStatus::failedSources).orElse(List.of()).stream()
+                .map(source -> companies.getOrDefault(source, boardName(source))).toList();
+        Instant fetchedAt = status.map(CrawlStatus::fetchedAt).orElse(null);
+        JobResponse response = new JobResponse(
+                fetchedAt == null ? null : fetchedAt.truncatedTo(ChronoUnit.MILLIS).toString(),
+                failed, open.stream().map(JobResponse.Item::from).toList());
+        try {
+            byte[] body = JSON.writeValueAsBytes(response);
+            return new Snapshot(fetchedAt, clock.instant(), body, '"' + sha256Hex(body) + '"');
+        } catch (JsonProcessingException e) {
+            throw new IllegalStateException("job response could not be serialised", e);
+        }
+    }
+
+    /**
+     * The banner names companies, but the store keeps {@code "<provider>:<token>"}. A board with no open
+     * posting has no company to read it from, so its token stands in, capitalised.
+     */
+    private static String boardName(String source) {
+        String token = source.substring(source.indexOf(':') + 1);
+        return token.isEmpty() ? source : Character.toUpperCase(token.charAt(0)) + token.substring(1);
+    }
+
+    /** {@code If-None-Match} is a list of tags or {@code *}; GET compares them weakly. */
+    private static boolean matches(String header, String etag) {
+        if (header == null) {
+            return false;
+        }
+        for (String candidate : header.split(",")) {
+            String tag = candidate.strip();
+            if (tag.equals("*") || (tag.startsWith("W/") ? tag.substring(2) : tag).equals(etag)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static String sha256Hex(byte[] body) {
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(body));
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 unavailable", e);
+        }
+    }
+
+    private record Snapshot(Instant fetchedAt, Instant builtAt, byte[] body, String etag) {
+    }
+}
