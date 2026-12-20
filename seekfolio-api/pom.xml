@@ -114,4 +114,41 @@
             </plugin>
         </plugins>
     </build>
+
+    <profiles>
+        <!-- Known-vulnerability scan of the dependency tree: `make audit` (mvn -Psecurity verify).
+             Deliberately a profile and not part of the default lifecycle: it downloads the NVD feed,
+             which is slow, rate-limited without an API key, and needs the network, so putting it in
+             `make verify` would make every build slow and flaky on a laptop and impossible offline.
+             Fails the build on any finding scored CVSS 7.0 or higher. NVD_API_KEY (optional, free from
+             nvd.nist.gov) is read from the environment; `make audit` loads it from .env. -->
+        <profile>
+            <id>security</id>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.owasp</groupId>
+                        <artifactId>dependency-check-maven</artifactId>
+                        <version>12.1.3</version>
+                        <configuration>
+                            <failBuildOnCVSS>7</failBuildOnCVSS>
+                            <skipTestScope>true</skipTestScope>
+                            <nvdApiKey>${env.NVD_API_KEY}</nvdApiKey>
+                            <formats>
+                                <format>HTML</format>
+                                <format>JSON</format>
+                            </formats>
+                        </configuration>
+                        <executions>
+                            <execution>
+                                <goals>
+                                    <goal>check</goal>
+                                </goals>
+                            </execution>
+                        </executions>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+    </profiles>
 </project>

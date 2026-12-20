@@ -13,6 +13,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import design.seekfolio.ingest.PoliteHttpClient;
 import design.seekfolio.ingest.SourceUnavailableException;
+import design.seekfolio.shared.JacksonConfig;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -44,7 +45,7 @@ public class HunterController {
             "dropbox.com", "gitlab.com", "coinbase.com", "anthropic.com", "datadoghq.com", "mongodb.com");
 
     private static final String SEARCH = "https://api.hunter.io/v2/domain-search?";
-    private static final ObjectMapper JSON = new ObjectMapper();
+    private static final ObjectMapper JSON = JacksonConfig.hardenedMapper();
 
     private final ContactsProperties properties;
     private final ObjectProvider<PoliteHttpClient> http;

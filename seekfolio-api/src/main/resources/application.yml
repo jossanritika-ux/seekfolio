@@ -1,5 +1,21 @@
 server:
   port: 8081
+  # Boot's own error page (a failure outside the controllers) says nothing about the cause.
+  # ApiErrorAdvice does the same for failures inside them.
+  error:
+    include-message: never
+    include-stacktrace: never
+    include-exception: false
+    include-binding-errors: never
+
+# Two Spring Web loggers print content at DEBUG: DispatcherServlet "Resolved [<exception>]" (the message
+# of a driver error can carry a connection URL or a row) and the body processors' "Writing [<body>]"
+# (a Hunter answer is contact data, a job response is posting text). Pinned so that raising the root
+# or the org.springframework level does not switch them on. See security/ConfiguredLoggingTest.
+logging:
+  level:
+    org.springframework.web.servlet.DispatcherServlet: INFO
+    org.springframework.web.servlet.mvc.method.annotation: INFO
 
 spring:
   application:

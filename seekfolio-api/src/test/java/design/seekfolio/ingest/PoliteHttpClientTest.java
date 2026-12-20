@@ -67,6 +67,7 @@ class PoliteHttpClientTest {
     private final Map<String, InetAddress[]> dns = new HashMap<>();
     private final List<String> resolved = Collections.synchronizedList(new ArrayList<>());
     private final List<InetAddress> connected = Collections.synchronizedList(new ArrayList<>());
+    private final List<CountingSocket> sockets = Collections.synchronizedList(new ArrayList<>());
     private double jitter = 0;
 
     @BeforeEach
@@ -84,6 +85,38 @@ class PoliteHttpClientTest {
     }
 
     // ---- harness -------------------------------------------------------------------------------
+
+    /** A socket that counts the bytes the client reads from it, so a test can bound what was read. */
+    private static final class CountingSocket extends Socket {
+        final java.util.concurrent.atomic.AtomicLong bytesRead = new java.util.concurrent.atomic.AtomicLong();
+
+        CountingSocket(InetAddress address, int port) throws java.io.IOException {
+            super(address, port);
+        }
+
+        @Override
+        public java.io.InputStream getInputStream() throws java.io.IOException {
+            return new java.io.FilterInputStream(super.getInputStream()) {
+                @Override
+                public int read() throws java.io.IOException {
+                    int b = super.read();
+                    if (b >= 0) {
+                        bytesRead.incrementAndGet();
+                    }
+                    return b;
+                }
+
+                @Override
+                public int read(byte[] buffer, int offset, int length) throws java.io.IOException {
+                    int n = super.read(buffer, offset, length);
+                    if (n > 0) {
+                        bytesRead.addAndGet(n);
+                    }
+                    return n;
+                }
+            };
+        }
+    }
 
     private static final class FakeClock extends Clock {
         long now = 1_000_000_000L;
@@ -147,7 +180,9 @@ class PoliteHttpClientTest {
         };
         DefaultPoliteHttpClient.Connector connector = (address, port, timeout) -> {
             connected.add(address);
-            return new Socket(InetAddress.getLoopbackAddress(), stub.httpsPort());
+            CountingSocket socket = new CountingSocket(InetAddress.getLoopbackAddress(), stub.httpsPort());
+            sockets.add(socket);
+            return socket;
         };
         Sleeper sleeper = millis -> {
             sleeps.add(millis);
@@ -775,6 +810,42 @@ class PoliteHttpClientTest {
                 .hasMessage("api.lever.co sent a body over the size limit");
     }
 
+    /** Everything read from every connection, robots.txt included. */
+    private long totalBytesRead() {
+        synchronized (sockets) {
+            return sockets.stream().mapToLong(socket -> socket.bytesRead.get()).sum();
+        }
+    }
+
+    @Test
+    void aMultiMegabyteBodyIsCutOffLongBeforeItIsRead() {
+        int bodySize = 12 * 1024 * 1024;
+        stub.stubFor(get(urlEqualTo("/huge")).willReturn(aResponse().withStatus(200).withBody("x".repeat(bodySize))
+                .withChunkedDribbleDelay(1200, 1200)));
+        Limits limits = new Limits();
+        limits.maxResponse = DataSize.ofKilobytes(100);
+
+        assertThatThrownBy(() -> client(limits).getBody(url(LEVER, "/huge")))
+                .hasMessage("api.lever.co sent a body over the size limit");
+
+        assertThat(totalBytesRead())
+                .as("bytes taken off the wire from a %d byte body with a 100 KB cap", bodySize)
+                .isLessThan(512 * 1024);
+    }
+
+    @Test
+    void aBodyThatAnnouncesItsHugeLengthIsRefusedWithoutReadingIt() {
+        int bodySize = 12 * 1024 * 1024;
+        stub.stubFor(get(urlEqualTo("/huge")).willReturn(aResponse().withStatus(200).withBody("x".repeat(bodySize))));
+        Limits limits = new Limits();
+        limits.maxResponse = DataSize.ofKilobytes(100);
+
+        assertThatThrownBy(() -> client(limits).getBody(url(LEVER, "/huge")))
+                .hasMessage("api.lever.co sent a body over the size limit");
+
+        assertThat(totalBytesRead()).isLessThan(512 * 1024);
+    }
+
     @Test
     void aBodyJustUnderTheLimitIsRead() {
         stub.stubFor(get(urlEqualTo("/fit")).willReturn(aResponse().withStatus(200).withBody("x".repeat(1000))));
@@ -832,6 +903,35 @@ class PoliteHttpClientTest {
             assertThat(messages).hasSize(4).allSatisfy(m -> assertThat(m).doesNotContain("SECRET", "secret-board", "/"));
             assertThat(appender.list).isNotEmpty().allSatisfy(event ->
                     assertThat(event.getFormattedMessage()).doesNotContain("SECRET", "secret-board", "https://"));
+        } finally {
+            logger.detachAppender(appender);
+            logger.setLevel(before);
+        }
+    }
+
+    @Test
+    void whatTheServerSaysIsNeverLoggedWhetherItIsReadOrRefused() {
+        Logger logger = (Logger) LoggerFactory.getLogger(DefaultPoliteHttpClient.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        Level before = logger.getLevel();
+        logger.setLevel(Level.ALL);
+        try {
+            stub.stubFor(get(urlEqualTo("/fine")).willReturn(aResponse().withStatus(200)
+                    .withBody("{\"email\":\"CANARY-BODY-ok@example.com\"}")));
+            stub.stubFor(get(urlEqualTo("/broken")).willReturn(aResponse().withStatus(500)
+                    .withBody("CANARY-BODY-error-page")));
+            Limits limits = new Limits();
+            limits.retries = 0;
+            DefaultPoliteHttpClient client = client(limits);
+
+            client.getBody(url(LEVER, "/fine"));
+            assertThatThrownBy(() -> client.getBody(url(LEVER, "/broken"))).isInstanceOf(SourceUnavailableException.class)
+                    .satisfies(e -> assertThat(e.getMessage()).doesNotContain("CANARY"));
+
+            assertThat(appender.list).allSatisfy(event ->
+                    assertThat(event.getFormattedMessage()).doesNotContain("CANARY"));
         } finally {
             logger.detachAppender(appender);
             logger.setLevel(before);

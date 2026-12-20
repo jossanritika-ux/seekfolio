@@ -14,6 +14,7 @@ import java.util.Optional;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import design.seekfolio.shared.JacksonConfig;
 import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -49,7 +50,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class JobApiController {
 
     private static final Logger LOG = LoggerFactory.getLogger(JobApiController.class);
-    private static final ObjectMapper JSON = new ObjectMapper();
+    private static final ObjectMapper JSON = JacksonConfig.hardenedMapper();
 
     private final JobRepository jobs;
     private final CrawlStatusRepository statuses;

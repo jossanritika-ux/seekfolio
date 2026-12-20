@@ -20,11 +20,12 @@ import design.seekfolio.ingest.Board;
 import design.seekfolio.ingest.PoliteHttpClient;
 import design.seekfolio.ingest.RawPosting;
 import design.seekfolio.ingest.SourceUnavailableException;
+import design.seekfolio.shared.JacksonConfig;
 
 /** What the three adapters share: reading JSON from a payload, and live.js's title and freshness filters. */
 final class Payloads {
 
-    private static final ObjectMapper JSON = new ObjectMapper()
+    private static final ObjectMapper JSON = JacksonConfig.hardenedMapper()
             .enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS);
 
     private static final Pattern DESIGN = Pattern.compile("design", Pattern.CASE_INSENSITIVE);
