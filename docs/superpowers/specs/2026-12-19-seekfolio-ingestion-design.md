@@ -396,6 +396,14 @@ Spend scales with users, by which point there is revenue. Hunter is the one
 usage-priced dependency, and by design it is never charged except against a
 paying customer (§5.5).
 
+> **This table costs a non-AWS deployment and is superseded for production.**
+> It was written before the owner confirmed that production runs on AWS. The
+> compute and database rows above (Hetzner/Fly/Railway, Neon/Supabase) describe
+> an architecture this project is no longer targeting. **See §8a for the AWS
+> topology and its cost shape.** The table is kept because it still bounds the
+> *local development* cost, which is zero, and because the $0 job-data and
+> Hunter rows hold regardless of host.
+
 ---
 
 ## 8a. AWS deployment (production)
@@ -413,12 +421,38 @@ no code change. **This property is load-bearing and must be protected**: no task
 may hard-code a database endpoint, and no task may read `.env` from application
 code (only the Makefile does, for local development).
 
-### Four things to honour now, cheaper than retrofitting
+### Deployment model: one image, two entry points
+
+**§8a assumes a single deployable artifact with two entry points, not two
+services.** This is stated explicitly because §2, §3 and §5 describe an
+in-process scheduler inside one Spring Boot application, and a naive reading of
+the table below would contradict them.
+
+The same image runs either as the web application (serving `/api/jobs`) or as a
+one-shot crawl task, selected by a Spring profile or launch argument. EventBridge
+Scheduler invokes the crawl entry point; the web entry point never schedules
+anything in production. This keeps §2's "one deployable" decision intact while
+allowing the two workloads to be priced and scaled separately, and it is why a
+SnapStart Lambda web tier is viable — an in-process scheduler could not run
+there.
+
+Extracting `ingest` into a genuinely separate service remains what §2 permits
+"if load ever demands it", and is not what this section proposes.
+
+### What slice 1 must actually do, and what waits for deployment
+
+Of the four items below, **only connection-pool sizing is actionable in slice 1**
+— `application.yml` currently sets none. Database TLS, secrets from Secrets
+Manager, and Flyway-as-a-deploy-step are all deployment-time concerns, recorded
+here so they are designed for rather than discovered. Slice 1's obligation to
+them is negative: do nothing that makes them harder.
+
+### Four things to design for
 
 | Item | Current state | Required for AWS |
 |---|---|---|
 | **TLS to the database** | JDBC URL has no `sslmode` | `sslmode=verify-full` with the RDS CA bundle in the truststore. Unencrypted database traffic inside a VPC is still a finding. |
-| **Flyway at startup** | `spring.flyway.enabled: true`, migrates on boot | With more than one instance, every instance migrates on boot. Flyway takes a lock so it is mostly safe, but the correct pattern is migration as a separate deploy step. Keep migrations idempotent and never destructive so either pattern works. |
+| **Flyway at startup** | `spring.flyway.enabled: true`, migrates on boot | With more than one instance, every instance migrates on boot. Flyway takes a lock so it is mostly safe, but the correct pattern is migration as a separate deploy step. Keep migrations backward-compatible and non-destructive so either pattern works and a rolling deploy is safe. (Not "idempotent" — Flyway versioned migrations run exactly once by design.) |
 | **Secrets** | `.env`, loaded by the Makefile | `.env` does not exist on AWS. Production reads Secrets Manager or SSM Parameter Store. The env-var indirection already makes this a swap. |
 | **Connection pool** | Hikari default, 10 per instance | Multiplies by instance count against a fixed `max_connections`, and on Aurora Serverless v2 it also drives ACU. Pool size must be explicitly configured, not defaulted. |
 
@@ -429,41 +463,93 @@ which is what makes a mostly-usage-priced start possible:
 
 | Workload | Shape | Usage-priced? |
 |---|---|---|
-| **Crawler** (every 30 min) | Scheduled batch, idle ~99% of the time | **Yes, cleanly.** EventBridge Scheduler → Fargate task or Lambda. Pennies per month at this cadence. The ideal usage-priced workload. |
+| **Crawler** (every 30 min) | Scheduled batch, idle ~99% of the time | **Its own compute, yes** — EventBridge Scheduler → Fargate task or Lambda, pennies per month. **But see the caveat below: the crawl cadence, not the crawler, dominates database cost.** |
 | **Read API** (`/api/jobs`) | Must answer immediately | **Partly.** A JVM on Lambda has poor cold starts; **SnapStart** mitigates this substantially and is the route if usage pricing matters more than tail latency. Otherwise one small always-on task. |
 | **PostgreSQL** | Stateful | **Yes, now.** Aurora Serverless v2 supports a **0-ACU minimum with auto-pause**, so idle compute approaches zero (storage still bills). Cost: roughly 15 seconds to resume after a pause. |
 
-**Correction to §8.** An earlier assessment given to the owner implied Aurora
-carried a ~$43/month idle floor from a 0.5-ACU minimum. That minimum no longer
-applies — 0-ACU auto-pause removes it. Usage pricing is therefore viable for all
-three workloads, which it was not when that figure was quoted. All pricing in
-this spec is directional and must be re-checked before anything is contracted.
+**Correction to advice given in conversation, not to §8.** An earlier assessment
+given to the owner verbally implied Aurora carried a ~$43/month idle floor from a
+0.5-ACU minimum. That figure never appeared in §8 and is recorded here only
+because the owner's budget decision was taken partly on it. The minimum no longer
+applies — 0-ACU auto-pause removes it — so usage pricing is viable for all three
+workloads, which it was not when that figure was quoted. All pricing in this spec
+is directional and must be re-checked before anything is contracted.
 
-Alternatives worth weighing against Aurora, both real PostgreSQL with genuine
-free tiers that scale to zero: **Neon** and **Supabase**. Cheaper at low traffic;
-a third-party dependency rather than one AWS account.
+**Relationship to §8.** §8's cost table prices a non-AWS deployment and is
+superseded for production by this section; it now carries a pointer saying so.
+The two are not reconciled into one table deliberately: §8 bounds local
+development cost, §8a prices production, and collapsing them would obscure which
+figure applies to which environment.
+
+**How firm is "AWS"?** The owner's words were that PostgreSQL "would be in AWS",
+given launch and the need to scale, and explicitly "not on this laptop". It is
+not recorded whether AWS is a requirement or the assumed default. This matters,
+because it decides whether the alternatives below are in scope at all:
+
+- If **AWS is required**, Neon and Supabase are out of scope and the choice is
+  Aurora Serverless v2 versus provisioned RDS.
+- If the requirement is only **managed, hosted, scalable PostgreSQL**, then
+  **Neon** and **Supabase** are worth weighing — both are real PostgreSQL with
+  genuine free tiers that scale to zero, cheaper than Aurora at low traffic, at
+  the cost of a third-party dependency rather than one AWS account.
+
+**Open question for the owner.** Until answered, this section assumes AWS and
+treats Neon/Supabase as noted-but-not-selected.
 
 **Aurora DSQL is deliberately excluded.** It is PostgreSQL-*compatible* rather
 than PostgreSQL: no extensions, a reduced SQL surface, optimistic concurrency,
 and Flyway support cannot be assumed. Not a fit for a schema this ordinary,
 which needs none of its distributed guarantees.
 
+### The caveat that undercuts "usage-priced throughout"
+
+**A 30-minute crawl cadence largely defeats 0-ACU auto-pause.** Every crawl
+writes to PostgreSQL, so every crawl wakes a paused database, which then stays
+awake for the crawl plus the auto-pause delay before it can scale back down.
+With a crawl every 30 minutes the database is therefore awake a substantial
+fraction of each hour — not idle ~99% of the time like the crawler's own compute.
+
+The practical consequences:
+
+- The crawler's "pennies per month" prices only its own compute. The database
+  cost it induces is larger and is not in that row.
+- Conversely, readers of `/api/jobs` almost never meet a cold ~15 second resume,
+  because the crawl keeps the database warm. The resume-latency objection to
+  Aurora is weaker than it first appears; the cost saving is too.
+- **A provisioned `db.t4g.micro` may be cheaper than Aurora Serverless v2 at
+  this duty cycle.** That is an arithmetic question, not a judgement call, and it
+  must be answered with current pricing before anything is contracted.
+
+Levers, if usage pricing on the database matters: lengthen the crawl interval,
+or batch crawls into fewer, larger runs (every 2–4 hours rather than every 30
+minutes). Job postings do not change every half hour, so a longer interval costs
+little product value — see §5 for the scheduler's configured cadence.
+
+> **Unverified figure:** the auto-pause delay is believed to be on the order of
+> five minutes minimum, but this was not checked against current AWS
+> documentation. The conclusion above holds for any non-trivial delay; the exact
+> duty-cycle percentage does not, and must be measured rather than assumed.
+
 ### Recommendation
 
-Start usage-priced throughout: scheduled crawler on Fargate or Lambda, Aurora
-Serverless v2 with 0-ACU auto-pause (or Neon), and the API on either SnapStart
-Lambda or one small always-on task depending on how much resume latency matters.
-Move to provisioned capacity only when steady traffic makes it cheaper — a
-decision with real numbers behind it rather than a guess.
+Usage-priced for compute, **measured for the database**: scheduled crawler on
+Fargate or Lambda, and the API on either SnapStart Lambda or one small always-on
+task depending on how much resume latency matters.
+
+For the database, do the arithmetic described above before choosing between
+Aurora Serverless v2 with auto-pause and a provisioned `db.t4g.micro`. Do not
+assume serverless is cheaper here — the crawl cadence is what decides it.
 
 ### Conflict to resolve before deploying
 
-This repository is **local-only by owner directive** — no remote, no push (§2,
-and README section 6). Deploying to AWS requires the code, or an image built
-from it, to leave the machine. That directive must therefore be explicitly
-relaxed at deploy time, and the deployment slice must say how: a private
-repository, or image builds pushed to ECR with no source remote. Recorded here
-so the contradiction is resolved deliberately rather than discovered mid-deploy.
+This repository is **local-only by owner directive** — no remote, no push
+(§3 Foundations item 1, and README section 6). Deploying to AWS requires the
+code, or an image built from it, to leave the machine. An ECR image push is not
+a git remote, so it may satisfy the directive's letter, but the directive must
+still be explicitly relaxed rather than quietly reinterpreted. The deployment
+slice (§9 item 9) must state which route is taken: a private git repository, or
+image builds pushed to ECR with no source remote. Recorded here so the
+contradiction is resolved deliberately rather than discovered mid-deploy.
 
 ---
 
@@ -484,6 +570,10 @@ Each slice gets its own spec, plan and implementation cycle.
    "never invent anything" rule enforced and auditable.
 7. **Outreach and messaging.**
 8. **Observability, compliance, SRE.**
+9. **AWS deployment** — the topology in §8a: image with two entry points,
+   EventBridge-scheduled crawl, database choice settled by the arithmetic in
+   §8a, secrets from Secrets Manager, Flyway as a deploy step. This slice is
+   also where the local-only/no-push directive must be explicitly relaxed.
 
 **Dependency note:** verified-email lookup (5) cannot ship before identity (3)
 and billing (4), because the owner's requirement is that Hunter credits are
