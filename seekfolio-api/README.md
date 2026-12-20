@@ -1,0 +1,142 @@
+# seekfolio-api
+
+A Spring Boot 3.5 / Java 21 modular monolith: it crawls public job boards on a
+schedule and serves the result as one read-only JSON endpoint,
+`GET /api/jobs`. See the root [`README.md`](../README.md#system-design-as-built)
+for the system-wide picture; this document is the service-level view.
+
+## Modules and the boundary between them
+
+```
+design.seekfolio
+├── ingest     — fetches, normalizes and stores postings; the only module
+│                allowed to reach the network
+│   └── adapters — one class per source (Greenhouse, Ashby, Lever, Workday)
+├── jobs       — the Job aggregate, its persistence, and the read API
+└── contacts   — the Hunter.io proxy (disabled by default)
+```
+
+`ingest` depends on `jobs` (it writes `Job`s through `JobRepository`); the
+reverse is never allowed, and `jobs` may not depend on `contacts` either —
+`contacts` is a leaf feature that knows nothing beyond the one ingest
+interface it needs. This is enforced, not just documented: `ModuleBoundaryTest`
+runs on every build and fails immediately if any class crosses a boundary
+the wrong way. `contacts` may depend on exactly `ingest.PoliteHttpClient` and
+`ingest.SourceUnavailableException` — the HTTP seam, nothing else in `ingest`.
+
+## Configuration
+
+Everything below is `seekfolio.*` in `application.yml` unless noted; defaults
+shown are what ships. Secrets (`SEEKFOLIO_DB_PASSWORD`, `HUNTER_API_KEY`) are
+environment variables, loaded from `.env` by `make run`/`make verify` only —
+see the root README's Secrets section.
+
+| Property | Default | Meaning |
+| --- | --- | --- |
+| `server.port` | `8081` | the API's own port |
+| `seekfolio.api.cors-origin` | `http://localhost:8080` | the one origin allowed to read `/api/jobs` cross-origin, GET only |
+| `seekfolio.api.trust-forwarded` | `false` | read the rate-limit client address from `X-Forwarded-For`'s last hop; only safe behind a proxy that sets it itself |
+| `seekfolio.api.cache-max-age` | `PT1M` | longest the cached response body is served before a rebuild is forced even without a new crawl (so a closure made by `ClosureSweep` outside a crawl still surfaces) |
+| `seekfolio.api.rate-limit.burst` / `.requests-per-minute` | `30` / `60` | per-client-address token bucket on `/api/jobs` |
+| `seekfolio.contacts.enabled` | `false` | master switch for the Hunter proxy; while `false` it answers `503 {"error":"no_key"}` and makes no outbound request — no credit is ever spent |
+| `seekfolio.contacts.hunter-api-key` | *(empty, from `HUNTER_API_KEY`)* | never logged, never returned |
+| `seekfolio.ingest.max-postings-per-board` | `2000` | per-board cap per crawl; the rest are counted as skipped, not fetched |
+| `seekfolio.ingest.workday-refresh-days` | `7` | a Workday posting (no change stamp from its source) is re-fetched once its stored raw payload is this old |
+| `seekfolio.ingest.http.*` | see `application.yml` | every limit of the polite HTTP client: timeouts, response size cap, requests/second, retries, backoff, circuit breaker, redirect cap, robots.txt TTLs |
+| `seekfolio.ingest.closure.required-crawls` | `3` | a posting is closed after this many consecutive successful crawls of its board without seeing it |
+| `seekfolio.ingest.closure.empty-answer-min-open` | `1` | a board that lists zero postings while at least this many are stored open is treated as a failed read, not a real closure signal |
+| `seekfolio.ingest.schedule.enabled` | `false` | master switch for the crawler; **off means nothing ever reaches the network**, which is why tests and a fresh `make run` are silent by default |
+| `seekfolio.ingest.schedule.interval` / `.initial-delay` / `.stagger` | `PT30M` / `PT1M` / `PT2S` | crawl cadence and per-board stagger within one crawl |
+| `seekfolio.ingest.boards` | 24 entries (22 non-Workday + 2 Workday) | the configured source boards; must equal `fixtures/boards.json`, generated from `live.js`'s `BOARDS` — `BoardConfigurationTest` enforces this so the two never drift apart |
+
+## The `/api/jobs` contract
+
+```
+GET /api/jobs
+```
+
+Rate-limited per client address (429 + `Retry-After` over the limit), cached
+with a strong ETag (send `If-None-Match` to get a 304 instead of the body),
+CORS-restricted to the one configured origin. A field with no value is
+`null`, never omitted.
+
+```json
+{
+  "fetchedAt": "2026-12-20T10:15:00Z",
+  "failedSources": ["Gitlab"],
+  "jobs": [
+    {
+      "id": "gh-figma-6201114004",
+      "company": "Figma",
+      "title": "Senior Product Designer",
+      "location": "San Francisco, CA",
+      "workplace": "hybrid",
+      "foreign": false,
+      "country": "US",
+      "posted": "2026-12-18T09:00:00.000Z",
+      "postedPrecision": "TIMESTAMP",
+      "url": "https://job-boards.greenhouse.io/figma/jobs/6201114004",
+      "text": "We're looking for a Senior Product Designer...",
+      "salary": { "min": 150000, "max": 180000 },
+      "pay": { "min": 150000, "max": 180000, "currency": "USD", "period": "YEAR" }
+    }
+  ]
+}
+```
+
+- **`salary`** is the legacy shape the current frontend's `fitFor` matching
+  reads; it is filled **only** when `pay.currency` is `USD` and
+  `pay.period` is `YEAR`, and is `null` otherwise. Pay is never converted
+  between currencies or periods to make this field non-null.
+- **`pay`** is additive: whatever currency and period the posting actually
+  stated (`HOUR`, `DAY`, `WEEK`, `MONTH`, `YEAR`, or `UNSPECIFIED` when a
+  range was found but no period word was), or `null` when no pay could be
+  read at all.
+- **`posted`** is a date-only `YYYY-MM-DD` string when `postedPrecision` is
+  `DATE` (the source gave a day with no time — `live.js`'s own `recent()`
+  already special-cases that exact format), otherwise a full instant.
+- Nothing else is exposed: no raw crawl payloads, no content hash, no
+  internal source ids, no `closedAt`.
+
+An empty database answers `200` with `"jobs": []` and `"fetchedAt": null`
+(no crawl has run yet) rather than an error.
+
+## Security posture, in one place
+
+- **SSRF.** Every outbound request — list or detail, for every source —
+  goes through `ingest.DefaultPoliteHttpClient`, the only class in this
+  codebase permitted to open a socket to a source board (`ModuleBoundaryTest`
+  plus an adapter-specific ArchUnit rule hold this). It resolves DNS itself
+  and rejects loopback, link-local, private, and CGNAT address ranges before
+  connecting; redirects are followed manually, re-checked on every hop, and
+  capped. A URL taken from a source's own payload (e.g. Greenhouse's
+  `absolute_url`) is only ever **stored**, never fetched — every fetched URL
+  is built from configuration plus a validated id.
+- **Rate limiting and politeness.** Per-host token-bucket rate limiting,
+  exponential backoff with jitter on 429/5xx, a circuit breaker per source,
+  and robots.txt honoured per host (cached; an unreachable robots.txt is
+  treated as disallow for an hour, not as allow).
+- **CORS.** `/api/jobs` allows exactly one configured origin, GET only.
+- **Log hygiene.** No posting content, no URLs, no query strings and no
+  secrets ever appear in a log line or an exception message —
+  `SourceUnavailableException` carries only a host and a status.
+- **Secrets.** `HUNTER_API_KEY` and `SEEKFOLIO_DB_PASSWORD` are environment
+  variables read via Spring property placeholders; they are never logged and
+  the Hunter key is never echoed back by the proxy, including in its error
+  responses.
+
+## Running and testing
+
+From the repository root (see the root README for Prerequisites and Database
+setup):
+
+```bash
+make check     # unit tests only, no Docker, no secrets
+make verify    # full build: unit + Testcontainers integration tests (needs Docker)
+make run       # starts the API on :8081, loading ./.env
+```
+
+`seekfolio.ingest.schedule.enabled` is `false` by default, so `make run`
+starts a server that answers `/api/jobs` with an empty list until either the
+schedule is turned on or a crawl is triggered manually — nothing reaches a
+real job board by accident.

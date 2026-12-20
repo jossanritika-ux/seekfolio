@@ -108,6 +108,102 @@ Git does not version-control `.git/hooks`, so the canonical copy lives in
 
 ---
 
+## System design (as built)
+
+SeekFolio shows design-role job postings pulled from public company job
+boards. Before this backend existed, the **browser itself** fanned out to 22
+job-board APIs on every page load — fetching each board, parsing its HTML,
+and guessing at pay, with no server in between. That pattern does not scale
+past a handful of boards and puts every parsing bug in front of every user on
+every load. The backend now does that fetching and parsing once, on a
+schedule, and the browser makes one same-origin call: `GET /api/jobs`.
+
+```
+                        ┌─────────────────────────────┐
+                        │   Source job boards (HTTP)   │
+                        │ Greenhouse · Ashby · Lever ·  │
+                        │          Workday              │
+                        └───────────────▲───────────────┘
+                                        │ polite, allow-listed HTTPS
+                                        │ (SSRF-checked, rate-limited)
+                         ┌──────────────┴──────────────┐
+                         │   CrawlScheduler (30 min)    │
+                         │   → CrawlService             │
+                         │     → SourceAdapter (×4)     │
+                         │     → Normalizer             │
+                         │     → ClosureSweep           │
+                         └──────────────┬──────────────┘
+                                        │ JDBC
+                               ┌────────▼────────┐
+                               │   PostgreSQL    │
+                               │  job, job_raw,  │
+                               │  crawl_status,  │
+                               │ crawl_board_... │
+                               └────────▲────────┘
+                                        │ JDBC (read-only path)
+                         ┌──────────────┴──────────────┐
+                         │   JobApiController            │
+                         │   GET /api/jobs (cached,      │
+                         │   ETag, rate-limited)         │
+                         └──────────────▲──────────────┘
+                                        │ same-origin, via Caddy
+                 ┌──────────────────────┴──────────────────────┐
+                 │                    Caddy (:8080)              │
+                 │   seekfolio-site/ (static)  +  /api/* proxy   │
+                 └──────────────────────▲──────────────────────┘
+                                        │ HTTPS
+                                 ┌──────┴──────┐
+                                 │   Browser    │
+                                 └─────────────┘
+```
+
+**Two independent paths through this system:**
+
+- **The crawl path** (server-side, scheduled, off by default —
+  `seekfolio.ingest.schedule.enabled`): every 30 minutes, staggered per
+  board, `CrawlService` asks each configured `SourceAdapter` for its board's
+  postings, skipping detail fetches for postings whose `source_updated_at`
+  (or, for Workday, cached age) hasn't changed. Every HTTP request — list and
+  detail — goes through `DefaultPoliteHttpClient`, which is the only way
+  anything in this codebase reaches the network: host allow-list, public
+  addresses only (private/loopback/link-local ranges rejected, redirects
+  re-checked), rate limit, exponential backoff, a circuit breaker, and
+  robots.txt. Each posting is normalized (`Normalizer`, a byte-for-byte port
+  of what the old frontend's JavaScript did) and upserted by content hash, so
+  an unchanged posting never triggers a write. `ClosureSweep` then closes
+  postings a board has failed to show in its last three successful crawls —
+  never on a crawl that failed outright, and never on a board that suddenly
+  answers empty while it still has open postings stored (that's treated as a
+  suspect source, not evidence every job vanished).
+- **The read path** (user-facing, synchronous): a browser loads the static
+  site from Caddy, which also proxies `/api/jobs` to the Spring Boot API on
+  the same origin — the only reason the page's Content-Security-Policy can
+  say `connect-src 'self'` and still work. `JobApiController` returns every
+  open posting plus how the last crawl went, built from the store and kept in
+  memory; the cached body is only rebuilt when the stored crawl's
+  `fetchedAt` changes, with an ETag and `If-None-Match` so a browser that
+  already has the current data gets a 304.
+
+**Modules**, each with its own README:
+
+| Module | Responsibility |
+| --- | --- |
+| [`design.seekfolio.ingest`](seekfolio-api/src/main/java/design/seekfolio/ingest/README.md) | Fetches, normalizes and stores job postings from source boards; the only module allowed to touch the network |
+| [`design.seekfolio.jobs`](seekfolio-api/src/main/java/design/seekfolio/jobs/README.md) | The `Job` aggregate, its persistence, and the public read API |
+| `design.seekfolio.contacts` | The Hunter.io verified-email proxy — ported, but disabled by configuration until the owner turns on paid lookups |
+
+See [`seekfolio-api/README.md`](seekfolio-api/README.md) for the service-level
+view: configuration, the full `/api/jobs` contract, and the security posture
+in one place.
+
+**What is deliberately not built yet.** This is the ingestion slice only. Not
+present: user accounts, billing, server-side match scoring, saved-job/document
+storage, and outreach — all frontend-local today, exactly as before. See the
+spec's slice order (`docs/superpowers/specs/2026-12-19-seekfolio-ingestion-design.md`)
+for where those are expected to land.
+
+---
+
 ## 2. Database setup
 
 The API expects a local PostgreSQL database. Flyway manages the schema and runs
