@@ -119,42 +119,38 @@ every load. The backend now does that fetching and parsing once, on a
 schedule, and the browser makes one same-origin call: `GET /api/jobs`.
 
 ```
-                        ┌─────────────────────────────┐
-                        │   Source job boards (HTTP)   │
-                        │ Greenhouse · Ashby · Lever ·  │
-                        │          Workday              │
-                        └───────────────▲───────────────┘
-                                        │ polite, allow-listed HTTPS
-                                        │ (SSRF-checked, rate-limited)
-                         ┌──────────────┴──────────────┐
-                         │   CrawlScheduler (30 min)    │
-                         │   → CrawlService             │
-                         │     → SourceAdapter (×4)     │
-                         │     → Normalizer             │
-                         │     → ClosureSweep           │
-                         └──────────────┬──────────────┘
-                                        │ JDBC
-                               ┌────────▼────────┐
-                               │   PostgreSQL    │
-                               │  job, job_raw,  │
-                               │  crawl_status,  │
-                               │ crawl_board_... │
-                               └────────▲────────┘
-                                        │ JDBC (read-only path)
-                         ┌──────────────┴──────────────┐
-                         │   JobApiController            │
-                         │   GET /api/jobs (cached,      │
-                         │   ETag, rate-limited)         │
-                         └──────────────▲──────────────┘
-                                        │ same-origin, via Caddy
-                 ┌──────────────────────┴──────────────────────┐
-                 │                    Caddy (:8080)              │
-                 │   seekfolio-site/ (static)  +  /api/* proxy   │
-                 └──────────────────────▲──────────────────────┘
-                                        │ HTTPS
-                                 ┌──────┴──────┐
-                                 │   Browser    │
-                                 └─────────────┘
+                      ┌──────────────────────────────────────┐
+                      │       Source job boards (HTTP)       │
+                      │ Greenhouse · Ashby · Lever · Workday │
+                      └───────────────────┬──────────────────┘
+                                          │ polite, allow-listed HTTPS
+                                          │ (SSRF-checked, rate-limited)
+                         ┌────────────────┴───────────────┐
+                         │ CrawlScheduler (every 30 min)  │
+                         │ → CrawlService → SourceAdapter │
+                         │  → Normalizer → ClosureSweep   │
+                         └────────────────┬───────────────┘
+                                          │ JDBC
+                        ┌─────────────────┴─────────────────┐
+                        │            PostgreSQL             │
+                        │           job, job_raw,           │
+                        │ crawl_status, crawl_board_success │
+                        └─────────────────┬─────────────────┘
+                                          │ JDBC (read-only path)
+                          ┌───────────────┴──────────────┐
+                          │       JobApiController       │
+                          │        GET /api/jobs         │
+                          │ (cached, ETag, rate-limited) │
+                          └───────────────┬──────────────┘
+                                          │ same-origin, via Caddy
+                     ┌────────────────────┴────────────────────┐
+                     │               Caddy :8080               │
+                     │ seekfolio-site/ (static) + /api/* proxy │
+                     └────────────────────┬────────────────────┘
+                                          │ HTTPS
+                                     ┌────┴────┐
+                                     │ Browser │
+                                     └─────────┘
 ```
 
 **Two independent paths through this system:**
