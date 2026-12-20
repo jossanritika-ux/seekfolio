@@ -34,6 +34,26 @@ seekfolio.ingest.schedule.enabled=true)
               empty answer is more likely an outage than every job vanishing
 ```
 
+**Two different levels of retry, easy to conflate.** A single HTTP request
+(one list call, one detail call) is retried by `DefaultPoliteHttpClient`
+itself — up to `max-retries` (3) times, with exponential backoff, on 429 or
+a 5xx response, and a per-host circuit breaker opens after repeated failures
+so a dead host stops being hammered. That is request-level, and it's already
+exhausted by the time `SourceUnavailableException` is thrown.
+
+A **whole board** failing (the exception above, from its list call) is
+**not** retried within the same crawl — `CrawlService` records it in
+`failedSources` and moves on to the next board. There's no immediate
+second attempt, deliberately: the schedule itself is the retry. The next
+crawl, 30 minutes later (`seekfolio.ingest.schedule.interval`), tries that
+board again from scratch, and `ClosureSweep`'s "three successful crawls in
+a row" rule already tolerates one bad crawl without closing anything — a
+board that's down for one cycle doesn't look any different to the rest of
+the system than a board that's briefly slow. Retrying a whole board
+immediately would usually just hit the same failure again (a host that's
+down doesn't typically recover in seconds) for no benefit over waiting for
+the next scheduled pass.
+
 ## Adding a new source adapter
 
 A `SourceAdapter` implements one method:
