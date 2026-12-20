@@ -65,12 +65,29 @@ public final class Normalizer {
         String location = noNul(raw.location());
         String plain = noNul(raw.descriptionPlain());
         String text = !plain.isEmpty() ? plain : noNul(HtmlToText.convert(noNul(raw.descriptionHtml())));
-        Salary salary = raw.statedSalary() != null ? raw.statedSalary() : SalaryParser.fromText(text).orElse(null);
+        Salary salary = salaryOf(raw.statedSalary(), text);
 
         return Optional.of(Job.of(
                 id, source, sourceJobId, noNul(raw.company()), title, location,
                 noNul(raw.workplace()), LocationClassifier.isForeignOnly(location), postedAt, precision,
                 safeUrl(noNul(raw.url())), text, salary, raw.sourceUpdatedAt(), now, now, null));
+    }
+
+    /**
+     * A salary the source stated structurally wins when it is valid. An invalid one is dropped,
+     * and the text is NOT parsed instead: the source asserted pay and got it wrong, so a range
+     * found elsewhere in the description may be about something else. No pay beats wrong pay.
+     * A parser failure never fails the posting: it simply has no salary.
+     */
+    private static Salary salaryOf(Salary stated, String text) {
+        if (stated != null) {
+            return PayPlausibility.validStated(stated) ? stated : null;
+        }
+        try {
+            return SalaryParser.fromText(text).orElse(null);
+        } catch (RuntimeException | StackOverflowError e) {
+            return null; // deliberately not logged: the message could carry posting content
+        }
     }
 
     private record Posted(Instant at, PostedPrecision precision) {

@@ -88,7 +88,6 @@ class SalaryParserTest {
             "$1,500 - $2,000 weekly|1500|2000|WEEK",
             "$200 - $300 per day|200|300|DAY",
             "$40 - $55/hr|40|55|HOUR",
-            "Hourly: $40 - $55|40|55|HOUR",
             "$150-180k|150000|180000|YEAR",
             "$100,000 - $120,000 per annum|100000|120000|YEAR",
             "$1.2M - $1.5M|1200000|1500000|YEAR"})
@@ -158,6 +157,85 @@ class SalaryParserTest {
     void theFirstPlausibleRangeWins() {
         assertThat(parse("Raised $50,000,000 - $100,000,000 in funding. Pay: $120,000 - $150,000. Bonus $200,000 - $300,000"))
                 .contains(pay("120000", "150000", "USD", PayPeriod.YEAR));
+    }
+
+    @Test
+    void eachRangeTakesItsOwnCurrencyFromTokensAttachedToIt() {
+        assertThat(parse("US: $90,000-$110,000 UK: £80,000-£90,000")).contains(pay("90000", "110000", "USD", PayPeriod.YEAR));
+        assertThat(parse("UK: £80,000-£90,000 US: $90,000-$110,000")).contains(pay("80000", "90000", "GBP", PayPeriod.YEAR));
+        assertThat(parse("$150,000 - $180,000 (plus £5,000 - £6,000 bonus)")).contains(pay("150000", "180000", "USD", PayPeriod.YEAR));
+    }
+
+    @Test
+    void aCodeInAnotherSentenceIsNotEvidence() {
+        assertThat(parse("$100,000 - $120,000. CAD/CAM experience required")).contains(pay("100000", "120000", "USD", PayPeriod.YEAR));
+        assertThat(parse("$100,000 - $120,000 CAD/CAM experience")).contains(pay("100000", "120000", "USD", PayPeriod.YEAR));
+    }
+
+    @Test
+    void aRangeWithNoCurrencyOfItsOwnIsEmptyEvenBesideADollarAmount() {
+        assertThat(parse("serves 100,000 - 200,000 users at $5/mo")).isEmpty();
+        assertThat(parse("Our platform serves 100,000 - 200,000 users at $5/mo")).isEmpty();
+    }
+
+    @Test
+    void anAdjectiveThatIsNotAdjacentOrNotPlausibleIsIgnored() {
+        assertThat(parse("$150,000 - $180,000 plus monthly stipend")).contains(pay("150000", "180000", "USD", PayPeriod.YEAR));
+        assertThat(parse("$150,000 - $180,000 daily standups")).contains(pay("150000", "180000", "USD", PayPeriod.YEAR));
+        assertThat(parse("$150,000 - $180,000. Weekly 1:1s with your manager")).contains(pay("150000", "180000", "USD", PayPeriod.YEAR));
+        assertThat(parse("$150,000 - $180,000\n\nWeekly team lunch")).contains(pay("150000", "180000", "USD", PayPeriod.YEAR));
+        assertThat(parse("$150,000 - $180,000 + daily standups")).contains(pay("150000", "180000", "USD", PayPeriod.YEAR));
+        assertThat(parse("Not an hourly role. Salary: $150,000 - $180,000")).contains(pay("150000", "180000", "USD", PayPeriod.YEAR));
+        assertThat(parse("Salary: $150,000 - $180,000, hybrid 3 days a week in office")).contains(pay("150000", "180000", "USD", PayPeriod.YEAR));
+    }
+
+    @Test
+    void anAdjacentPlausibleAdjectiveIsUsed() {
+        assertThat(parse("$45 - $60 hourly")).contains(pay("45", "60", "USD", PayPeriod.HOUR));
+        assertThat(parse("$1,500 - $2,000 weekly")).contains(pay("1500", "2000", "USD", PayPeriod.WEEK));
+    }
+
+    @Test
+    void aPeriodWordBeforeTheRangeOrAfterAnotherRangeIsNotEvidence() {
+        assertThat(parse("Hourly: $40 - $55")).isEmpty();
+        assertThat(parse("$60,000 - $80,000 or $30 - $40 per hour")).contains(pay("60000", "80000", "USD", PayPeriod.YEAR));
+    }
+
+    @Test
+    void aSentenceEndLineEndOrSemicolonStopsTheSearchForAPeriodWord() {
+        assertThat(parse("$150,000 - $180,000. A day in the life")).contains(pay("150000", "180000", "USD", PayPeriod.YEAR));
+        assertThat(parse("$150,000 - $180,000\nA day in the life")).contains(pay("150000", "180000", "USD", PayPeriod.YEAR));
+        assertThat(parse("$150,000 - $180,000; a day in the life")).contains(pay("150000", "180000", "USD", PayPeriod.YEAR));
+    }
+
+    @Test
+    void aCodeInTheNextSentenceOrLineIsNotEvidence() {
+        assertThat(parse("$100,000 - $120,000. CAD experience required")).contains(pay("100000", "120000", "USD", PayPeriod.YEAR));
+        assertThat(parse("$100,000 - $120,000\nCAD experience required")).contains(pay("100000", "120000", "USD", PayPeriod.YEAR));
+    }
+
+    @Test
+    void aStrongWordTooFarFromTheRangeIsNotEvidence() {
+        assertThat(parse("$150,000 - $180,000 for people who work 3 days a week")).contains(pay("150000", "180000", "USD", PayPeriod.YEAR));
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "$40 - $55 p.h.|40|55|HOUR", "$40 - $55 an hour|40|55|HOUR", "$40 - $55/hour|40|55|HOUR",
+            "$200 - $300 a day|200|300|DAY", "$200 - $300/day|200|300|DAY",
+            "$1,500 - $2,000/wk|1500|2000|WEEK", "$1,500 - $2,000 a week|1500|2000|WEEK", "$1,500 - $2,000/week|1500|2000|WEEK",
+            "$5,000 - $6,000 a month|5000|6000|MONTH", "$5,000 - $6,000 p.m.|5000|6000|MONTH", "$5,000 - $6,000/month|5000|6000|MONTH",
+            "$100,000 - $120,000 p.a.|100000|120000|YEAR", "$100,000 - $120,000 annually|100000|120000|YEAR",
+            "$100,000 - $120,000 yearly|100000|120000|YEAR", "$100,000 - $120,000/yr|100000|120000|YEAR",
+            "$100,000 - $120,000/year|100000|120000|YEAR", "$100,000 - $120,000 a year|100000|120000|YEAR",
+            "$100,000 - $120,000 annual|100000|120000|YEAR", "$100,000 - $120,000 per year|100000|120000|YEAR"})
+    void readsEveryPeriodSynonym(String text, String min, String max, PayPeriod period) {
+        assertThat(parse(text)).contains(pay(min, max, "USD", period));
+    }
+
+    @Test
+    void aStrongWordForAnImplausiblePeriodIsEmptyEvenWhenAYearWouldFit() {
+        assertThat(parse("$150,000 - $180,000 a day")).isEmpty();
     }
 
     @Test

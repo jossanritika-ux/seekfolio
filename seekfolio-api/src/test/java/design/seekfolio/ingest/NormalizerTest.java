@@ -188,6 +188,36 @@ class NormalizerTest {
         assertThat(normalized(stated).salary()).isEqualTo(Salary.of(150_000, 180_000, "USD", PayPeriod.YEAR));
     }
 
+    private static RawPosting withStated(Salary stated, String html) {
+        RawPosting r = raw("2026-12-09T12:00:00+00:00");
+        return new RawPosting(r.id(), r.source(), r.sourceJobId(), r.company(), r.title(), r.location(),
+                r.workplace(), r.postedRaw(), r.url(), null, html, stated, null);
+    }
+
+    static java.util.stream.Stream<Salary> invalidStatedSalaries() {
+        java.math.BigDecimal ok = new java.math.BigDecimal("100000");
+        return java.util.stream.Stream.of(
+                new Salary(new java.math.BigDecimal("180000"), new java.math.BigDecimal("100000"), "USD", PayPeriod.YEAR),
+                new Salary(ok, new java.math.BigDecimal("1000000000000000"), "USD", PayPeriod.YEAR),
+                new Salary(new java.math.BigDecimal("-100000"), ok, "USD", PayPeriod.YEAR),
+                new Salary(ok, ok, "CHF", PayPeriod.YEAR),
+                new Salary(ok, ok, "usd", PayPeriod.YEAR),
+                new Salary(ok, new java.math.BigDecimal("120000"), "USD", PayPeriod.HOUR));
+    }
+
+    @ParameterizedTest
+    @org.junit.jupiter.params.provider.MethodSource("invalidStatedSalaries")
+    void anInvalidStatedSalaryIsDroppedAndTheTextIsNotParsedInItsPlace(Salary bad) {
+        Job job = normalized(withStated(bad, "<p>Other pay: $100,000 - $120,000</p>"));
+        assertThat(job.salary()).isNull();
+    }
+
+    @Test
+    void aValidStatedSalaryIsKept() {
+        Salary good = Salary.of(45, 60, "USD", PayPeriod.HOUR);
+        assertThat(normalized(withStated(good, "<p>x</p>")).salary()).isEqualTo(good);
+    }
+
     @Test
     void salaryIsReadFromTheConvertedTextWhenNoneIsStated() {
         RawPosting r = raw("2026-12-09T12:00:00+00:00");

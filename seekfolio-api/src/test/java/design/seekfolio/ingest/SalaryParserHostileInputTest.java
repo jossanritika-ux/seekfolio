@@ -1,0 +1,51 @@
+package design.seekfolio.ingest;
+
+import java.time.Duration;
+
+import org.junit.jupiter.api.Test;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
+
+/** A posting is untrusted. One hostile megabyte must neither throw nor cost more than a quarter second. */
+class SalaryParserHostileInputTest {
+
+    private static final int SIZE = 1_000_000;
+    private static final Duration LIMIT = Duration.ofMillis(250);
+
+    private static void finishesQuickly(String hostile) {
+        assertThat(hostile.length()).isGreaterThanOrEqualTo(SIZE);
+        assertTimeoutPreemptively(LIMIT, () -> SalaryParser.fromText(hostile));
+    }
+
+    @Test
+    void aRunOfCommaGroupsDoesNotOverflowTheStack() {
+        finishesQuickly("$1" + ",000".repeat(SIZE / 4 + 1));
+        finishesQuickly("$1,000,000,".repeat(SIZE / 11 + 1));
+    }
+
+    @Test
+    void aHugeNumberIsNotParsedIntoABigDecimal() {
+        finishesQuickly("$" + "1".repeat(SIZE) + " - $" + "1".repeat(200_000) + " per hour");
+    }
+
+    @Test
+    void manyDollarSignsFollowedByDigitsAreLinear() {
+        finishesQuickly("$1".repeat(SIZE / 2 + 1));
+        finishesQuickly("$ ".repeat(SIZE / 2) + "100,000");
+    }
+
+    @Test
+    void aLongLineOfDashesAndSpacesIsLinear() {
+        finishesQuickly("$100,000" + " - ".repeat(SIZE / 3 + 1));
+        finishesQuickly("- ".repeat(SIZE / 2) + "$100,000 -");
+    }
+
+    @Test
+    void onlyTheFirstHundredThousandCharactersAreRead() {
+        String lateRange = "x".repeat(SalaryParser.MAX_TEXT + 10) + " $120,000 - $150,000";
+        assertThat(SalaryParser.fromText(lateRange)).isEmpty();
+        String earlyRange = "$120,000 - $150,000 " + "x".repeat(SalaryParser.MAX_TEXT);
+        assertThat(SalaryParser.fromText(earlyRange)).isPresent();
+    }
+}

@@ -75,7 +75,10 @@ final class RawFixtureReader {
             JsonNode j = read(detail);
             Salary pay = null;
             for (JsonNode p : list(j.get("pay_input_ranges"))) {
-                if ("USD".equals(text(p, "currency_type")) && p.path("min_cents").asLong() >= 3_000_000L) {
+                // Never emit an inverted or unbounded range: the normalizer would drop it, the reader should not send it.
+                if ("USD".equals(text(p, "currency_type")) && p.path("min_cents").asLong() >= 3_000_000L
+                        && p.path("max_cents").asLong() >= p.path("min_cents").asLong()
+                        && p.path("max_cents").asLong() < 100_000_000_000_000L) {
                     pay = new Salary(BigDecimal.valueOf(p.get("min_cents").asLong(), 2), BigDecimal.valueOf(p.get("max_cents").asLong(), 2), "USD", PayPeriod.YEAR);
                     break;
                 }

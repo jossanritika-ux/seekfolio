@@ -15,79 +15,100 @@ import design.seekfolio.jobs.Salary;
 
 /**
  * Finds a stated pay range in posting text, with its currency and period. It never
- * guesses: when the currency or the period cannot be established by the rules below,
- * or the amounts are not plausible for them ({@link PayPlausibility}), the range is
- * skipped.
+ * guesses: when the currency or the period cannot be established from tokens attached
+ * to the range, or the amounts are not plausible ({@link PayPlausibility}), the range
+ * is skipped. Text elsewhere in the sentence, line or posting never decides pay.
  *
- * <p>With several ranges in the text, the first plausible one wins.
+ * <p>With several ranges in the text, the first range that yields a salary wins.
  *
- * <p>Currency: a bare {@code $} is USD unless something stronger names another currency
- * (a code or prefixed symbol within 12 characters of the range, or an Indian unit such as
- * lakh). Two different pieces of strong evidence, an unsupported currency marker, or
- * no evidence at all, skip the range.
+ * <p><b>Currency</b> comes only from tokens attached to the range: a symbol or code
+ * directly before either amount, or a code directly after either amount (at most three
+ * spaces between). A bare {@code $} is USD unless a code names another dollar currency;
+ * a symbol that is not a dollar ({@code £ € ₹}) beside a bare {@code $}, two different
+ * currencies, an Indian unit beside a bare {@code $}, an unsupported currency marker, or no
+ * evidence at all, skip the range.
  *
- * <p>Period: the nearest period word after the range (30 characters), else "hourly" or
- * "annual salary" before it. With no period word the range is yearly only if both
- * amounts are plausible for a year, which is what live.js did for "$150,000 - $180,000".
- * Magnitude is never used to infer hourly or monthly pay.
+ * <p><b>Period</b> comes only from a token after the second amount, on the same line, with
+ * no sentence end in between. An explicit token ({@code per hour}, {@code /mo}, {@code a week},
+ * {@code annually}) starting within 12 characters is STRONG: if the amounts fail that
+ * period's plausibility the range is skipped (so "$150,000 - $180,000 per hour" is not pay).
+ * An adjective ({@code hourly}, {@code daily}, {@code weekly}, {@code monthly}) counts only
+ * directly after the range and only when the amounts are plausible for it; otherwise it is
+ * ignored ("$150,000 - $180,000 daily standups"). With no period evidence the range is yearly
+ * only if both amounts are plausible for a year, which is what live.js did.
+ *
+ * <p>Every quantifier is bounded and only the first {@value #MAX_TEXT} characters are read,
+ * so a hostile posting costs linear time and no deep recursion.
  */
 final class SalaryParser {
 
-    private static final int CURRENCY_WINDOW = 12;
-    private static final int PERIOD_WINDOW = 30;
+    /**
+     * Text beyond this is ignored. A real posting is a few thousand characters; the cap
+     * keeps a pathological one from costing more than a fixed amount of work.
+     */
+    static final int MAX_TEXT = 100_000;
+
+    private static final int STRONG_WINDOW = 12;
+    private static final int TAIL = 48;
 
     private static final String WS = JsRegex.WHITESPACE;
+    private static final String GAP = WS + "{0,3}";
+    /** Spaces within one line: evidence attached to a range never sits on the next line. */
+    private static final String HGAP = "[ \\t\\x{00A0}]{0,3}";
+    private static final String SUPPORTED_CODE = "USD|CAD|AUD|GBP|EUR|INR";
+    private static final String ANY_CODE = SUPPORTED_CODE
+            + "|CHF|JPY|CNY|SEK|NOK|DKK|NZD|SGD|HKD|MXN|BRL|ZAR|AED|PLN|ILS|kr";
     private static final String PREFIX =
-            "(?:US\\$|CA\\$|AU\\$|C\\$|A\\$|\\$|£|€|₹|¥|CHF|Rs\\.?|USD|CAD|AUD|GBP|EUR|INR)";
-    private static final String NUMBER = "(?:\\d{1,3}(?:,\\d{2,3})+(?:\\.\\d+)?|\\d+(?:\\.\\d+)?)";
-    private static final String UNIT = "(?:" + WS + "?(?:lakhs?|lacs?|lpa|crores?|cr)\\b|(?:mm|[kKmM])\\b)";
-    private static final String CODE = "(?:USD|CAD|AUD|GBP|EUR|INR)";
+            "(?:US\\$|CA\\$|AU\\$|C\\$|A\\$|\\$|£|€|₹|¥|CHF|Rs\\.?|" + SUPPORTED_CODE + ")";
+    private static final String NUMBER =
+            "(?:\\d{1,3}(?:,\\d{2,3}){1,6}(?:\\.\\d{1,4})?|\\d{1,12}(?:\\.\\d{1,4})?)(?!\\d)";
+    private static final String UNIT = "(?:" + WS + "{0,2}(?:lakhs?|lacs?|lpa|crores?|cr)\\b|(?:mm|[kKmM])\\b)";
+    private static final String AFTER_CODE = "(?:" + HGAP + "(?:" + ANY_CODE + ")(?![\\w/]))?";
 
     private static final Pattern RANGE = Pattern.compile(
-            "(?<![\\d.,])(?:" + PREFIX + ")?" + WS + "?(?<n1>" + NUMBER + ")(?<u1>" + UNIT + ")?"
-                    + "(?:" + WS + "?" + CODE + "\\b)?" + WS + "*(?:-|–|—|\\bto\\b)" + WS + "*"
-                    + "(?:" + PREFIX + ")?" + WS + "?(?<n2>" + NUMBER + ")(?<u2>" + UNIT + ")?(?!\\d)",
+            "(?<![A-Za-z\\d.,])(?<p1>" + PREFIX + ")?" + HGAP + "(?<n1>" + NUMBER + ")(?<u1>" + UNIT + ")?"
+                    + "(?<c1>" + AFTER_CODE + ")" + GAP + "(?:-|–|—|\\bto\\b)" + GAP
+                    + "(?<p2>" + PREFIX + ")?" + HGAP + "(?<n2>" + NUMBER + ")(?<u2>" + UNIT + ")?"
+                    + "(?<c2>" + AFTER_CODE + ")",
             Pattern.CASE_INSENSITIVE);
 
-    /** Currency evidence inside the window; group 1 is a prefixed symbol, group 2 a code. */
-    private static final Pattern EVIDENCE = Pattern.compile(
-            "(?<![A-Za-z])(US\\$|CA\\$|AU\\$|C\\$|A\\$|£|€|₹|Rs\\b\\.?)|(?<![A-Za-z])(" + CODE + ")\\b",
-            Pattern.CASE_INSENSITIVE);
-    private static final Pattern BARE_DOLLAR = Pattern.compile("(?<![A-Za-z])\\$");
-    private static final Pattern UNSUPPORTED = Pattern.compile(
-            "¥|\\b(?:CHF|JPY|CNY|SEK|NOK|DKK|NZD|SGD|HKD|MXN|BRL|ZAR|AED|PLN|ILS)\\b|(?i:\\bkr\\b)");
     private static final Pattern INDIAN_UNIT = Pattern.compile("lakhs?|lacs?|lpa|crores?|cr", Pattern.CASE_INSENSITIVE);
+    private static final Set<String> DOLLAR_FAMILY = Set.of("USD", "CAD", "AUD");
 
     private static final Map<String, String> SYMBOLS = Map.of(
             "US$", "USD", "CA$", "CAD", "C$", "CAD", "AU$", "AUD", "A$", "AUD",
             "£", "GBP", "€", "EUR", "₹", "INR", "RS", "INR", "RS.", "INR");
 
-    private static final Map<PayPeriod, Pattern> PERIOD_WORDS = new EnumMap<>(PayPeriod.class);
+    /** Explicit period tokens. */
+    private static final Map<PayPeriod, Pattern> STRONG = new EnumMap<>(PayPeriod.class);
+    private static final Pattern WEAK = Pattern.compile("^" + WS + "{0,3}(hourly|daily|weekly|monthly)\\b",
+            Pattern.CASE_INSENSITIVE);
 
     static {
-        period(PayPeriod.HOUR, "/" + WS + "?(?:hr|hour)\\b|per" + WS + "+hour\\b|an" + WS + "+hour\\b|\\bhourly\\b|\\bp\\.h\\.");
-        period(PayPeriod.DAY, "/" + WS + "?day\\b|per" + WS + "+day\\b|\\bdaily\\b|\\ba" + WS + "+day\\b");
-        period(PayPeriod.WEEK, "/" + WS + "?(?:wk|week)\\b|per" + WS + "+week\\b|\\bweekly\\b|\\ba" + WS + "+week\\b");
-        period(PayPeriod.MONTH, "/" + WS + "?(?:mo|month)\\b|per" + WS + "+month\\b|\\bmonthly\\b|\\ba" + WS + "+month\\b|\\bp\\.m\\.");
-        period(PayPeriod.YEAR, "/" + WS + "?(?:yr|year)\\b|per" + WS + "+year\\b|per" + WS + "+annum\\b|\\bp\\.a\\.|\\bannual(?:ly)?\\b|\\ba"
-                + WS + "+year\\b|\\byearly\\b|\\bLPA\\b");
+        strong(PayPeriod.HOUR, "/" + WS + "?(?:hr|hour)\\b|per" + WS + "{1,3}hour\\b|\\ban" + WS + "{1,3}hour\\b|\\bp\\.h\\.");
+        strong(PayPeriod.DAY, "/" + WS + "?day\\b|per" + WS + "{1,3}day\\b|\\ba" + WS + "{1,3}day\\b");
+        strong(PayPeriod.WEEK, "/" + WS + "?(?:wk|week)\\b|per" + WS + "{1,3}week\\b|\\ba" + WS + "{1,3}week\\b");
+        strong(PayPeriod.MONTH, "/" + WS + "?(?:mo|month)\\b|per" + WS + "{1,3}month\\b|\\ba" + WS + "{1,3}month\\b|\\bp\\.m\\.");
+        strong(PayPeriod.YEAR, "/" + WS + "?(?:yr|year)\\b|per" + WS + "{1,3}year\\b|per" + WS + "{1,3}annum\\b|\\bp\\.a\\.|"
+                + "\\bannual(?:ly)?\\b|\\ba" + WS + "{1,3}year\\b|\\byearly\\b|\\bLPA\\b");
     }
 
-    private static void period(PayPeriod period, String regex) {
-        PERIOD_WORDS.put(period, Pattern.compile(regex, Pattern.CASE_INSENSITIVE));
+    private static void strong(PayPeriod period, String regex) {
+        STRONG.put(period, Pattern.compile(regex, Pattern.CASE_INSENSITIVE));
     }
 
     private SalaryParser() {
     }
 
-    /** The first plausible range in the text, or empty. */
+    /** The first range that yields a salary, or empty. */
     static Optional<Salary> fromText(String text) {
         if (text == null) {
             return Optional.empty();
         }
-        Matcher m = RANGE.matcher(text);
+        String head = text.length() > MAX_TEXT ? text.substring(0, MAX_TEXT) : text;
+        Matcher m = RANGE.matcher(head);
         while (m.find()) {
-            Optional<Salary> salary = interpret(text, m);
+            Optional<Salary> salary = interpret(head, m);
             if (salary.isPresent()) {
                 return salary;
             }
@@ -99,26 +120,33 @@ final class SalaryParser {
         String u1 = m.group("u1");
         String u2 = m.group("u2");
         // A unit written once ("18 - 25 LPA", "$150-180k") applies to both amounts.
-        String unit1 = u1 != null ? u1 : u2;
-        BigDecimal min = amount(m.group("n1"), unit1);
+        BigDecimal min = amount(m.group("n1"), u1 != null ? u1 : u2);
         BigDecimal max = amount(m.group("n2"), u2);
 
-        String window = text.substring(Math.max(0, m.start() - CURRENCY_WINDOW),
-                Math.min(text.length(), m.end() + CURRENCY_WINDOW));
         boolean indian = (u1 != null && INDIAN_UNIT.matcher(u1.strip()).matches())
                 || (u2 != null && INDIAN_UNIT.matcher(u2.strip()).matches());
-        Optional<String> currency = currency(window, indian);
+        Optional<String> currency = currency(m, indian);
         if (currency.isEmpty()) {
             return Optional.empty();
         }
 
-        Optional<PayPeriod> period = period(text, m, u1, u2);
-        if (period.isPresent()) {
-            return PayPlausibility.plausible(currency.get(), period.get(), min, max)
-                    ? Optional.of(new Salary(min, max, currency.get(), period.get())) : Optional.empty();
+        PayPeriod period = PayPeriod.YEAR;
+        boolean lpa = isLpa(u1) || isLpa(u2);
+        Optional<PayPeriod> strong = lpa ? Optional.of(PayPeriod.YEAR) : strongPeriod(tail(text, m.end()));
+        if (strong.isPresent()) {
+            period = strong.get();
+        } else {
+            Optional<PayPeriod> weak = weakPeriod(tail(text, m.end()));
+            if (weak.isPresent() && PayPlausibility.plausible(currency.get(), weak.get(), min, max)) {
+                period = weak.get();
+            }
         }
-        return PayPlausibility.plausible(currency.get(), PayPeriod.YEAR, min, max)
-                ? Optional.of(new Salary(min, max, currency.get(), PayPeriod.YEAR)) : Optional.empty();
+        return PayPlausibility.plausible(currency.get(), period, min, max)
+                ? Optional.of(new Salary(min, max, currency.get(), period)) : Optional.empty();
+    }
+
+    private static boolean isLpa(String unit) {
+        return unit != null && unit.strip().equalsIgnoreCase("lpa");
     }
 
     private static BigDecimal amount(String digits, String unit) {
@@ -135,16 +163,25 @@ final class SalaryParser {
         });
     }
 
-    private static Optional<String> currency(String window, boolean indianUnit) {
-        if (UNSUPPORTED.matcher(window).find()) {
-            return Optional.empty();
-        }
+    /** Only the four tokens attached to the range count. */
+    private static Optional<String> currency(Matcher m, boolean indianUnit) {
         Set<String> strong = new LinkedHashSet<>();
-        Matcher e = EVIDENCE.matcher(window);
-        while (e.find()) {
-            strong.add(e.group(1) != null
-                    ? SYMBOLS.get(e.group(1).toUpperCase(Locale.ROOT))
-                    : e.group(2).toUpperCase(Locale.ROOT));
+        boolean bareDollar = false;
+        for (String group : new String[] {"p1", "c1", "p2", "c2"}) {
+            String token = m.group(group);
+            if (token == null || token.isBlank()) {
+                continue;
+            }
+            String t = JsRegex.trim(token).toUpperCase(Locale.ROOT);
+            if (t.equals("$")) {
+                bareDollar = true;
+            } else if (SYMBOLS.containsKey(t)) {
+                strong.add(SYMBOLS.get(t));
+            } else if (PayPlausibility.supported(t)) {
+                strong.add(t);
+            } else {
+                return Optional.empty(); // an unsupported currency marker: never a guess
+            }
         }
         if (indianUnit) {
             strong.add("INR");
@@ -153,39 +190,50 @@ final class SalaryParser {
             return Optional.empty();
         }
         if (strong.size() == 1) {
-            // An Indian unit beside a bare dollar sign names no currency we can trust.
-            if (indianUnit && BARE_DOLLAR.matcher(window).find()) {
-                return Optional.empty();
-            }
-            return strong.stream().findFirst().filter(PayPlausibility::supported);
+            String code = strong.iterator().next();
+            return bareDollar && !DOLLAR_FAMILY.contains(code) ? Optional.empty() : Optional.of(code);
         }
-        return BARE_DOLLAR.matcher(window).find() ? Optional.of("USD") : Optional.empty();
+        return bareDollar ? Optional.of("USD") : Optional.empty();
     }
 
-    private static Optional<PayPeriod> period(String text, Matcher m, String u1, String u2) {
-        if ((u1 != null && u1.strip().equalsIgnoreCase("lpa")) || (u2 != null && u2.strip().equalsIgnoreCase("lpa"))) {
-            return Optional.of(PayPeriod.YEAR);
+    /** The text after the range up to the end of its clause: the line, a {@code ;}, or a full stop that ends a sentence. */
+    private static String tail(String text, int from) {
+        String s = text.substring(from, Math.min(text.length(), from + TAIL));
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            boolean end = c == '\n' || c == '\r' || c == ';'
+                    || (c == '.' && (i + 1 == s.length() || Character.isWhitespace(s.charAt(i + 1))));
+            if (end) {
+                // Keep a '.' that closes an abbreviation token such as "p.a." in the clause.
+                return c == '.' ? s.substring(0, i + 1) : s.substring(0, i);
+            }
         }
-        String after = text.substring(m.end(), Math.min(text.length(), m.end() + PERIOD_WINDOW));
+        return s;
+    }
+
+    private static Optional<PayPeriod> strongPeriod(String clause) {
         PayPeriod nearest = null;
         int nearestAt = Integer.MAX_VALUE;
-        for (Map.Entry<PayPeriod, Pattern> entry : PERIOD_WORDS.entrySet()) {
-            Matcher w = entry.getValue().matcher(after);
-            if (w.find() && w.start() < nearestAt) {
+        for (Map.Entry<PayPeriod, Pattern> entry : STRONG.entrySet()) {
+            Matcher w = entry.getValue().matcher(clause);
+            if (w.find() && w.start() <= STRONG_WINDOW && w.start() < nearestAt) {
                 nearest = entry.getKey();
                 nearestAt = w.start();
             }
         }
-        if (nearest != null) {
-            return Optional.of(nearest);
+        return Optional.ofNullable(nearest);
+    }
+
+    private static Optional<PayPeriod> weakPeriod(String clause) {
+        Matcher w = WEAK.matcher(clause);
+        if (!w.find()) {
+            return Optional.empty();
         }
-        String before = text.substring(Math.max(0, m.start() - PERIOD_WINDOW), m.start());
-        if (Pattern.compile("\\bhourly\\b", Pattern.CASE_INSENSITIVE).matcher(before).find()) {
-            return Optional.of(PayPeriod.HOUR);
-        }
-        if (Pattern.compile("\\bannual" + WS + "+salary\\b", Pattern.CASE_INSENSITIVE).matcher(before).find()) {
-            return Optional.of(PayPeriod.YEAR);
-        }
-        return Optional.empty();
+        return Optional.of(switch (w.group(1).toLowerCase(Locale.ROOT)) {
+            case "hourly" -> PayPeriod.HOUR;
+            case "daily" -> PayPeriod.DAY;
+            case "weekly" -> PayPeriod.WEEK;
+            default -> PayPeriod.MONTH;
+        });
     }
 }

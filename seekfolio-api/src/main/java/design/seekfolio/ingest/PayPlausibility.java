@@ -67,6 +67,21 @@ final class PayPlausibility {
         return inside(bounds, min) && inside(bounds, max);
     }
 
+    /** The largest amount the salary columns can hold with room to spare (numeric(14,2) holds 12 integer digits). */
+    private static final BigDecimal HARD_CEILING = BigDecimal.TEN.pow(12);
+
+    /**
+     * Whether a salary a source stated in a structured field may be stored: database-safe
+     * (non-negative, below 10^12, ordered), a supported currency, and plausible for its
+     * period by the same table the text parser uses.
+     */
+    static boolean validStated(design.seekfolio.jobs.Salary salary) {
+        BigDecimal min = salary.min();
+        BigDecimal max = salary.max();
+        return min.signum() >= 0 && max.compareTo(HARD_CEILING) < 0
+                && plausible(salary.currency(), salary.period(), min, max);
+    }
+
     private static boolean inside(Bounds bounds, BigDecimal amount) {
         return amount.compareTo(BigDecimal.valueOf(bounds.min())) >= 0
                 && amount.compareTo(BigDecimal.valueOf(bounds.max())) <= 0;

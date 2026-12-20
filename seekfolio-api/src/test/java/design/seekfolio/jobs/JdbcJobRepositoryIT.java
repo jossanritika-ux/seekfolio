@@ -395,6 +395,28 @@ class JdbcJobRepositoryIT {
     }
 
     @Test
+    void aPostingWhoseStatedSalaryWasInvalidIsStoredWithoutSalary() {
+        java.math.BigDecimal huge = new java.math.BigDecimal("1000000000000000");
+        java.math.BigDecimal ok = new java.math.BigDecimal("100000");
+        List<Job> jobs = new java.util.ArrayList<>();
+        Salary[] bad = {
+                new Salary(new java.math.BigDecimal("180000"), ok, "USD", PayPeriod.YEAR),
+                new Salary(ok, huge, "USD", PayPeriod.YEAR),
+                new Salary(new java.math.BigDecimal("-1"), ok, "USD", PayPeriod.YEAR),
+                new Salary(ok, ok, "CHF", PayPeriod.YEAR)};
+        for (int i = 0; i < bad.length; i++) {
+            design.seekfolio.ingest.RawPosting raw = new design.seekfolio.ingest.RawPosting("gh-lyft-b" + i, LYFT,
+                    "b" + i, "Co", "Eng", "Remote", "remote", "2026-12-01T09:00:00+00:00", "https://example.com/b",
+                    null, "<p>d</p>", bad[i], null);
+            jobs.add(new design.seekfolio.ingest.Normalizer(Clock.fixed(T0, ZoneOffset.UTC)).normalize(raw).orElseThrow());
+        }
+
+        repository.upsertAll(jobs);
+
+        assertThat(repository.findAllOpen()).hasSize(bad.length).allSatisfy(j -> assertThat(j.salary()).isNull());
+    }
+
+    @Test
     void salaryRoundTripsIncludingNull() {
         Job none = jobFull(LYFT, "1", "A", "d", POSTED, PostedPrecision.TIMESTAMP, null, null, T0, T0);
         Job some = jobFull(LYFT, "2", "B", "d", POSTED, PostedPrecision.TIMESTAMP,
