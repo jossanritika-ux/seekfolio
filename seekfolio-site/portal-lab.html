@@ -24,6 +24,7 @@
       <button class="btn sm primary" data-lab="start" type="button">Start</button>
       <button class="btn sm" data-lab="reset" type="button">Reset</button>
       <button class="btn sm" data-lab="goo" type="button" aria-pressed="true">Toggle goo</button>
+      <button class="btn sm" data-lab="threed" type="button" aria-pressed="true">Toggle 3D</button>
       <button class="btn sm" data-lab="source" type="button">Toggle real jobs vs fake data</button>
       <label class="lab-rate t-body-14" for="rate">
         Feed rate
@@ -60,7 +61,7 @@
       </div>
 
       <!-- The tank: jobs enter from below and float up into the portal. -->
-      <div class="portal-tank" data-tank>
+      <div class="portal-tank threed" data-tank>
         <div class="tank-layer tank-goo on" data-goo aria-hidden="true"></div>
         <div class="tank-layer" data-bubbles></div>
         <span class="portal-band-label bottom t-label-mono">Jobs in from boards</span>

@@ -77,6 +77,7 @@ const state = {
   offerNodes: new Map(),
   source: "fake",
   goo: true,
+  threed: true, // the owner's latest word is "keep 3d", so it defaults on
   running: false,
   raf: 0,
   last: 0,
@@ -476,6 +477,12 @@ document.addEventListener("click", (e) => {
       state.goo = !state.goo;
       gooLayer.classList.toggle("on", state.goo);
       control.setAttribute("aria-pressed", String(state.goo));
+    } else if (action === "threed") {
+      // Gates only the spherical shading. The cast shadow is on .bubble-body itself, so it
+      // survives in both states — flat circles still sit above the tank.
+      state.threed = !state.threed;
+      tank.classList.toggle("threed", state.threed);
+      control.setAttribute("aria-pressed", String(state.threed));
     } else if (action === "source") setSource(state.source === "real" ? "fake" : "real");
     return;
   }
