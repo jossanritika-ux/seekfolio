@@ -62,8 +62,9 @@ final class SalaryParser {
     private static final String SUPPORTED_CODE = "USD|CAD|AUD|GBP|EUR|INR";
     private static final String ANY_CODE = SUPPORTED_CODE
             + "|CHF|JPY|CNY|SEK|NOK|DKK|NZD|SGD|HKD|MXN|BRL|ZAR|AED|PLN|ILS|kr";
-    private static final String PREFIX =
-            "(?:US\\$|CA\\$|AU\\$|C\\$|A\\$|\\$|£|€|₹|¥|CHF|Rs\\.?|" + SUPPORTED_CODE + ")";
+    private static final String SYMBOL = "(?:US\\$|CA\\$|AU\\$|C\\$|A\\$|\\$|£|€|₹|¥|CHF|Rs\\.?)";
+    /** A currency code, optionally followed by a symbol ("AUD $100,000", "USD$100,000"), or a symbol alone. */
+    private static final String PREFIX = "(?:(?:" + SUPPORTED_CODE + ")(?:" + "[ \\t\\x{00A0}]{0,3}" + SYMBOL + ")?|" + SYMBOL + ")";
     private static final String NUMBER =
             "(?:\\d{1,3}(?:,\\d{2,3}){1,6}(?:\\.\\d{1,4})?|\\d{1,12}(?:\\.\\d{1,4})?)(?!\\d)";
     private static final String UNIT = "(?:" + WS + "{0,2}(?:lakhs?|lacs?|lpa|crores?|cr)\\b|(?:mm|[kKmM])\\b)";
@@ -77,7 +78,9 @@ final class SalaryParser {
             Pattern.CASE_INSENSITIVE);
 
     private static final Pattern INDIAN_UNIT = Pattern.compile("lakhs?|lacs?|lpa|crores?|cr", Pattern.CASE_INSENSITIVE);
-    private static final Set<String> DOLLAR_FAMILY = Set.of("USD", "CAD", "AUD");
+    private static final Pattern CURRENCY_TOKEN = Pattern.compile(
+            "US\\$|CA\\$|AU\\$|C\\$|A\\$|\\$|£|€|₹|¥|CHF|Rs\\.?|" + ANY_CODE, Pattern.CASE_INSENSITIVE);
+    private static final Set<String> NON_DOLLAR_SYMBOLS = Set.of("£", "€", "₹", "RS", "RS.");
 
     private static final Map<String, String> SYMBOLS = Map.of(
             "US$", "USD", "CA$", "CAD", "C$", "CAD", "AU$", "AUD", "A$", "AUD",
@@ -156,7 +159,11 @@ final class SalaryParser {
             period = strong.get();
         } else {
             Optional<PayPeriod> weak = weakPeriod(tail(text, m.end()));
-            if (weak.isPresent() && PayPlausibility.plausible(currency.get(), weak.get(), min, max)) {
+            // An adjective usually modifies a noun ("monthly stipend"), so it counts only when the
+            // amounts cannot be a year. Where they fit both (e.g. INR 200,000 - 300,000 "monthly")
+            // the year wins: a known ambiguity, resolved toward what live.js showed.
+            if (weak.isPresent() && !PayPlausibility.plausible(currency.get(), PayPeriod.YEAR, min, max)
+                    && PayPlausibility.plausible(currency.get(), weak.get(), min, max)) {
                 period = weak.get();
             }
         }
@@ -182,35 +189,44 @@ final class SalaryParser {
         });
     }
 
-    /** Only the four tokens attached to the range count. */
+    /**
+     * Only the four tokens attached to the range count. An explicit code beats a bare dollar
+     * sign ("AUD $100,000", "$100,000 CAD"); two different currencies, or a non-dollar symbol
+     * ({@code £ € ₹}) beside a bare dollar sign, are a contradiction and give empty.
+     */
     private static Optional<String> currency(Matcher m, boolean indianUnit) {
         Set<String> strong = new LinkedHashSet<>();
         boolean bareDollar = false;
+        boolean nonDollarSymbol = false;
         for (String group : new String[] {"p1", "c1", "p2", "c2"}) {
             String token = m.group(group);
             if (token == null || token.isBlank()) {
                 continue;
             }
-            String t = JsRegex.trim(token).toUpperCase(Locale.ROOT);
-            if (t.equals("$")) {
-                bareDollar = true;
-            } else if (SYMBOLS.containsKey(t)) {
-                strong.add(SYMBOLS.get(t));
-            } else if (PayPlausibility.supported(t)) {
-                strong.add(t);
-            } else {
-                return Optional.empty(); // an unsupported currency marker: never a guess
+            Matcher parts = CURRENCY_TOKEN.matcher(token);
+            while (parts.find()) {
+                String t = parts.group().toUpperCase(Locale.ROOT);
+                if (t.equals("$")) {
+                    bareDollar = true;
+                } else if (SYMBOLS.containsKey(t)) {
+                    strong.add(SYMBOLS.get(t));
+                    nonDollarSymbol |= NON_DOLLAR_SYMBOLS.contains(t);
+                } else if (PayPlausibility.supported(t)) {
+                    strong.add(t);
+                } else {
+                    return Optional.empty(); // an unsupported currency marker: never a guess
+                }
             }
         }
         if (indianUnit) {
             strong.add("INR");
+            nonDollarSymbol |= bareDollar;
         }
-        if (strong.size() > 1) {
+        if (strong.size() > 1 || (nonDollarSymbol && bareDollar)) {
             return Optional.empty();
         }
         if (strong.size() == 1) {
-            String code = strong.iterator().next();
-            return bareDollar && !DOLLAR_FAMILY.contains(code) ? Optional.empty() : Optional.of(code);
+            return Optional.of(strong.iterator().next());
         }
         return bareDollar ? Optional.of("USD") : Optional.empty();
     }

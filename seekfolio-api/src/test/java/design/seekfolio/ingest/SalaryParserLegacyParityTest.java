@@ -36,7 +36,7 @@ class SalaryParserLegacyParityTest {
             "$5,000 - $6,000 per month", "explicit monthly evidence, fails the year floor the JS used",
             "$12,000 - $15,000 a month", "explicit monthly evidence adjacent to the range",
             "$100,000 - $120,000 per week", "explicit weekly evidence the amounts fail",
-            "$30,000 - $40,000 GBP", "a $ sign beside an explicit GBP code is a contradiction, so no pay",
+            "$30,000 - $40,000 GBP", "an explicit GBP code beats the bare $ sign (round 3), so GBP not USD",
             "$100,000 - $200,000 bonus", "the next word says it is a bonus, not a salary");
 
     private static final List<String> SYNTHETIC = List.of(
@@ -86,7 +86,14 @@ class SalaryParserLegacyParityTest {
             "$30,000 - $40,000 GBP",
             "$150,000 - $180,000, 3 days a week",
             "$150,000 - $180,000 (2 days a week in office)",
-            "$100,000 - $200,000 bonus");
+            "$100,000 - $200,000 bonus",
+            "$150,000 - $180,000 monthly stipend",
+            "$90,000 - $110,000 monthly bonus",
+            "$120,000 - $150,000 weekly 1:1s",
+            "$100,000 - $130,000 daily standups",
+            "$100,000 - $130,000 hourly collaboration",
+            "USD $150,000 - $180,000",
+            "USD$150,000 - $180,000");
 
     static Stream<String> corpus() {
         List<String> all = new ArrayList<>(SYNTHETIC);
@@ -140,8 +147,8 @@ class SalaryParserLegacyParityTest {
     }
 
     @Test
-    void aDollarSignBesideAGbpCodeIsAContradictionNotUsd() {
-        assertThat(SalaryParser.fromText("$30,000 - $40,000 GBP")).isEmpty();
+    void anExplicitGbpCodeBeatsABareDollarSign() {
+        assertThat(SalaryParser.fromText("$30,000 - $40,000 GBP").orElseThrow().currency()).isEqualTo("GBP");
         assertThat(SalaryParser.fromText("£30,000 - £40,000 GBP").orElseThrow().currency()).isEqualTo("GBP");
     }
 

@@ -190,9 +190,40 @@ class SalaryParserTest {
     }
 
     @Test
-    void anAdjacentPlausibleAdjectiveIsUsed() {
+    void anAdjacentAdjectiveIsUsedOnlyWhenTheAmountsCannotBeAYear() {
         assertThat(parse("$45 - $60 hourly")).contains(pay("45", "60", "USD", PayPeriod.HOUR));
         assertThat(parse("$1,500 - $2,000 weekly")).contains(pay("1500", "2000", "USD", PayPeriod.WEEK));
+        assertThat(parse("$200 - $300 daily")).contains(pay("200", "300", "USD", PayPeriod.DAY));
+        assertThat(parse("$5,000 - $7,000 monthly")).contains(pay("5000", "7000", "USD", PayPeriod.MONTH));
+        assertThat(parse("$150,000 - $180,000 monthly stipend")).contains(pay("150000", "180000", "USD", PayPeriod.YEAR));
+        assertThat(parse("$90,000 - $110,000 monthly bonus")).contains(pay("90000", "110000", "USD", PayPeriod.YEAR));
+        assertThat(parse("$50,000 - $60,000 monthly")).contains(pay("50000", "60000", "USD", PayPeriod.YEAR));
+    }
+
+    @Test
+    void whereAnAdjectiveAndAYearBothFitTheYearWins() {
+        // Known ambiguity (INR 200,000 - 300,000 fits a year and a month), resolved toward live.js.
+        assertThat(parse("₹200,000 - ₹300,000 monthly")).contains(pay("200000", "300000", "INR", PayPeriod.YEAR));
+    }
+
+    @Test
+    void aCurrencyCodeBeforeTheSymbolDecidesTheCurrency() {
+        assertThat(parse("AUD $100,000 - $120,000")).contains(pay("100000", "120000", "AUD", PayPeriod.YEAR));
+        assertThat(parse("CAD $100,000 - $120,000")).contains(pay("100000", "120000", "CAD", PayPeriod.YEAR));
+        assertThat(parse("USD $100,000 - $120,000")).contains(pay("100000", "120000", "USD", PayPeriod.YEAR));
+        assertThat(parse("USD$100,000 - $120,000")).contains(pay("100000", "120000", "USD", PayPeriod.YEAR));
+        assertThat(parse("CAD$100,000 - $120,000")).contains(pay("100000", "120000", "CAD", PayPeriod.YEAR));
+        assertThat(parse("GBP £90,000 - £110,000")).contains(pay("90000", "110000", "GBP", PayPeriod.YEAR));
+        assertThat(parse("INR ₹1,800,000 - ₹2,500,000")).contains(pay("1800000", "2500000", "INR", PayPeriod.YEAR));
+        assertThat(parse("CAD 100,000 - 120,000")).contains(pay("100000", "120000", "CAD", PayPeriod.YEAR));
+        assertThat(parse("GBP $90,000 - $110,000")).contains(pay("90000", "110000", "GBP", PayPeriod.YEAR));
+    }
+
+    @Test
+    void aCodeAndADisagreeingDistinctiveSymbolIsEmpty() {
+        assertThat(parse("GBP €90,000 - €110,000")).isEmpty();
+        assertThat(parse("USD £90,000 - £110,000")).isEmpty();
+        assertThat(parse("AUD C$100,000 - C$120,000")).isEmpty();
     }
 
     @Test
