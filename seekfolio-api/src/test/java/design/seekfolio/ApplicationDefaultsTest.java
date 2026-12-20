@@ -1,0 +1,64 @@
+package design.seekfolio;
+
+import java.util.Properties;
+
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.config.YamlPropertiesFactoryBean;
+import org.springframework.core.env.MutablePropertySources;
+import org.springframework.core.env.PropertiesPropertySource;
+import org.springframework.core.env.PropertySourcesPropertyResolver;
+import org.springframework.core.io.ClassPathResource;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+/**
+ * Pins the {@code SEEKFOLIO_DB_*} defaults baked into {@code application.yml}.
+ *
+ * <p>These are part of the fresh-machine contract — they are what lets the API
+ * start with no {@code .env} at all, and they are published in README section 2.
+ * Nothing else enforces them: {@link SeekfolioApiApplicationTest} pins the
+ * environment variables to prove the placeholders are wired up, and integration
+ * tests override the datasource with Testcontainers, so a typo in a default
+ * would otherwise surface only on someone else's machine.
+ *
+ * <p>Deliberately no Spring context. The resolver below is fed only the YAML, so
+ * real environment variables cannot leak in and mask a wrong default — which a
+ * {@code @SpringBootTest} could not guarantee.
+ */
+class ApplicationDefaultsTest {
+
+    private static PropertySourcesPropertyResolver resolver;
+
+    @BeforeAll
+    static void loadProductionYaml() {
+        YamlPropertiesFactoryBean yaml = new YamlPropertiesFactoryBean();
+        yaml.setResources(new ClassPathResource("application.yml"));
+        yaml.afterPropertiesSet();
+
+        Properties properties = yaml.getObject();
+        assertThat(properties)
+                .as("application.yml must be on the test classpath")
+                .isNotNull();
+
+        MutablePropertySources sources = new MutablePropertySources();
+        sources.addFirst(new PropertiesPropertySource("application.yml", properties));
+        resolver = new PropertySourcesPropertyResolver(sources);
+    }
+
+    @Test
+    void datasourceDefaultsMatchTheDocumentedLocalSetup() {
+        assertThat(resolver.getProperty("spring.datasource.url"))
+                .isEqualTo("jdbc:postgresql://localhost:5432/seekfolio");
+        assertThat(resolver.getProperty("spring.datasource.username"))
+                .isEqualTo("seekfolio");
+        assertThat(resolver.getProperty("spring.datasource.password"))
+                .as("no password by default — local development only")
+                .isEmpty();
+    }
+
+    @Test
+    void serverPortIsFixedAt8081() {
+        assertThat(resolver.getProperty("server.port")).isEqualTo("8081");
+    }
+}
