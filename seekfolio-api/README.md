@@ -86,6 +86,7 @@ CORS-restricted to the one configured origin. A field with no value is
 ```json
 {
   "fetchedAt": "2026-12-20T10:15:00Z",
+  "boardCount": 60,
   "failedSources": ["Gitlab"],
   "jobs": [
     {
@@ -97,6 +98,7 @@ CORS-restricted to the one configured origin. A field with no value is
       "foreign": false,
       "country": "US",
       "countries": ["US"],
+      "places": [{ "country": "US", "region": "California", "city": "San Francisco" }],
       "posted": "2026-12-18T09:00:00.000Z",
       "postedPrecision": "TIMESTAMP",
       "url": "https://job-boards.greenhouse.io/figma/jobs/6201114004",
@@ -123,6 +125,19 @@ CORS-restricted to the one configured origin. A field with no value is
   alpha-2, sorted), so "Chicago; Seattle; Toronto" is `["CA", "US"]`. Never
   `null`; `[]` when the location names none ("Europe", "Remote"). It always
   contains `country` when that is set. The Country filter reads this field.
+- **`places`** is additive: the structured places the location names, in the
+  order it names them, each `{"country", "region", "city"}`. `country` is ISO
+  3166-1 alpha-2; `region` is the full English name of the state, province or
+  territory (US states and DC, Canadian provinces and territories only) and
+  `city` the city as written, either of them `null` when unknown. "Remote -
+  Canada: Select locations" is `[{"country": "CA", "region": null, "city":
+  null}]`. Workplace words (Remote, Hybrid, Campus, HQ, Office) never appear in
+  a city. The countries of the places are exactly `countries`; never `null`,
+  `[]` when the location names no place. The cascading Country, State/region
+  and City filters read this field.
+- **`boardCount`** is additive and top level: how many boards are configured
+  (the size of `seekfolio.ingest.boards`), an integer. It is read from the
+  configuration when the response is built.
 - **`logoDomain`** is additive: the website host of the posting's company
   (`figma.com`), read from the board's `logoDomain` in `application.yml` when
   the response is built, or `null` when the board names none. It is not stored

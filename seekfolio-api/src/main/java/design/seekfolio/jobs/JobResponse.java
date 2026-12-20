@@ -11,13 +11,15 @@ import com.fasterxml.jackson.annotation.JsonInclude.Include;
 
 /**
  * The wire shape of {@code GET /api/jobs} (spec §4.1): what {@code live.js} consumes, plus the
- * additive {@code pay}, {@code country}, {@code countries} (never null, empty when none) and {@code logoDomain} (the company's website host, from the
+ * additive {@code boardCount} (how many boards are configured), {@code pay}, {@code country},
+ * {@code countries} and {@code places} (never null, empty when none; each place a country, a region and a city, the last two may be null) and {@code logoDomain} (the company's website host, from the
  * board's configuration). A field that has no value is {@code null}, never absent,
  * and nothing outside this list (raw payloads, hashes, source ids, {@code closedAt}) is exposed.
  */
 @JsonInclude(Include.ALWAYS)
 public record JobResponse(
         String fetchedAt,
+        int boardCount,
         List<String> failedSources,
         List<Item> jobs) {
 
@@ -32,6 +34,7 @@ public record JobResponse(
             boolean foreign,
             String country,
             List<String> countries,
+            List<Place> places,
             String posted,
             String postedPrecision,
             String url,
@@ -45,7 +48,7 @@ public record JobResponse(
             boolean yearlyDollars = pay != null && "USD".equals(pay.currency()) && pay.period() == PayPeriod.YEAR;
             return new Item(
                     job.id(), job.company(), job.title(), job.location(), job.workplace(), job.foreignOnly(),
-                    job.country(), job.countries(), posted(job), job.postedPrecision() == null ? null : job.postedPrecision().name(),
+                    job.country(), job.countries(), job.places(), posted(job), job.postedPrecision() == null ? null : job.postedPrecision().name(),
                     job.url(), job.descriptionText(),
                     yearlyDollars ? new LegacySalary(amount(pay.min()), amount(pay.max())) : null,
                     pay == null ? null : new Pay(amount(pay.min()), amount(pay.max()), pay.currency(), pay.period().name()),

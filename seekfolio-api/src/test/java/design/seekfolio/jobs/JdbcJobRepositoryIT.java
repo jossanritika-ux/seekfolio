@@ -490,6 +490,51 @@ class JdbcJobRepositoryIT {
         assertThat(byId(open, "gh-lyft-2").countries()).isEmpty();
     }
 
+    @Test
+    void placesRoundTripInOrderWithNullRegionAndCity() {
+        Job base = job(LYFT, "1", "A", T0);
+        repository.upsertAll(List.of(withPlaces(base, List.of(new Place("US", "Washington", "Seattle"),
+                new Place("CA", null, null), new Place("GB", null, "London"))), withId(base, "2")));
+
+        List<Job> open = repository.findAllOpen();
+        assertThat(byId(open, "gh-lyft-1").places()).containsExactly(new Place("US", "Washington", "Seattle"),
+                new Place("CA", null, null), new Place("GB", null, "London"));
+        assertThat(byId(open, "gh-lyft-2").places()).isEmpty();
+    }
+
+    @Test
+    void aPlacesOnlyChangeRewritesTheRow() {
+        Job base = job(LYFT, "1", "Engineer", T0);
+        repository.upsertAll(List.of(withPlaces(base, List.of())));
+        repository.upsertAll(List.of(withPlaces(job(LYFT, "1", "Engineer", T1), List.of(new Place("US", "Oregon", "Portland")))));
+        assertThat(repository.findAllOpen().get(0).places()).containsExactly(new Place("US", "Oregon", "Portland"));
+    }
+
+    @Test
+    void theMigrationGivesExistingRowsNoPlaces() throws Exception {
+        repository.upsertAll(List.of(job(LYFT, "1", "A", T0)));
+        jdbc.getJdbcTemplate().update("ALTER TABLE job DROP COLUMN places");
+        String sql = new String(getClass().getResourceAsStream("/db/migration/V5__job_places.sql").readAllBytes(),
+                java.nio.charset.StandardCharsets.UTF_8);
+        jdbc.getJdbcTemplate().update(sql.lines().filter(l -> !l.startsWith("--")).collect(java.util.stream.Collectors.joining(" ")));
+
+        assertThat(repository.findAllOpen().get(0).places()).isEmpty();
+    }
+
+    private static List<Place> storedPlaces(String json) {
+        try {
+            return List.of(new com.fasterxml.jackson.databind.ObjectMapper().readValue(json, Place[].class));
+        } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private static Job withPlaces(Job j, List<Place> places) {
+        return Job.of(j.id(), j.source(), j.sourceJobId(), j.company(), j.title(), j.location(), j.workplace(),
+                j.foreignOnly(), j.country(), j.countries(), places, j.postedAt(), j.postedPrecision(), j.url(),
+                j.descriptionText(), j.salary(), j.sourceUpdatedAt(), j.firstSeenAt(), j.lastSeenAt(), j.closedAt());
+    }
+
     private static Job withCountries(Job j, List<String> countries) {
         return Job.of(j.id(), j.source(), j.sourceJobId(), j.company(), j.title(), j.location(), j.workplace(),
                 j.foreignOnly(), j.country(), countries, j.postedAt(), j.postedPrecision(), j.url(),
@@ -498,7 +543,7 @@ class JdbcJobRepositoryIT {
 
     private static Job withId(Job j, String sourceJobId) {
         return Job.of("gh-lyft-" + sourceJobId, j.source(), sourceJobId, j.company(), j.title(), j.location(),
-                j.workplace(), j.foreignOnly(), j.country(), j.countries(), j.postedAt(), j.postedPrecision(),
+                j.workplace(), j.foreignOnly(), j.country(), j.countries(), j.places(), j.postedAt(), j.postedPrecision(),
                 j.url(), j.descriptionText(), j.salary(), j.sourceUpdatedAt(), j.firstSeenAt(), j.lastSeenAt(),
                 j.closedAt());
     }
@@ -589,6 +634,7 @@ class JdbcJobRepositoryIT {
             return new Job(rs.getString("id"), rs.getString("source"), rs.getString("source_job_id"),
                     rs.getString("company"), rs.getString("title"), rs.getString("location"), rs.getString("workplace"),
                     rs.getBoolean("foreign_only"), rs.getString("country"), List.of((String[]) rs.getArray("countries").getArray()),
+                    storedPlaces(rs.getString("places")),
                     rs.getObject("posted_at", java.time.OffsetDateTime.class).toInstant(),
                     PostedPrecision.valueOf(rs.getString("posted_precision")), rs.getString("url"),
                     rs.getString("description_text"), salary,

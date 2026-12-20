@@ -8,6 +8,7 @@ import design.seekfolio.ingest.adapters.AshbyAdapter;
 import design.seekfolio.ingest.adapters.GreenhouseAdapter;
 import design.seekfolio.ingest.adapters.LeverAdapter;
 import design.seekfolio.ingest.adapters.WorkdayAdapter;
+import design.seekfolio.jobs.BoardCount;
 import design.seekfolio.jobs.LogoDomains;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -44,6 +45,12 @@ class IngestConfiguration {
     @Bean
     WorkdayAdapter workdayAdapter(PoliteHttpClient http, JobFamilies families) {
         return new WorkdayAdapter(http, families);
+    }
+
+    /** How many boards are configured, which {@code /api/jobs} reports as {@code boardCount}. */
+    @Bean
+    BoardCount boardCount(IngestProperties properties) {
+        return () -> properties.boards().size();
     }
 
     /** What {@code /api/jobs} reads to name the logo of each posting's company. */

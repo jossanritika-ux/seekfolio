@@ -13,6 +13,7 @@ import java.util.function.BiFunction;
 import java.util.regex.Pattern;
 
 import design.seekfolio.jobs.Job;
+import design.seekfolio.jobs.Place;
 import design.seekfolio.jobs.PostedPrecision;
 import design.seekfolio.jobs.Salary;
 
@@ -77,11 +78,25 @@ public final class Normalizer {
         String country = effectiveCountry(raw.country(), location);
         Salary salary = salaryOf(raw.statedSalary(), text, country);
         List<String> countries = List.copyOf(CountryResolver.resolveAll(location));
+        List<Place> places = placesCovering(PlaceResolver.resolvePlaces(location), country);
 
         return Optional.of(Job.of(
                 id, source, sourceJobId, noNul(raw.company()), title, location,
-                noNul(raw.workplace()), raw.foreignHint() || LocationClassifier.isForeignOnly(location), country, countries, postedAt, precision,
+                noNul(raw.workplace()), raw.foreignHint() || LocationClassifier.isForeignOnly(location), country, countries, places, postedAt, precision,
                 safeUrl(noNul(raw.url())), text, salary, raw.sourceUpdatedAt(), now, now, null));
+    }
+
+    /**
+     * The places, plus a country-only place for the posting's country when the location text did not name
+     * it (a country the source stated structurally), so the countries of the places are the job's countries.
+     */
+    private static List<Place> placesCovering(List<Place> places, String country) {
+        if (country == null || places.stream().anyMatch(p -> p.country().equals(country))) {
+            return places;
+        }
+        List<Place> all = new java.util.ArrayList<>(places);
+        all.add(new Place(country, null, null));
+        return all;
     }
 
     /**

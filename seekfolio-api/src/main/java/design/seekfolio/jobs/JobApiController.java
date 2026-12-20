@@ -58,6 +58,7 @@ public class JobApiController {
     private final ApiProperties properties;
     private final Clock clock;
     private final LogoDomains logoDomains;
+    private final BoardCount boardCount;
     private final RateLimiter limiter;
     private volatile Snapshot current;
 
@@ -66,14 +67,21 @@ public class JobApiController {
         this(jobs, statuses, properties, clock, LogoDomains.NONE);
     }
 
-    @Autowired
+    /** A controller that does not know how many boards are configured. */
     public JobApiController(JobRepository jobs, CrawlStatusRepository statuses, ApiProperties properties, Clock clock,
             LogoDomains logoDomains) {
+        this(jobs, statuses, properties, clock, logoDomains, BoardCount.NONE);
+    }
+
+    @Autowired
+    public JobApiController(JobRepository jobs, CrawlStatusRepository statuses, ApiProperties properties, Clock clock,
+            LogoDomains logoDomains, BoardCount boardCount) {
         this.jobs = jobs;
         this.statuses = statuses;
         this.properties = properties;
         this.clock = clock;
         this.logoDomains = logoDomains;
+        this.boardCount = boardCount;
         this.limiter = new RateLimiter(properties.rateLimit(), clock);
     }
 
@@ -147,7 +155,7 @@ public class JobApiController {
         Instant fetchedAt = status.map(CrawlStatus::fetchedAt).orElse(null);
         JobResponse response = new JobResponse(
                 fetchedAt == null ? null : fetchedAt.truncatedTo(ChronoUnit.MILLIS).toString(),
-                failed, open.stream().map(job -> JobResponse.Item.from(job, logoDomains.forSource(job.source()))).toList());
+                boardCount.get(), failed, open.stream().map(job -> JobResponse.Item.from(job, logoDomains.forSource(job.source()))).toList());
         try {
             byte[] body = JSON.writeValueAsBytes(response);
             return new Snapshot(fetchedAt, clock.instant(), body, '"' + sha256Hex(body) + '"');
