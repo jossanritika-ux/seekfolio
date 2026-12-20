@@ -458,6 +458,51 @@ class JdbcJobRepositoryIT {
                 .isNotNull();
     }
 
+    @Test
+    void countriesRoundTripSortedAndNeverNull() {
+        Job none = jobFull(LYFT, "1", "A", "d", POSTED, PostedPrecision.TIMESTAMP, null, null, T0, T0);
+        Job several = withCountries(withCountry(none, "US"), List.of("CA", "US", "IN"));
+        repository.upsertAll(List.of(withCountries(none, List.of()), withId(several, "2")));
+
+        List<Job> open = repository.findAllOpen();
+        assertThat(byId(open, "gh-lyft-1").countries()).isEmpty();
+        assertThat(byId(open, "gh-lyft-2").countries()).containsExactly("CA", "IN", "US");
+    }
+
+    @Test
+    void aCountriesOnlyChangeRewritesTheRow() {
+        Job base = job(LYFT, "1", "Engineer", T0);
+        repository.upsertAll(List.of(withCountries(base, List.of("US"))));
+        repository.upsertAll(List.of(withCountries(job(LYFT, "1", "Engineer", T1), List.of("CA", "US"))));
+        assertThat(repository.findAllOpen().get(0).countries()).containsExactly("CA", "US");
+    }
+
+    @Test
+    void theMigrationBackfillsCountriesFromTheSingleCountry() throws Exception {
+        repository.upsertAll(List.of(withCountry(job(LYFT, "1", "A", T0), "US"), job(LYFT, "2", "B", T0)));
+        jdbc.getJdbcTemplate().update("UPDATE job SET countries = '{}'");
+        String sql = new String(getClass().getResourceAsStream("/db/migration/V4__job_countries.sql").readAllBytes(),
+                java.nio.charset.StandardCharsets.UTF_8);
+        jdbc.getJdbcTemplate().update(sql.substring(sql.indexOf("UPDATE job")).replace(";", ""));
+
+        List<Job> open = repository.findAllOpen();
+        assertThat(byId(open, "gh-lyft-1").countries()).containsExactly("US");
+        assertThat(byId(open, "gh-lyft-2").countries()).isEmpty();
+    }
+
+    private static Job withCountries(Job j, List<String> countries) {
+        return Job.of(j.id(), j.source(), j.sourceJobId(), j.company(), j.title(), j.location(), j.workplace(),
+                j.foreignOnly(), j.country(), countries, j.postedAt(), j.postedPrecision(), j.url(),
+                j.descriptionText(), j.salary(), j.sourceUpdatedAt(), j.firstSeenAt(), j.lastSeenAt(), j.closedAt());
+    }
+
+    private static Job withId(Job j, String sourceJobId) {
+        return Job.of("gh-lyft-" + sourceJobId, j.source(), sourceJobId, j.company(), j.title(), j.location(),
+                j.workplace(), j.foreignOnly(), j.country(), j.countries(), j.postedAt(), j.postedPrecision(),
+                j.url(), j.descriptionText(), j.salary(), j.sourceUpdatedAt(), j.firstSeenAt(), j.lastSeenAt(),
+                j.closedAt());
+    }
+
     private static Job withCountry(Job j, String country) {
         return Job.of(j.id(), j.source(), j.sourceJobId(), j.company(), j.title(), j.location(), j.workplace(),
                 j.foreignOnly(), country, j.postedAt(), j.postedPrecision(), j.url(), j.descriptionText(),
@@ -543,7 +588,7 @@ class JdbcJobRepositoryIT {
                     rs.getString("salary_currency"), PayPeriod.valueOf(rs.getString("salary_period")));
             return new Job(rs.getString("id"), rs.getString("source"), rs.getString("source_job_id"),
                     rs.getString("company"), rs.getString("title"), rs.getString("location"), rs.getString("workplace"),
-                    rs.getBoolean("foreign_only"), rs.getString("country"),
+                    rs.getBoolean("foreign_only"), rs.getString("country"), List.of((String[]) rs.getArray("countries").getArray()),
                     rs.getObject("posted_at", java.time.OffsetDateTime.class).toInstant(),
                     PostedPrecision.valueOf(rs.getString("posted_precision")), rs.getString("url"),
                     rs.getString("description_text"), salary,

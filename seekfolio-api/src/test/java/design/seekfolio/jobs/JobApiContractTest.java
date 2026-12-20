@@ -48,7 +48,7 @@ class JobApiContractTest {
 
     private static final Set<String> TOP_LEVEL = Set.of("fetchedAt", "failedSources", "jobs");
     private static final Set<String> JOB_FIELDS = Set.of(
-            "id", "company", "title", "location", "workplace", "foreign", "country", "posted", "postedPrecision",
+            "id", "company", "title", "location", "workplace", "foreign", "country", "countries", "posted", "postedPrecision",
             "url", "text", "salary", "pay", "logoDomain");
 
     private JobRepository jobs;
@@ -85,6 +85,9 @@ class JobApiContractTest {
         assertThat(job.get("foreign").isBoolean()).isTrue();
         assertThat(job.get("text").asText()).isEqualTo("plain text");
         assertThat(job.get("country").asText()).isEqualTo("US");
+        assertThat(job.get("countries").isArray()).isTrue();
+        assertThat(job.get("countries").get(0).asText()).isEqualTo("CA");
+        assertThat(job.get("countries").get(1).asText()).isEqualTo("US");
         assertThat(job.get("postedPrecision").asText()).isEqualTo("TIMESTAMP");
         assertThat(body.get("fetchedAt").asText()).isEqualTo("2026-12-19T22:14:03Z");
     }
@@ -419,7 +422,7 @@ class JobApiContractTest {
 
     private static Job job(String id, String source, String company, Instant postedAt, PostedPrecision precision, Salary salary) {
         return Job.of(id, source, id, company, "Product Designer", "San Francisco, CA", "Hybrid", false, "US",
-                postedAt, precision, "https://boards.greenhouse.io/x/jobs/1", "plain text", salary, null,
+                List.of("CA", "US"), postedAt, precision, "https://boards.greenhouse.io/x/jobs/1", "plain text", salary, null,
                 Instant.parse("2026-12-01T00:00:00Z"), Instant.parse("2026-12-19T22:14:00Z"), null);
     }
 

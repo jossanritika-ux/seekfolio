@@ -273,6 +273,16 @@ class NormalizerTest {
     }
 
     @Test
+    void everyCountryTheLocationNamesIsKeptAndTheSingleCountryIsAlwaysAmongThem() {
+        Job multi = normalized(inCountry(null, "Toronto, ON; Seattle, WA", "<p>x</p>"));
+        assertThat(multi.country()).isNull();
+        assertThat(multi.countries()).containsExactly("CA", "US");
+        Job structured = normalized(inCountry("DE", "Seattle, WA", "<p>x</p>"));
+        assertThat(structured.countries()).containsExactly("DE", "US");
+        assertThat(normalized(inCountry(null, "Remote", "<p>x</p>")).countries()).isEmpty();
+    }
+
+    @Test
     void aStructuredCountryWinsOverTheLocationText() {
         assertThat(normalized(inCountry("CA", "Seattle, WA", "<p>x</p>")).country()).isEqualTo("CA");
     }

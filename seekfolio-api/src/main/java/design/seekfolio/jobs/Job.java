@@ -6,6 +6,9 @@ import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.HexFormat;
+import java.util.List;
+import java.util.Locale;
+import java.util.TreeSet;
 
 /**
  * The canonical representation of one job posting.
@@ -25,6 +28,8 @@ import java.util.HexFormat;
  * @param country          ISO 3166-1 alpha-2 country of the posting, upper case, or {@code null}
  *                         when the posting names no single country; decides what a bare
  *                         {@code $} means in its pay
+ * @param countries        every country the posting's location names, upper case, sorted, never
+ *                         {@code null} (empty when it names none); contains {@code country} when that is set
  * @param postedPrecision  how much of {@code postedAt} the source actually gave
  * @param url              {@code https://...} or the empty string, never another scheme
  * @param salary           {@code null} when the posting stated no range; otherwise min, max,
@@ -46,6 +51,7 @@ public record Job(
         String workplace,
         boolean foreignOnly,
         String country,
+        List<String> countries,
         Instant postedAt,
         PostedPrecision postedPrecision,
         String url,
@@ -98,14 +104,56 @@ public record Job(
             Instant firstSeenAt,
             Instant lastSeenAt,
             Instant closedAt) {
+        return of(id, source, sourceJobId, company, title, location, workplace, foreignOnly, country, List.of(),
+                postedAt, postedPrecision, url, descriptionText, salary, sourceUpdatedAt, firstSeenAt, lastSeenAt,
+                closedAt);
+    }
+
+    /**
+     * As above, with every country the location names. {@code countries} is normalised here (upper
+     * case, deduplicated, sorted, {@code country} added when set) so equal content always hashes
+     * and stores the same.
+     */
+    public static Job of(
+            String id,
+            String source,
+            String sourceJobId,
+            String company,
+            String title,
+            String location,
+            String workplace,
+            boolean foreignOnly,
+            String country,
+            List<String> countries,
+            Instant postedAt,
+            PostedPrecision postedPrecision,
+            String url,
+            String descriptionText,
+            Salary salary,
+            Instant sourceUpdatedAt,
+            Instant firstSeenAt,
+            Instant lastSeenAt,
+            Instant closedAt) {
         Instant postedAtMicros = micros(postedAt);
+        List<String> allCountries = normalised(country, countries);
         return new Job(
                 id, source, sourceJobId, company, title, location, workplace, foreignOnly,
-                country, postedAtMicros, postedPrecision, url, descriptionText, salary,
+                country, allCountries, postedAtMicros, postedPrecision, url, descriptionText, salary,
                 micros(sourceUpdatedAt),
-                contentHashOf(company, title, location, workplace, foreignOnly, country, postedAtMicros,
+                contentHashOf(company, title, location, workplace, foreignOnly, country, allCountries, postedAtMicros,
                         postedPrecision, url, descriptionText, salary),
                 micros(firstSeenAt), micros(lastSeenAt), micros(closedAt));
+    }
+
+    private static List<String> normalised(String country, List<String> countries) {
+        TreeSet<String> all = new TreeSet<>();
+        if (country != null) {
+            all.add(country);
+        }
+        if (countries != null) {
+            countries.forEach(c -> all.add(c.toUpperCase(Locale.ROOT)));
+        }
+        return List.copyOf(all);
     }
 
     private static Instant micros(Instant instant) {
@@ -143,7 +191,8 @@ public record Job(
      * an unchanged hash would have the UI assert a time the source has already
      * retracted. {@code foreignOnly} drives filtering, so a posting that flips
      * would keep showing as US-eligible. {@code country} is hashed because it decides which
-     * currency a bare {@code $} in the pay means, so a corrected country must rewrite the row.
+     * currency a bare {@code $} in the pay means, so a corrected country must rewrite the row. {@code countries} is hashed
+     * (sorted, comma-joined) because the Country filter reads it.
      * A salary is hashed as its two amounts
      * (scale-2 plain text, so {@code 22.5} and {@code 22.50} agree), its currency
      * and its period: the same numbers per month instead of per year are different
@@ -156,6 +205,7 @@ public record Job(
             String workplace,
             boolean foreignOnly,
             String country,
+            List<String> countries,
             Instant postedAt,
             PostedPrecision postedPrecision,
             String url,
@@ -168,6 +218,7 @@ public record Job(
         append(canonical, workplace);
         append(canonical, Boolean.toString(foreignOnly));
         append(canonical, country);
+        append(canonical, String.join(",", countries));
         append(canonical, postedAt == null ? null : postedAt.toString());
         append(canonical, postedPrecision == null ? null : postedPrecision.name());
         append(canonical, url);

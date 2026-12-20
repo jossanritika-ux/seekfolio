@@ -11,7 +11,7 @@ import com.fasterxml.jackson.annotation.JsonInclude.Include;
 
 /**
  * The wire shape of {@code GET /api/jobs} (spec §4.1): what {@code live.js} consumes, plus the
- * additive {@code pay}, {@code country} and {@code logoDomain} (the company's website host, from the
+ * additive {@code pay}, {@code country}, {@code countries} (never null, empty when none) and {@code logoDomain} (the company's website host, from the
  * board's configuration). A field that has no value is {@code null}, never absent,
  * and nothing outside this list (raw payloads, hashes, source ids, {@code closedAt}) is exposed.
  */
@@ -31,6 +31,7 @@ public record JobResponse(
             String workplace,
             boolean foreign,
             String country,
+            List<String> countries,
             String posted,
             String postedPrecision,
             String url,
@@ -44,7 +45,7 @@ public record JobResponse(
             boolean yearlyDollars = pay != null && "USD".equals(pay.currency()) && pay.period() == PayPeriod.YEAR;
             return new Item(
                     job.id(), job.company(), job.title(), job.location(), job.workplace(), job.foreignOnly(),
-                    job.country(), posted(job), job.postedPrecision() == null ? null : job.postedPrecision().name(),
+                    job.country(), job.countries(), posted(job), job.postedPrecision() == null ? null : job.postedPrecision().name(),
                     job.url(), job.descriptionText(),
                     yearlyDollars ? new LegacySalary(amount(pay.min()), amount(pay.max())) : null,
                     pay == null ? null : new Pay(amount(pay.min()), amount(pay.max()), pay.currency(), pay.period().name()),

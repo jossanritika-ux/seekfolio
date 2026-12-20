@@ -4,6 +4,7 @@ import java.text.Normalizer;
 import java.util.HashMap;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -55,6 +56,11 @@ public final class CountryResolver {
     private static final Map<String, Set<String>> CODES = new HashMap<>(); // two-letter token after a separator
     private static final Map<String, String> SUBDIVISION_NAMES = new HashMap<>();
     private static final Map<String, City> CITIES = new HashMap<>();
+    /** Subdivision code to its country, first registration wins (WA is Washington, not Western Australia). */
+    private static final Map<String, String> SUB_CODES = new HashMap<>();
+    /** Countries and cities {@link #resolveAll} knows beyond the tables {@link #resolve} uses, which stay as they were. */
+    private static final Map<String, String> EXTRA_COUNTRY_NAMES = new HashMap<>();
+    private static final Map<String, String> WORLD_CITIES = new HashMap<>();
     private static final Set<String> REGIONS = Set.of("north america", "europe", "emea", "apac", "latam", "global",
             "worldwide", "asia", "americas", "european union", "eu", "south america", "middle east", "africa");
 
@@ -68,6 +74,7 @@ public final class CountryResolver {
     private static void subdivisions(String country, String codes, String... names) {
         for (String c : codes.split(" ")) {
             CODES.computeIfAbsent(c.toLowerCase(Locale.ROOT), k -> new HashSet<>()).add(country);
+            SUB_CODES.putIfAbsent(c, country);
             if (ISO_COUNTRIES.contains(c.toUpperCase(Locale.ROOT))) {
                 COLLIDING.add(c);
             }
@@ -80,6 +87,18 @@ public final class CountryResolver {
     private static void cities(String country, String... names) {
         for (String n : names) {
             CITIES.put(n, new City(country, Set.of()));
+        }
+    }
+
+    private static void extraCountry(String code, String... names) {
+        for (String n : names) {
+            EXTRA_COUNTRY_NAMES.put(n, code);
+        }
+    }
+
+    private static void worldCities(String country, String... names) {
+        for (String n : names) {
+            WORLD_CITIES.put(n, country);
         }
     }
 
@@ -174,6 +193,106 @@ public final class CountryResolver {
                 "santa clara", "irvine", "boulder", "san mateo", "santa monica", "boise", "indianapolis", "kansas city",
                 "st louis", "new orleans", "omaha", "durham", "little rock", "tucson", "huntsville", "bozeman", "missoula",
                 "baton rouge", "billings");
+    }
+
+    static {
+        extraCountry("CZ", "czech republic", "czechia");
+        extraCountry("QA", "qatar");
+        extraCountry("SA", "saudi arabia", "ksa");
+        extraCountry("TR", "turkey", "turkiye");
+        extraCountry("ZA", "south africa");
+        extraCountry("AR", "argentina");
+        extraCountry("CO", "colombia");
+        extraCountry("CL", "chile");
+        extraCountry("PE", "peru");
+        extraCountry("UY", "uruguay");
+        extraCountry("CR", "costa rica");
+        extraCountry("EG", "egypt");
+        extraCountry("NG", "nigeria");
+        extraCountry("KE", "kenya");
+        extraCountry("GH", "ghana");
+        extraCountry("MA", "morocco");
+        extraCountry("RO", "romania");
+        extraCountry("HU", "hungary");
+        extraCountry("GR", "greece");
+        extraCountry("UA", "ukraine");
+        extraCountry("BG", "bulgaria");
+        extraCountry("RS", "serbia");
+        extraCountry("HR", "croatia");
+        extraCountry("EE", "estonia");
+        extraCountry("LV", "latvia");
+        extraCountry("LT", "lithuania");
+        extraCountry("SK", "slovakia");
+        extraCountry("SI", "slovenia");
+        extraCountry("LU", "luxembourg");
+        extraCountry("IS", "iceland");
+        extraCountry("CY", "cyprus");
+        extraCountry("MT", "malta");
+        extraCountry("PH", "philippines");
+        extraCountry("VN", "vietnam");
+        extraCountry("TH", "thailand");
+        extraCountry("MY", "malaysia");
+        extraCountry("ID", "indonesia");
+        extraCountry("TW", "taiwan");
+        extraCountry("PK", "pakistan");
+        extraCountry("BD", "bangladesh");
+        extraCountry("LK", "sri lanka");
+        extraCountry("BH", "bahrain");
+        extraCountry("KW", "kuwait");
+        extraCountry("JO", "jordan");
+
+        worldCities("PL", "warsaw", "krakow", "wroclaw", "gdansk", "poznan");
+        worldCities("ES", "barcelona", "madrid", "valencia", "seville", "malaga");
+        worldCities("PT", "lisbon", "porto");
+        worldCities("IT", "milan", "rome", "turin", "florence");
+        worldCities("QA", "doha");
+        worldCities("AE", "dubai", "abu dhabi");
+        worldCities("SA", "riyadh", "jeddah");
+        worldCities("EG", "cairo");
+        worldCities("TR", "istanbul", "ankara");
+        worldCities("ZA", "johannesburg", "cape town");
+        worldCities("NG", "lagos");
+        worldCities("KE", "nairobi");
+        worldCities("CZ", "prague", "brno");
+        worldCities("AT", "vienna");
+        worldCities("CH", "zurich", "geneva", "basel");
+        worldCities("BE", "brussels", "antwerp");
+        worldCities("DK", "copenhagen");
+        worldCities("NO", "oslo");
+        worldCities("FI", "helsinki");
+        worldCities("HU", "budapest");
+        worldCities("RO", "bucharest", "cluj-napoca", "cluj");
+        worldCities("GR", "athens");
+        worldCities("UA", "kyiv", "kiev");
+        worldCities("BG", "sofia");
+        worldCities("RS", "belgrade");
+        worldCities("HR", "zagreb");
+        worldCities("EE", "tallinn");
+        worldCities("LV", "riga");
+        worldCities("LT", "vilnius");
+        worldCities("LU", "luxembourg city");
+        worldCities("IS", "reykjavik");
+        worldCities("DE", "nuremberg", "hanover");
+        worldCities("FR", "nice", "bordeaux");
+        worldCities("GB", "cambridge", "oxford");
+        worldCities("PK", "karachi", "lahore", "islamabad");
+        worldCities("BD", "dhaka");
+        worldCities("LK", "colombo");
+        worldCities("MY", "kuala lumpur");
+        worldCities("TH", "bangkok");
+        worldCities("VN", "ho chi minh city", "hanoi");
+        worldCities("PH", "manila");
+        worldCities("ID", "jakarta");
+        worldCities("TW", "taipei");
+        worldCities("KR", "seoul");
+        worldCities("CN", "beijing", "shanghai", "shenzhen", "guangzhou", "hangzhou");
+        worldCities("NZ", "auckland", "wellington");
+        worldCities("AR", "buenos aires");
+        worldCities("CL", "santiago");
+        worldCities("CO", "bogota", "medellin");
+        worldCities("PE", "lima");
+        worldCities("UY", "montevideo");
+        worldCities("US", "sf", "washington dc", "washington d c");
     }
 
     private CountryResolver() {
@@ -338,6 +457,112 @@ public final class CountryResolver {
             return cityOnly != null && cityOnly.size() == 1 ? Optional.of(cityOnly.iterator().next()) : Optional.empty();
         }
         return possible.size() == 1 ? Optional.of(possible.iterator().next()) : Optional.empty();
+    }
+
+    /** A word group naming a place: its country, and whether it is a country name (not a city or state). */
+    private record Hit(String country, boolean countryName) {
+    }
+
+    private static final Pattern PLACE_NOISE = Pattern.compile(
+            "\\s+(?:bay area|metro area|metropolitan area|area|campus|offices?|hq|headquarters)$|^greater\\s+");
+    private static final Pattern REMOTE_WITHIN = Pattern.compile("\\b(?:remote|hybrid|onsite)\\s+(?:within|in)\\s+|\\bwithin\\s+");
+
+    /**
+     * Every country the location names, upper-case ISO 3166-1 alpha-2, in order of first appearance;
+     * empty when it names none ("Europe", "Remote"). Unlike {@link #resolve} a location with several
+     * places gives several countries: each segment ({@code ; | / or}, newline) is read on its own, first
+     * with the strict segment rules, then, when those find nothing, with looser ones that also know a
+     * wider list of countries and cities, "ST - City" and "Country - City" prefixes, a bare state code
+     * after a comma, and a place followed by a campus or area word. A place with two readings
+     * stays unresolved there. The input is never logged.
+     */
+    public static Set<String> resolveAll(String location) {
+        Set<String> out = new LinkedHashSet<>();
+        if (location == null || location.isBlank() || location.length() > MAX_LOCATION) {
+            return out;
+        }
+        for (String segment : segments(REMOTE_WITHIN.matcher(location.toLowerCase(Locale.ROOT)).replaceAll(" "))) {
+            Optional<String> strict = resolveSegment(segment);
+            if (strict.isPresent()) {
+                out.add(strict.get());
+            } else {
+                out.addAll(lenientSegment(segment));
+            }
+        }
+        return out;
+    }
+
+    private static Set<String> lenientSegment(String segment) {
+        String s = Normalizer.normalize(segment, Normalizer.Form.NFD).replaceAll("\\p{M}", "")
+                .toLowerCase(Locale.ROOT).replace(".", "").replace(':', ',').strip();
+        List<String> raw = parts(s);
+        Set<String> names = new LinkedHashSet<>();   // from a country name
+        Set<String> places = new LinkedHashSet<>();  // from a city or a state name
+        Set<String> codes = new LinkedHashSet<>();   // from a bare two-letter state code, used only alone
+        for (int i = 0; i < raw.size(); i++) {
+            String part = FILLER_WORDS.matcher(raw.get(i)).replaceAll(" ").replaceAll("\\s+", " ").strip();
+            part = PLACE_NOISE.matcher(part).replaceAll("").strip();
+            if (part.isEmpty() || REGIONS.contains(part)) {
+                continue;
+            }
+            Hit hit = hitFor(part);
+            if (hit == null && part.indexOf('-') > 0) { // "us-sf"
+                for (String piece : part.split("-")) {
+                    addHit(hitFor(PLACE_NOISE.matcher(piece.strip()).replaceAll("").strip()), names, places);
+                }
+                continue;
+            }
+            if (hit == null && part.length() <= 3 && SUB_CODES.containsKey(part) && (i > 0 || raw.size() > 1)) {
+                codes.add(SUB_CODES.get(part));
+                continue;
+            }
+            if (hit == null) {
+                hit = prefixHit(part);
+            }
+            addHit(hit, names, places);
+        }
+        if (!names.isEmpty()) {
+            return names; // an explicit country settles it: "London, Canada" is not a second country
+        }
+        return places.isEmpty() ? codes : places;
+    }
+
+    private static void addHit(Hit hit, Set<String> names, Set<String> places) {
+        if (hit != null) {
+            (hit.countryName() ? names : places).add(hit.country());
+        }
+    }
+
+    /** The whole text is one known place. */
+    private static Hit hitFor(String name) {
+        String country = COUNTRY_NAMES.get(name);
+        if (country == null) {
+            country = EXTRA_COUNTRY_NAMES.get(name);
+        }
+        if (country != null) {
+            return new Hit(country, true);
+        }
+        country = SUBDIVISION_NAMES.get(name);
+        if (country == null) {
+            City city = CITIES.get(name);
+            country = city != null ? city.primary() : null;
+        }
+        if (country == null) {
+            country = WORLD_CITIES.get(name);
+        }
+        return country == null ? null : new Hit(country, false);
+    }
+
+    /** The text starts with a known place of up to three words: "austin domain 11" is Austin. */
+    private static Hit prefixHit(String part) {
+        String[] words = part.split(" ");
+        for (int n = Math.min(3, words.length - 1); n >= 1; n--) {
+            Hit hit = hitFor(String.join(" ", java.util.Arrays.copyOf(words, n)));
+            if (hit != null) {
+                return hit;
+            }
+        }
+        return null;
     }
 
     private static Set<String> countriesOnly(String code) {

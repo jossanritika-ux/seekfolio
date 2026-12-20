@@ -2,6 +2,7 @@ package design.seekfolio.ingest;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Test;
@@ -155,5 +156,48 @@ class CountryResolverTest {
         assertThat(CountryResolver.resolve("Toronto, ON / Calgary, AB")).contains("CA");
         assertThat(CountryResolver.resolve("Tokyo - Japan")).contains("JP");
         assertThat(CountryResolver.resolve("Tokyo (Japan)")).contains("JP");
+    }
+
+    private static Arguments all(String location, String... expected) {
+        return Arguments.of(location, Set.of(expected));
+    }
+
+    static Stream<Arguments> everyCountryCorpus() {
+        return Stream.of(
+                all("Europe"), all("Warsaw", "PL"), all("Barcelona", "ES"), all("San Francisco Bay Area", "US"),
+                all("Remote - Canada: Select locations", "CA"), all("Remote - US: Select locations", "US"),
+                all("Remote, Canada; Remote, United States", "CA", "US"), all("US / Canada", "US", "CA"),
+                all("US-SF", "US"),
+                all("Atlanta, GA - Remote; Denver, CO - Hybrid; New York, NY - Hybrid; San Francisco, CA - Hybrid; "
+                        + "Toronto, Ontario - Remote", "US", "CA"),
+                all("San Francisco, CA, New York, NY, Portland, OR, or Remote within Canada or United States", "US", "CA"),
+                all("Dublin; Toronto, ON, Canada", "IE", "CA"), all("Bellevue, WA; Menlo Park, CA; New York, NY", "US"),
+                all("Doha, Qatar ; Dubai, UAE; London, UK", "QA", "AE", "GB"),
+                all("CA - San Francisco; WA - Seattle; NY - New York City", "US"),
+                all("Austin Domain 11 - HomeAway", "US"), all("Washington - Seattle Campus", "US"),
+                all("USA - Illinois - Chicago; Austin Domain 11 - HomeAway; Washington - Seattle Campus", "US"),
+                all("UK - London; Czech Republic - Prague; United Kingdom", "GB", "CZ"),
+                all("Remote"), all(""), all("   "), all(null),
+                all("Bengaluru; Hyderabad; Mumbai; Pune; Delhi; Gurgaon; Chennai", "IN"));
+    }
+
+    @ParameterizedTest
+    @MethodSource("everyCountryCorpus")
+    void resolveAllNamesEveryCountryAndNothingElse(String location, Set<String> expected) {
+        assertThat(CountryResolver.resolveAll(location)).containsExactlyInAnyOrderElementsOf(expected);
+    }
+
+    @Test
+    void resolveAllDeduplicatesKeepsFirstAppearanceOrderAndCoversTheSingleAnswer() {
+        assertThat(CountryResolver.resolveAll("Toronto; Seattle, WA; Vancouver; New York, NY")).containsExactly("CA", "US");
+        for (String location : List.of("Seattle, WA", "London, ON", "Berlin, Germany", "Tokyo - Japan")) {
+            assertThat(CountryResolver.resolveAll(location)).containsAnyElementsOf(CountryResolver.resolve(location).stream().toList());
+        }
+    }
+
+    @Test
+    void resolveAllHostileInputIsCheap() {
+        assertThat(CountryResolver.resolveAll("a - ".repeat(400_000))).isEmpty();
+        assertThat(CountryResolver.resolveAll("Seattle, WA".repeat(200))).isEmpty(); // over the cap
     }
 }

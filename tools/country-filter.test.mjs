@@ -21,6 +21,7 @@ const JOBS = [
   { id: "de1", title: "Product Designer", company: "Figma", location: "Berlin", country: "DE", posted: "2026-12-19", text: "design", url: "https://example.com/1" },
   { id: "us1", title: "Product Designer", company: "Stripe", location: "New York", country: "US", posted: "2026-12-19", text: "design", url: "https://example.com/2" },
   { id: "us2", title: "Product Designer", company: "Ramp", location: "Remote", country: "us", posted: "2026-12-19", text: "design", url: "https://example.com/3" },
+  { id: "mc1", title: "Product Designer", company: "Expedia", location: "Chicago; Seattle; Berlin", country: null, countries: ["DE", "US"], posted: "2026-12-19", text: "design", url: "https://example.com/6" },
   { id: "xx1", title: "Product Designer", company: "Notion", location: "Somewhere", country: null, posted: "2026-12-19", text: "design", url: "https://example.com/4" },
   { id: "xx2", title: "Product Designer", company: "Linear", location: "Elsewhere", posted: "2026-12-19", text: "design", url: "https://example.com/5" },
 ];
@@ -45,14 +46,24 @@ test("countryOptions: distinct, sorted by name, jobs without a country add nothi
   assert.deepEqual(countryOptions([{ country: null }, {}]), []);
 });
 
-test("countryOk: no selection shows all; a selection keeps that country and jobs with none", () => {
+test("countryOptions: a job in several countries adds each of them", () => {
+  const opts = countryOptions([{ country: null, countries: ["US", "CA", "in"] }, { country: "DE" }]);
+  assert.deepEqual(opts.map((o) => o.code), ["CA", "DE", "IN", "US"]);
+});
+
+test("countryOk: no selection shows all; a selection shows only jobs in that country", () => {
   assert.equal(countryOk({ country: "DE" }, ""), true);
   assert.equal(countryOk({ country: "DE" }, undefined), true);
   assert.equal(countryOk({ country: "DE" }, "DE"), true);
   assert.equal(countryOk({ country: "de" }, "DE"), true);
   assert.equal(countryOk({ country: "US" }, "DE"), false);
-  assert.equal(countryOk({ country: null }, "DE"), true);
-  assert.equal(countryOk({}, "DE"), true);
+  assert.equal(countryOk({ country: null }, "DE"), false);
+  assert.equal(countryOk({}, "DE"), false);
+  assert.equal(countryOk({ country: null, countries: [] }, "DE"), false);
+  assert.equal(countryOk({ country: null }, ""), true);
+  assert.equal(countryOk({ country: null, countries: ["US", "CA"] }, "CA"), true);
+  assert.equal(countryOk({ country: null, countries: ["US", "CA"] }, "IN"), false);
+  assert.equal(countryOk({ country: "DE", countries: ["US"] }, "DE"), false, "countries wins when present");
 });
 
 test("filterCountries: case-insensitive name match, exact code match, empty query keeps all", () => {
@@ -129,15 +140,15 @@ test("Country dropdown: Escape closes without changing the choice", async () => 
   assert.equal($('[data-a="ddtoggle"][data-v="country"]').textContent, "Germany");
 });
 
-test("Jobs list: a country shows that country plus jobs with no country; All countries shows everything", async () => {
+test("Jobs list: a country shows only that country; All countries shows everything, including jobs with none", async () => {
   location.hash = "#/jobs"; await tick(); await tick();
-  assert.deepEqual(jobIds().sort(), ["de1", "xx1", "xx2"]);
+  assert.deepEqual(jobIds().sort(), ["de1", "mc1"]);
   location.hash = "#/profile/fit"; await tick();
   $('[data-a="ddtoggle"][data-v="country"]').click(); await tick();
   type($('[role="combobox"]'), "united"); await tick();
   key($('[role="combobox"]'), "Enter"); await tick();
   location.hash = "#/jobs"; await tick();
-  assert.deepEqual(jobIds().sort(), ["us1", "us2", "xx1", "xx2"]);
+  assert.deepEqual(jobIds().sort(), ["mc1", "us1", "us2"]);
   location.hash = "#/profile/fit"; await tick();
   $('[data-a="ddtoggle"][data-v="country"]').click(); await tick();
   key($('[role="combobox"]'), "ArrowUp"); await tick(); // wraps from the first option to the last
@@ -145,5 +156,5 @@ test("Jobs list: a country shows that country plus jobs with no country; All cou
   type($('[role="combobox"]'), "all"); await tick();
   key($('[role="combobox"]'), "Enter"); await tick();
   location.hash = "#/jobs"; await tick();
-  assert.deepEqual(jobIds().sort(), ["de1", "us1", "us2", "xx1", "xx2"]);
+  assert.deepEqual(jobIds().sort(), ["de1", "mc1", "us1", "us2", "xx1", "xx2"]);
 });
