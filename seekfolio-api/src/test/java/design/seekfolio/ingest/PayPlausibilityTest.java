@@ -52,9 +52,12 @@ class PayPlausibilityTest {
     }
 
     @Test
-    void withoutAPeriodWordAGenericCurrencyIsAYearOnlyFromTwentyThousand() {
-        assertThat(PayPlausibility.canBeYear("SGD", BigDecimal.valueOf(20_000), BigDecimal.valueOf(25_000))).isTrue();
-        assertThat(PayPlausibility.canBeYear("SGD", BigDecimal.valueOf(19_999), BigDecimal.valueOf(25_000))).isFalse();
-        assertThat(PayPlausibility.canBeYear("USD", BigDecimal.valueOf(20_000), BigDecimal.valueOf(25_000))).isFalse(); // tuned row: 30,000
+    void onlyTheSixTunedCurrenciesAreTabledAndTheyNeverTakeUnspecified() {
+        for (String c : new String[] {"USD", "CAD", "AUD", "GBP", "EUR", "INR"}) {
+            assertThat(PayPlausibility.tabled(c)).as(c).isTrue();
+            assertThat(PayPlausibility.plausible(c, PayPeriod.UNSPECIFIED, BigDecimal.valueOf(100_000), BigDecimal.valueOf(120_000))).as(c).isFalse();
+        }
+        assertThat(PayPlausibility.tabled("CHF")).isFalse();
+        assertThat(PayPlausibility.plausible("CHF", PayPeriod.UNSPECIFIED, BigDecimal.valueOf(100_000), BigDecimal.valueOf(120_000))).isTrue();
     }
 }

@@ -2,7 +2,9 @@ package design.seekfolio.ingest;
 
 import java.text.Normalizer;
 import java.util.HashMap;
+import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
@@ -38,10 +40,16 @@ final class CountryResolver {
         }
     }
 
-    private static final Pattern SEGMENTS = Pattern.compile("\\s*(?:;|\\||•|\\n|\\s/\\s|\\sor\\s)\\s*", Pattern.CASE_INSENSITIVE);
-    private static final Pattern PARTS = Pattern.compile("\\s*(?:,|\\(|\\)|\\s[-–—]\\s)\\s*");
     private static final Pattern FILLER_WORDS = Pattern.compile("\\b(?:remote|hybrid|onsite|on-site|anywhere|flexible|based)\\b");
-    private static final int MAX_LOCATION = 10_000;
+    /** No real location is this long; anything longer is not read at all (hostile input costs nothing). */
+    static final int MAX_LOCATION = 1_000;
+
+    private static final Set<String> ISO_COUNTRIES = Set.of(Locale.getISOCountries());
+    /**
+     * Subdivision codes that are also the code of a country (AR, CO, IL, PE, SK, MA ...). After a comma
+     * such a code is trusted only beside positive evidence of the same country, see {@link #resolveSegment}.
+     */
+    private static final Set<String> COLLIDING = new HashSet<>();
 
     private static final Map<String, String> COUNTRY_NAMES = new HashMap<>();
     private static final Map<String, Set<String>> CODES = new HashMap<>(); // two-letter token after a separator
@@ -60,6 +68,9 @@ final class CountryResolver {
     private static void subdivisions(String country, String codes, String... names) {
         for (String c : codes.split(" ")) {
             CODES.computeIfAbsent(c.toLowerCase(Locale.ROOT), k -> new HashSet<>()).add(country);
+            if (ISO_COUNTRIES.contains(c.toUpperCase(Locale.ROOT))) {
+                COLLIDING.add(c);
+            }
         }
         for (String n : names) {
             SUBDIVISION_NAMES.put(n, country);
@@ -160,7 +171,9 @@ final class CountryResolver {
         cities("CA", "saskatoon", "regina", "kitchener");
         city("waterloo", "CA", "US");
         cities("US", "orlando", "tampa", "charlotte", "columbus", "baltimore", "las vegas", "sacramento", "oakland",
-                "santa clara", "irvine", "boulder", "san mateo", "santa monica");
+                "santa clara", "irvine", "boulder", "san mateo", "santa monica", "boise", "indianapolis", "kansas city",
+                "st louis", "new orleans", "omaha", "durham", "little rock", "tucson", "huntsville", "bozeman", "missoula",
+                "baton rouge", "billings");
     }
 
     private CountryResolver() {
@@ -171,9 +184,11 @@ final class CountryResolver {
         if (location == null || location.isBlank()) {
             return Optional.empty();
         }
-        String text = location.length() > MAX_LOCATION ? location.substring(0, MAX_LOCATION) : location;
+        if (location.length() > MAX_LOCATION) {
+            return Optional.empty();
+        }
         String found = null;
-        for (String segment : SEGMENTS.split(text)) {
+        for (String segment : segments(location)) {
             Optional<String> country = resolveSegment(segment);
             if (country.isEmpty() || (found != null && !found.equals(country.get()))) {
                 return Optional.empty();
@@ -183,21 +198,80 @@ final class CountryResolver {
         return Optional.ofNullable(found);
     }
 
+    /**
+     * Splits on {@code ; | • newline}, {@code " / "} and {@code " or "} in one linear scan (a regex with
+     * a leading {@code \s*} was quadratic on a run of spaces). Trailing empty pieces are dropped.
+     */
+    private static List<String> segments(String text) {
+        List<String> out = new ArrayList<>();
+        int start = 0;
+        int n = text.length();
+        for (int i = 0; i < n; i++) {
+            char c = text.charAt(i);
+            int skip = 0; // characters of the separator after i, 0 when no separator starts here
+            if (c == ';' || c == '|' || c == '•' || c == '\n') {
+                skip = 1;
+            } else if (c == '/' && i > 0 && i + 1 < n && Character.isWhitespace(text.charAt(i - 1))
+                    && Character.isWhitespace(text.charAt(i + 1))) {
+                skip = 1;
+            } else if (Character.isWhitespace(c) && text.regionMatches(true, i + 1, "or", 0, 2)
+                    && i + 3 < n && Character.isWhitespace(text.charAt(i + 3))) {
+                skip = 4;
+            }
+            if (skip > 0) {
+                out.add(text.substring(start, i));
+                start = i + skip;
+                i = start - 1;
+            }
+        }
+        out.add(text.substring(start));
+        return dropTrailingEmpty(out);
+    }
+
+    /** Splits on {@code , ( )} and a dash with a space either side, in one linear scan. */
+    private static List<String> parts(String text) {
+        List<String> out = new ArrayList<>();
+        int start = 0;
+        int n = text.length();
+        for (int i = 0; i < n; i++) {
+            char c = text.charAt(i);
+            boolean dash = (c == '-' || c == '–' || c == '—') && i > 0 && i + 1 < n
+                    && Character.isWhitespace(text.charAt(i - 1)) && Character.isWhitespace(text.charAt(i + 1));
+            if (c == ',' || c == '(' || c == ')' || dash) {
+                out.add(text.substring(start, i));
+                start = i + 1;
+            }
+        }
+        out.add(text.substring(start));
+        return dropTrailingEmpty(out);
+    }
+
+    private static List<String> dropTrailingEmpty(List<String> pieces) {
+        int end = pieces.size();
+        while (end > 0 && pieces.get(end - 1).isBlank()) {
+            end--;
+        }
+        return pieces.subList(0, end);
+    }
+
     private static Optional<String> resolveSegment(String segment) {
         String s = Normalizer.normalize(segment, Normalizer.Form.NFD).replaceAll("\\p{M}", "")
                 .toLowerCase(Locale.ROOT).replace(".", "").strip();
-        String[] raw = PARTS.split(s);
+        List<String> raw = parts(s);
         Set<String> possible = null;       // intersection of every piece of evidence
         Set<String> cityOnly = null;       // primary countries, used only when a city is all there is
         boolean otherEvidence = false;
         boolean georgia = false;
         boolean anyCity = false;
-        for (int i = 0; i < raw.length; i++) {
-            String part = FILLER_WORDS.matcher(raw[i]).replaceAll(" ").replaceAll("\\s+", " ").strip();
+        Set<String> positive = new HashSet<>();            // evidence from names and cities, never from codes
+        List<Set<String>> collidingCodes = new ArrayList<>();
+        for (int i = 0; i < raw.size(); i++) {
+            String part = FILLER_WORDS.matcher(raw.get(i)).replaceAll(" ").replaceAll("\\s+", " ").strip();
             if (part.isEmpty() || REGIONS.contains(part)) {
                 continue;
             }
             Set<String> evidence = null;
+            boolean fromCode = false;
             City city = null;
             if (part.equals("georgia")) {
                 georgia = true;
@@ -209,6 +283,10 @@ final class CountryResolver {
                 // A two-letter state or province code means something only after a separator;
                 // written first it can only be a country code.
                 evidence = i > 0 ? codes : countriesOnly(part);
+                fromCode = true;
+                if (i > 0 && part.length() == 2 && COLLIDING.contains(part)) {
+                    collidingCodes.add(evidence);
+                }
             } else if (SUBDIVISION_NAMES.containsKey(part)) {
                 evidence = Set.of(SUBDIVISION_NAMES.get(part));
             } else if (CITIES.containsKey(part)) {
@@ -217,6 +295,9 @@ final class CountryResolver {
             }
             if (evidence == null || evidence.isEmpty()) {
                 continue;
+            }
+            if (!fromCode) {
+                positive.addAll(evidence);
             }
             if (city != null) {
                 anyCity = true;
@@ -237,6 +318,15 @@ final class CountryResolver {
         }
         if (possible == null) {
             return Optional.empty();
+        }
+        // A code that is both a state or province and a country (PE, SK, AR, CO, IL ...) is not trusted
+        // alone: "Lima, PE" is not Prince Edward Island. It counts only beside a known city, state or
+        // country of the same reading; otherwise the location is unknown. An empty answer for a US place
+        // is harmless (USD is the default); a wrong CA or AU answer would relabel pay.
+        for (Set<String> readings : collidingCodes) {
+            if (intersect(positive, readings).isEmpty()) {
+                return Optional.empty();
+            }
         }
         if (georgia) {
             possible = intersect(possible, Set.of("US")); // Georgia is the US state only beside other US evidence

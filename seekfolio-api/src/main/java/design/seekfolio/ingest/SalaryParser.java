@@ -1,8 +1,10 @@
 package design.seekfolio.ingest;
 
 import java.math.BigDecimal;
+import java.util.Arrays;
 import java.util.EnumMap;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
@@ -23,11 +25,13 @@ import design.seekfolio.jobs.Salary;
  *
  * <p><b>Currency</b> comes only from tokens attached to the range: a symbol or code
  * directly before either amount, or a code directly after either amount (at most three
- * spaces between). Any ISO 4217 code counts, shown as stated and never converted: USD CAD AUD GBP
- * EUR INR in any case, every other code in UPPER CASE only, and not the codes in {@link #WORD_CODES}
- * that are also English words ("ALL levels"). Unambiguous signs ({@code S$ R$ MX$ NZ$ HK$ zł Kč ₩ ₪
- * ₺ ₫ ฿ ₱ ₦ ₴}) name their currency; {@code ¥} and {@code kr} do so only with a country (JP, CN; SE,
- * NO, DK), otherwise the range is skipped. A bare {@code $} is USD unless a code names another currency;
+ * spaces between; after the second amount a code may be wrapped, as in "(USD)"). Codes come from a curated
+ * list shown as stated and never converted: USD CAD AUD GBP EUR INR in any case, the {@link #SAFE_CODES} in
+ * UPPER CASE only, and the {@link #COLLISION_PRONE_CODES} (PHP, COP ...) only as the sole evidence and
+ * only in positions where a word cannot be mistaken for them. Any other code is not recognised.
+ * Unambiguous signs ({@code S$ R$ MX$ NZ$ HK$ zł Kč ₩ ₪ ₺ ₫ ฿ ₱ ₦ ₴}) name their currency; {@code ¥} and
+ * {@code kr} do so only with a country (JP, CN; SE, NO, DK), otherwise the range is skipped. A bare
+ * {@code $} is USD unless a code names another currency (or, for CA and AU, the country says so and the text names no other code);
  * a symbol that is not a dollar ({@code £ € ₹}) beside a bare {@code $}, two different
  * currencies, an Indian unit beside a bare {@code $}, or no
  * evidence at all, skip the range.
@@ -39,8 +43,9 @@ import design.seekfolio.jobs.Salary;
  * period's plausibility the range is skipped (so "$150,000 - $180,000 per hour" is not pay).
  * An adjective ({@code hourly}, {@code daily}, {@code weekly}, {@code monthly}) counts only
  * directly after the range and only when the amounts are plausible for it; otherwise it is
- * ignored ("$150,000 - $180,000 daily standups"). With no period evidence the range is yearly
- * only if both amounts are plausible for a year, which is what live.js did.
+ * ignored ("$150,000 - $180,000 daily standups"). With no period evidence a tuned currency is yearly
+ * only if both amounts are plausible for a year, which is what live.js did. Any other currency honours
+ * every period word as stated, and with none is {@code UNSPECIFIED}: shown as stated, no period claimed.
  *
  * <p>A range whose very next word is {@code bonus}, {@code equity}, {@code funding} and the like
  * is not pay and is skipped: showing a bonus as a salary is the worst outcome, wrong pay stated
@@ -64,51 +69,88 @@ final class SalaryParser {
     /** Spaces within one line: evidence attached to a range never sits on the next line. */
     private static final String HGAP = "[ \\t\\x{00A0}]{0,3}";
     /** The six currencies with a tuned plausibility row: these codes are matched in any case ("usd"). */
-    private static final String SUPPORTED_CODE = "USD|CAD|AUD|GBP|EUR|INR";
+    private static final String CORE_CODES = "USD|CAD|AUD|GBP|EUR|INR";
 
     /**
-     * ISO 4217 codes that are also English words. They are never read as a currency in text:
-     * "$100,000 - $150,000 ALL levels" is dollars, and "TRY 50,000" is not a lira price.
-     * (Structured pay from a source may still name them; only free text is this cautious.)
+     * SAFE tier: real, current currencies whose codes do not collide with a word, acronym, company
+     * or technology name. Recognised, in UPPER CASE only, wherever they are attached to the range.
+     * Data-driven: extend this list from real crawl data, and only with codes that are SURE not to
+     * collide with ordinary text.
      */
-    static final Set<String> WORD_CODES = Set.of(
-            "ALL", "TRY", "TOP", "PEN", "SOS", "MAD", "LAK", "MOP", "GEL", "ANG", "BAM");
+    static final List<String> SAFE_CODES = List.of(
+            "CHF", "SGD", "JPY", "SEK", "NOK", "DKK", "PLN", "CZK", "HUF", "BGN", "RSD", "ZAR", "AED", "ILS",
+            "KRW", "CNY", "HKD", "TWD", "NZD", "MXN", "BRL", "CLP", "THB", "MYR", "IDR", "VND", "PKR", "BDT",
+            "LKR", "NGN", "KES", "EGP", "GHS", "UAH", "ISK");
 
     /**
-     * Every other ISO 4217 code, matched in UPPER CASE only ("chf" or "Sek" is a word, not a
-     * currency). Taken from the JDK so that supporting a currency is recognising and labelling it.
+     * COLLISION-PRONE tier: real currencies whose codes are also words, programming languages or
+     * organisations ("PHP developers", "COP", "ARS Technica", "SAR team"). Accepted only under the
+     * strict rules at {@link #COLLISION_PREFIX} and {@link #COLLISION_SUFFIX}, and only as the sole
+     * currency evidence for the range. Data-driven, like {@link #SAFE_CODES}.
+     *
+     * <p>Every other ISO code (ALL TOP SOS BOB AMD CUP LEK MOP GEL ANG BAM LAK, the historical DEM ATS
+     * ESP LTL PTE, the pseudo-currencies XAU XAG XDR XTS XXX) is NOT recognised in text.
      */
-    private static final String OTHER_CODES;
+    static final List<String> COLLISION_PRONE_CODES = List.of("PHP", "COP", "ARS", "MAD", "TRY", "PEN", "RON", "SAR");
+
+    /** Every currency code that text can name. */
+    static final Set<String> ACTIVE_CURRENCIES;
 
     static {
-        java.util.TreeSet<String> others = new java.util.TreeSet<>(PayPlausibility.isoCodes());
-        others.removeAll(WORD_CODES);
-        others.removeAll(java.util.Arrays.asList(SUPPORTED_CODE.split("\\|")));
-        OTHER_CODES = "(?-i:" + String.join("|", others) + ")";
+        Set<String> active = new java.util.LinkedHashSet<>(Arrays.asList(CORE_CODES.split("\\|")));
+        active.addAll(SAFE_CODES);
+        active.addAll(COLLISION_PRONE_CODES);
+        ACTIVE_CURRENCIES = Set.copyOf(active);
     }
 
-    private static final String ANY_CODE = SUPPORTED_CODE + "|" + OTHER_CODES;
-    /** Currency signs. Longest first, so that "US$" is read before "$" and "NZ$" before "Z". */
-    private static final String SIGNS = "US\\$|CA\\$|AU\\$|MX\\$|NZ\\$|HK\\$|C\\$|A\\$|S\\$|R\\$|\\$|£|€|₹|¥|₩|₪|₺|₫|฿|₱|₦|₴|zł|Kč|kr\\.?|Rs\\.?";
+    private static final String SAFE_RE = "(?-i:" + String.join("|", SAFE_CODES) + ")";
+    private static final String COLLISION_RE = "(?-i:" + String.join("|", COLLISION_PRONE_CODES) + ")";
+    private static final String ANY_CODE = CORE_CODES + "|" + SAFE_RE;
+    /**
+     * A collision-prone code before an amount counts only at the start of the text or after
+     * punctuation: not when a word (optionally one space) precedes it ("Senior PHP 150,000").
+     */
+    private static final String COLLISION_PREFIX = "(?<![A-Za-z][ \\t\\r\\n\\x{00A0}]?)" + COLLISION_RE;
+    /**
+     * A collision-prone code after an amount counts only when no other word follows on the line,
+     * except a period word ("150,000 PHP per month", but not "$120,000 PHP developers").
+     */
+    private static final String COLLISION_SUFFIX = COLLISION_RE
+            + "(?![\\w/])(?![ \\t\\x{00A0}]{1,20}(?!(?:per|monthly|weekly|daily|hourly|yearly|annually)\\b)[A-Za-z])";
+    /** Currency signs. Longest first, so that "US$" is read before "$". Rs and kr never inside a word. */
+    private static final String SIGNS = "US\\$|CA\\$|AU\\$|MX\\$|NZ\\$|HK\\$|C\\$|A\\$|S\\$|R\\$|\\$|£|€|₹|¥|₩|₪|₺|₫|฿|₱|₦|₴|zł|Kč"
+            + "|(?<![A-Za-z])(?:kr|Rs)\\.?(?![A-Za-z])";
     /** Signs that may also follow the amount ("15,000 zł", "80,000 Kč", "55,000 kr"). */
-    private static final String SUFFIX_SIGNS = "zł|Kč|kr\\.?|€|¥|₩|₪|₺|₫|฿|₱|₦|₴";
+    private static final String SUFFIX_SIGNS = "zł|Kč|(?<![A-Za-z])kr\\.?(?![A-Za-z])|€|¥|₩|₪|₺|₫|฿|₱|₦|₴";
     /** A currency code, optionally followed by a symbol ("AUD $100,000", "USD$100,000"), or a symbol alone. */
-    private static final String PREFIX = "(?:(?:" + ANY_CODE + ")(?:" + "[ \\t\\x{00A0}]{0,3}" + "(?:" + SIGNS + "))?|" + SIGNS + ")";
+    private static final String PREFIX = "(?:(?:" + ANY_CODE + ")(?:" + "[ \\t\\x{00A0}]{0,3}" + "(?:" + SIGNS + "))?|"
+            + COLLISION_PREFIX + "|" + SIGNS + ")";
     private static final String NUMBER =
             "(?:\\d{1,3}(?:,\\d{2,3}){1,6}(?:\\.\\d{1,4})?|\\d{1,12}(?:\\.\\d{1,4})?)(?!\\d)";
     private static final String UNIT = "(?:" + WS + "{0,2}(?:lakhs?|lacs?|lpa|crores?|cr)\\b|(?:mm|[kKmM])\\b)";
-    private static final String AFTER_CODE = "(?:" + HGAP + "(?:" + ANY_CODE + "|" + SUFFIX_SIGNS + ")(?![\\w/]))?";
+    private static final String AFTER_CODE = "(?:" + HGAP + "(?:" + ANY_CODE + "|" + SUFFIX_SIGNS + ")(?![\\w/])"
+            + "|" + HGAP + COLLISION_SUFFIX + ")?";
+    /**
+     * After the second amount a stated currency may be wrapped: "(USD)", ", USD", " USD)". It is
+     * still attached to the range, so it beats a country's reading of a bare dollar sign.
+     */
+    private static final String AFTER_SECOND = "(?:[ \\t\\x{00A0},(]{0,4}(?:" + ANY_CODE + "|" + SUFFIX_SIGNS + ")(?![\\w/])[ \\t)]{0,2}"
+            + "|" + HGAP + COLLISION_SUFFIX + ")?";
 
     private static final Pattern RANGE = Pattern.compile(
             "(?<![A-Za-z\\d.,])(?<p1>" + PREFIX + ")?" + HGAP + "(?<n1>" + NUMBER + ")(?<u1>" + UNIT + ")?"
                     + "(?<c1>" + AFTER_CODE + ")" + GAP + "(?:-|–|—|\\bto\\b)" + GAP
                     + "(?<p2>" + PREFIX + ")?" + HGAP + "(?<n2>" + NUMBER + ")(?<u2>" + UNIT + ")?"
-                    + "(?<c2>" + AFTER_CODE + ")",
+                    + "(?<c2>" + AFTER_SECOND + ")",
             Pattern.CASE_INSENSITIVE);
 
     private static final Pattern INDIAN_UNIT = Pattern.compile("lakhs?|lacs?|lpa|crores?|cr", Pattern.CASE_INSENSITIVE);
     private static final Pattern CURRENCY_TOKEN = Pattern.compile(
-            SIGNS + "|" + ANY_CODE, Pattern.CASE_INSENSITIVE);
+            SIGNS + "|" + ANY_CODE + "|" + COLLISION_RE, Pattern.CASE_INSENSITIVE);
+    /** An upper-case code anywhere in the text, other than the tie-break's own, vetoes the tie-break. */
+    private static final Pattern STATED_CODE = Pattern.compile(
+            "(?<![A-Za-z$])(?:" + String.join("|", CORE_CODES.split("\\|")) + "|" + String.join("|", SAFE_CODES)
+                    + ")(?![A-Za-z])|(?<![A-Za-z])US\\$");
     private static final Map<String, String> BARE_DOLLAR_BY_COUNTRY = Map.of("CA", "CAD", "AU", "AUD");
 
     /** Signs that name one currency whatever the country. Upper-case keys. */
@@ -179,9 +221,10 @@ final class SalaryParser {
             return Optional.empty();
         }
         String head = text.length() > MAX_TEXT ? text.substring(0, MAX_TEXT) : text;
+        String bareDollar = bareDollarCurrency(head, country);
         Matcher m = RANGE.matcher(head);
         while (m.find()) {
-            Optional<Salary> salary = interpret(head, m, country);
+            Optional<Salary> salary = interpret(head, m, country, bareDollar);
             if (salary.isPresent()) {
                 return salary;
             }
@@ -189,7 +232,28 @@ final class SalaryParser {
         return Optional.empty();
     }
 
-    private static Optional<Salary> interpret(String text, Matcher m, String country) {
+    /**
+     * What a bare dollar sign means: the country's dollar for CA and AU, USD otherwise. UNKNOWN OVER
+     * GUESS: when the posting names any other currency anywhere in its text ("All amounts in USD",
+     * "EUR bonus"), the country's reading is not trusted and the bare dollar stays USD, as in live.js.
+     * The tie-break may only fill a gap, never contradict the text.
+     */
+    private static String bareDollarCurrency(String head, String country) {
+        String viaCountry = country == null ? null : BARE_DOLLAR_BY_COUNTRY.get(country);
+        if (viaCountry == null) {
+            return "USD";
+        }
+        Matcher stated = STATED_CODE.matcher(head);
+        while (stated.find()) {
+            String code = stated.group().equals("US$") ? "USD" : stated.group();
+            if (!code.equals(viaCountry)) {
+                return "USD";
+            }
+        }
+        return viaCountry;
+    }
+
+    private static Optional<Salary> interpret(String text, Matcher m, String country, String bareDollarCurrency) {
         if (NOT_PAY.matcher(text.substring(m.end(), Math.min(text.length(), m.end() + TAIL))).find()) {
             return Optional.empty();
         }
@@ -201,7 +265,7 @@ final class SalaryParser {
 
         boolean indian = (u1 != null && INDIAN_UNIT.matcher(u1.strip()).matches())
                 || (u2 != null && INDIAN_UNIT.matcher(u2.strip()).matches());
-        Optional<String> currency = currency(m, indian, country);
+        Optional<String> currency = currency(m, indian, country, bareDollarCurrency);
         if (currency.isEmpty()) {
             return Optional.empty();
         }
@@ -209,23 +273,27 @@ final class SalaryParser {
         PayPeriod period = null;
         boolean lpa = isLpa(u1) || isLpa(u2);
         Optional<PayPeriod> strong = lpa ? Optional.of(PayPeriod.YEAR) : strongPeriod(tail(text, m.end()));
-        boolean canBeYear = PayPlausibility.canBeYear(currency.get(), min, max);
+        boolean tabled = PayPlausibility.tabled(currency.get());
         if (strong.isPresent()) {
             period = strong.get();
         } else {
             Optional<PayPeriod> weak = weakPeriod(tail(text, m.end()));
-            // An adjective usually modifies a noun ("monthly stipend"), so it counts only when the
-            // amounts cannot be a year. Where they fit both (e.g. INR 200,000 - 300,000 "monthly")
-            // the year wins: a known ambiguity, resolved toward what live.js showed.
-            if (weak.isPresent() && !canBeYear && PayPlausibility.plausible(currency.get(), weak.get(), min, max)) {
-                period = weak.get();
+            if (weak.isPresent()) {
+                // For a currency with no tuned row there is no legacy reading to protect, so the
+                // adjective is honoured as stated. For a tuned one it usually modifies a noun
+                // ("monthly stipend"), so it counts only when the amounts cannot be a year; where
+                // they fit both the year wins, as live.js showed.
+                if (!tabled || (!PayPlausibility.plausible(currency.get(), PayPeriod.YEAR, min, max)
+                        && PayPlausibility.plausible(currency.get(), weak.get(), min, max))) {
+                    period = weak.get();
+                }
             }
         }
         if (period == null) {
-            if (!canBeYear) {
-                return Optional.empty(); // no period word and not a year's pay: never guess
-            }
-            period = PayPeriod.YEAR;
+            // No period word. A tuned currency is a year when the amounts fit one (exactly today's
+            // behaviour) and otherwise not pay. Any other currency is shown as stated with no period
+            // claimed: we do not guess a year from the size of the numbers.
+            period = tabled ? PayPeriod.YEAR : PayPeriod.UNSPECIFIED;
         }
         return PayPlausibility.plausible(currency.get(), period, min, max)
                 ? Optional.of(new Salary(min, max, currency.get(), period)) : Optional.empty();
@@ -254,11 +322,12 @@ final class SalaryParser {
      * sign ("AUD $100,000", "$100,000 CAD"); two different currencies, or a non-dollar symbol
      * ({@code £ € ₹}) beside a bare dollar sign, are a contradiction and give empty.
      */
-    private static Optional<String> currency(Matcher m, boolean indianUnit, String country) {
+    private static Optional<String> currency(Matcher m, boolean indianUnit, String country, String bareDollarCurrency) {
         Set<String> strong = new LinkedHashSet<>();
         boolean bareDollar = false;
         boolean nonDollarSymbol = false;
         String ambiguous = null;
+        boolean collision = false;
         for (String group : new String[] {"p1", "c1", "p2", "c2"}) {
             String token = m.group(group);
             if (token == null || token.isBlank()) {
@@ -274,8 +343,9 @@ final class SalaryParser {
                 } else if (SYMBOLS.containsKey(t)) {
                     strong.add(SYMBOLS.get(t));
                     nonDollarSymbol |= !t.endsWith("$");
-                } else if (PayPlausibility.supported(t)) {
+                } else if (ACTIVE_CURRENCIES.contains(t)) {
                     strong.add(t);
+                    collision |= COLLISION_PRONE_CODES.contains(t);
                 } else {
                     return Optional.empty(); // an unknown currency marker: never a guess
                 }
@@ -294,6 +364,9 @@ final class SalaryParser {
             }
             nonDollarSymbol = true;
         }
+        if (collision && (strong.size() != 1 || bareDollar || ambiguous != null || indianUnit)) {
+            return Optional.empty(); // a collision-prone code is accepted only as the sole evidence
+        }
         if (indianUnit) {
             strong.add("INR");
             nonDollarSymbol |= bareDollar;
@@ -305,8 +378,7 @@ final class SalaryParser {
             return Optional.of(strong.iterator().next());
         }
         // Only a bare dollar sign takes its meaning from the country; no sign at all stays empty.
-        return bareDollar ? Optional.of(BARE_DOLLAR_BY_COUNTRY.getOrDefault(country == null ? "" : country, "USD"))
-                : Optional.empty();
+        return bareDollar ? Optional.of(bareDollarCurrency) : Optional.empty();
     }
 
     /** The text after the range up to the end of its clause: the line, a {@code ;}, or a full stop that ends a sentence. */

@@ -208,7 +208,8 @@ class SalaryParserLegacyParityTest {
         assertThat(legacy).as("the legacy regex read this as USD pay").isPresent();
         Salary now = SalaryParser.fromText(text).orElseThrow();
         assertThat(now.currency()).isEqualTo(currency);
-        assertThat(now.period()).isEqualTo(PayPeriod.YEAR);
+        // No period word: the new currency has no tuned row, so no year is claimed for it.
+        assertThat(now.period()).isEqualTo(text.contains("per year") ? PayPeriod.YEAR : PayPeriod.UNSPECIFIED);
         assertThat(now.min()).isEqualByComparingTo(String.valueOf(legacy.get()[0]));
         assertThat(now.max()).isEqualByComparingTo(String.valueOf(legacy.get()[1]));
     }

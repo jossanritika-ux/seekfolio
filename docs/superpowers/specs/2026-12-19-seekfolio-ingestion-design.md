@@ -168,8 +168,8 @@ GET /api/jobs
 empty when the source gave anything other than an `https://` URL.
 
 **Pay in the API.** The API gains an additive field
-`pay: { min, max, currency, period }` (`period` is `HOUR`, `DAY`, `WEEK`, `MONTH`
-or `YEAR`; amounts may carry cents; any ISO 4217 currency, shown as stated; never converted).
+`pay: { min, max, currency, period }` (`period` is `HOUR`, `DAY`, `WEEK`, `MONTH`,
+`YEAR` or `UNSPECIFIED`, which means the posting named no period for a currency without tuned bounds and none is claimed; amounts may carry cents; any ISO 4217 currency the posting states, shown as stated and never converted; in free text the parser recognises a curated list of active codes and unambiguous signs, and prefers no pay to a guess).
 The legacy `salary { min, max }` the current frontend reads is filled **only for
 USD + YEAR**, because `live.js` `money()` renders every salary as
 `"$" + Math.round(n/1000) + "k"` and would otherwise show wrong pay (an hourly or
@@ -277,7 +277,7 @@ source degrades to fetching detail every crawl — correct, just not cheap.
 | `posted_precision` | `DATE` or `TIMESTAMP` — see below |
 | `url` | https only, else empty |
 | `description_text` | plain text, HTML stripped |
-| `salary_min`, `salary_max`, `salary_currency`, `salary_period` | nullable, all four null together; currency any ISO 4217 code (`^[A-Z]{3}$`), shown as stated, never converted; amounts `numeric(14,2)`, period `HOUR`/`DAY`/`WEEK`/`MONTH`/`YEAR` |
+| `salary_min`, `salary_max`, `salary_currency`, `salary_period` | nullable, all four null together; currency any ISO 4217 code (`^[A-Z]{3}$`), shown as stated, never converted; amounts `numeric(14,2)`, period `HOUR`/`DAY`/`WEEK`/`MONTH`/`YEAR`/`UNSPECIFIED` |
 | `source_updated_at` | nullable; the source's own last-modified stamp, gates the detail fetch (§5.1) |
 | `content_hash` | skips no-op writes |
 | `first_seen_at`, `last_seen_at`, `closed_at` | lifecycle |

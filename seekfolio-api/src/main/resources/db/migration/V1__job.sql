@@ -52,7 +52,7 @@ CREATE TABLE job (
             AND salary_period IS NOT NULL)
     ),
     CONSTRAINT job_country_valid CHECK (country ~ '^[A-Z]{2}$'),
-    CONSTRAINT job_salary_period_valid CHECK (salary_period IN ('HOUR', 'DAY', 'WEEK', 'MONTH', 'YEAR')),
+    CONSTRAINT job_salary_period_valid CHECK (salary_period IN ('HOUR', 'DAY', 'WEEK', 'MONTH', 'YEAR', 'UNSPECIFIED')),
     CONSTRAINT job_salary_currency_valid CHECK (salary_currency ~ '^[A-Z]{3}$'),
     CONSTRAINT job_salary_range_ordered CHECK (salary_max IS NULL OR salary_max >= salary_min)
 );

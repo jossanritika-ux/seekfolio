@@ -12,7 +12,8 @@ import design.seekfolio.jobs.PayPeriod;
  * The one table of what pay a posting can plausibly state, per currency and period.
  * Both ends of a range must fall inside it. It is what lets the parser refuse a
  * funding round ("$50,000,000 - $100,000,000") or an hourly figure labelled yearly
- * instead of guessing. Any ISO 4217 currency is supported and shown as stated, never converted;
+ * instead of guessing. Any ISO 4217 currency is shown as stated, never converted (which codes free
+ * text may name is decided in {@link SalaryParser}, from a curated list);
  * only USD, CAD, AUD, GBP, EUR and INR have tuned rows ({@link #BOUNDS}), the rest use the
  * generic rule in {@link #plausible}.
  */
@@ -30,6 +31,7 @@ final class PayPlausibility {
                 case WEEK -> week;
                 case MONTH -> month;
                 case YEAR -> year;
+                case UNSPECIFIED -> null; // a tuned currency always needs a period; never claimed for it
             };
         }
     }
@@ -65,7 +67,6 @@ final class PayPlausibility {
 
     private static final BigDecimal GENERIC_CEILING = BigDecimal.TEN.pow(12);
     private static final BigDecimal GENERIC_SPREAD = BigDecimal.valueOf(12);
-    private static final BigDecimal GENERIC_YEAR_FLOOR = BigDecimal.valueOf(20_000);
 
     private PayPlausibility() {
     }
@@ -85,7 +86,8 @@ final class PayPlausibility {
      * has no table, and magnitudes differ by orders of magnitude (yen, dong, francs), so the only
      * checks are the ones that hold everywhere: positive amounts, below 10^12, and a range no
      * wider than twelve times its minimum (which refuses "10,000 - 500,000", two numbers that
-     * are not one pay range). The period never changes that.
+     * are not one pay range). The period never changes that, and a posting that names no period
+     * for such a currency is stored as {@code UNSPECIFIED}: no period is guessed.
      */
     static boolean plausible(String currency, PayPeriod period, BigDecimal min, BigDecimal max) {
         Row row = BOUNDS.get(currency);
@@ -96,20 +98,12 @@ final class PayPlausibility {
             return ISO.contains(currency) && genericRange(min, max);
         }
         Bounds bounds = row.of(period);
-        return inside(bounds, min) && inside(bounds, max);
+        return bounds != null && inside(bounds, min) && inside(bounds, max);
     }
 
-    /**
-     * Whether a range with no period word may be read as a year. A tuned currency uses its YEAR
-     * bounds. HEURISTIC for the rest: without a table the only sign of a yearly figure is size,
-     * so a minimum of at least 20,000 is taken as a year and anything smaller is not pay we can
-     * label (it may be an hourly or monthly figure). Written periods ignore this rule.
-     */
-    static boolean canBeYear(String currency, BigDecimal min, BigDecimal max) {
-        if (BOUNDS.containsKey(currency)) {
-            return plausible(currency, PayPeriod.YEAR, min, max);
-        }
-        return min.compareTo(GENERIC_YEAR_FLOOR) >= 0 && plausible(currency, PayPeriod.YEAR, min, max);
+    /** True for the currencies with a tuned row: only these may default to YEAR, as live.js did. */
+    static boolean tabled(String currency) {
+        return BOUNDS.containsKey(currency);
     }
 
     private static boolean genericRange(BigDecimal min, BigDecimal max) {

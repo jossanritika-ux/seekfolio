@@ -76,6 +76,16 @@ class CountryResolverTest {
                 c("Zürich, Switzerland", "CH"), c("Málaga, Spain", "ES"), c("Montréal", "CA"), c("Düsseldorf", "DE"),
                 c("Ahmedabad", "IN"), c("Kochi", "IN"), c("Lyon", "FR"), c("Utrecht", "NL"), c("Cardiff", "GB"),
                 c("Kyoto", "JP"), c("Curitiba", "BR"), c("Orlando, FL", "US"), c("Charlotte, NC", "US"),
+                // a state or province code that is also another country's code needs a known place beside it
+                c("Lima, PE", "-"), c("Bratislava, SK", "-"), c("Buenos Aires, AR", "-"), c("Casablanca, MA", "-"),
+                c("Bogota, CO", "-"), c("Medellin, CO", "-"), c("Tirana, AL", "-"),
+                c("Chisinau, MD", "-"), c("Tunis, TN", "-"), c("Jakarta, ID", "-"), c("Lagos, LA", "-"),
+                c("Podgorica, ME", "-"), c("Panama City, PA", "-"), c("Valletta, MT", "-"), c("Panaji, GA", "-"),
+                c("Springfield, IL", "-"), c("Remote, MA", "-"), c("Unknown City, WA", "-"),
+                c("Chicago, IL", "US"), c("Haifa, IL", "IL"), c("Calgary, AB", "CA"), c("Saskatoon, SK", "CA"),
+                c("Perth, WA", "AU"), c("Seattle, WA", "US"), c("Lima, Peru", "-"), c("Berlin, DE", "DE"),
+                c("Mumbai, IN", "IN"), c("Indiana, IN", "US"), c("Denver, CO", "US"), c("Boston, MA", "US"),
+                c("Toronto, NL", "CA"), c("Boise, ID", "US"), c("Atlanta, GA", "US"), c("Seattle, WA, CA", "US"),
                 // several locations
                 c("Seattle, WA; New York, NY", "US"), c("Seattle, WA | Austin, TX", "US"), c("Seattle, WA / Remote", "-"),
                 c("Seattle, WA or New York, NY", "US"), c("Toronto, ON; Vancouver, BC", "CA"),
@@ -108,5 +118,41 @@ class CountryResolverTest {
         String hostile = "Seattle, ".repeat(120_000);
         assertThat(org.junit.jupiter.api.Assertions.assertTimeoutPreemptively(
                 java.time.Duration.ofMillis(2000), () -> CountryResolver.resolve(hostile))).isNotNull();
+    }
+
+    private static void linear(String hostile) {
+        assertThat(hostile.length()).isGreaterThanOrEqualTo(1_000_000);
+        org.junit.jupiter.api.Assertions.assertTimeoutPreemptively(
+                java.time.Duration.ofMillis(2000), () -> CountryResolver.resolve(hostile));
+    }
+
+    @Test
+    void everyKindOfHostileMegabyteIsCheap() {
+        linear(" ".repeat(1_000_000) + "x");
+        linear("\t".repeat(1_000_000) + "x");
+        linear(",".repeat(1_000_000));
+        linear(";".repeat(1_000_000));
+        linear("a, ".repeat(400_000));
+        linear("e\u0301".repeat(500_000));
+        linear(" or ".repeat(250_000));
+        linear(" / ".repeat(340_000));
+        linear("or".repeat(500_000));
+    }
+
+    @Test
+    void theCapIsAtAThousandCharactersAndTheSameTextBelowItStillResolves() {
+        String place = "Seattle, WA";
+        assertThat(CountryResolver.resolve(place + " ".repeat(CountryResolver.MAX_LOCATION - place.length()))).contains("US");
+        assertThat(CountryResolver.resolve(place + " ".repeat(CountryResolver.MAX_LOCATION - place.length() + 1))).isEmpty();
+    }
+
+    @Test
+    void theSplittersMatchWhatTheOldPatternsDid() {
+        assertThat(CountryResolver.resolve("Seattle, WA ; New York, NY ;")).contains("US");
+        assertThat(CountryResolver.resolve("Seattle, WA\nNew York, NY")).contains("US");
+        assertThat(CountryResolver.resolve("Seattle, WA OR New York, NY")).contains("US");
+        assertThat(CountryResolver.resolve("Toronto, ON / Calgary, AB")).contains("CA");
+        assertThat(CountryResolver.resolve("Tokyo - Japan")).contains("JP");
+        assertThat(CountryResolver.resolve("Tokyo (Japan)")).contains("JP");
     }
 }

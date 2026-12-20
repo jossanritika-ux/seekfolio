@@ -62,7 +62,16 @@ class SalaryParserHostileInputTest {
         finishesQuickly("CHF ".repeat(SIZE / 4 + 1));
         finishesQuickly("CHF 1 - ".repeat(SIZE / 8 + 1));
         finishesQuickly("NZ$ S$ R$ zł kr ¥ ".repeat(SIZE / 15 + 1));
-        finishesQuickly("SGD$ 1,000 - SGD".repeat(SIZE / 16 + 1));
+        finishesQuickly("SGD$ 1,000 - SGD".repeat(SIZE / 10 + 1));
         finishesQuickly("A".repeat(SIZE));
+    }
+
+    @Test
+    void collisionProneCodesAndWrappedCodesAreLinear() {
+        finishesQuickly("1 - 2 PHP        ".repeat(SIZE / 10 + 1));
+        finishesQuickly("PHP 1 - 2 ( , ) ".repeat(SIZE / 10 + 1));
+        finishesQuickly("$1 - $2 (".repeat(SIZE / 5 + 1));
+        finishesQuickly("1 - 2 ,,,,,,,,,,,,,,,,USD".repeat(SIZE / 10 + 1));
+        finishesQuickly("SEK ".repeat(SIZE / 4 + 1));
     }
 }
