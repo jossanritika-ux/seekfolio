@@ -15,3 +15,31 @@ spring:
     # No baseline-on-migrate. Against a non-empty schema it would silently
     # baseline at version 1 and skip the first migration, surfacing much later
     # as missing tables. An existing database must be baselined deliberately.
+
+seekfolio:
+  ingest:
+    # Must equal fixtures/boards.json, which tools/capture-goldens.mjs writes from live.js BOARDS
+    # (BoardConfigurationTest). Workday boards join with their adapter.
+    boards:
+      - {provider: greenhouse, token: figma, company: Figma}
+      - {provider: greenhouse, token: airbnb, company: Airbnb}
+      - {provider: greenhouse, token: duolingo, company: Duolingo}
+      - {provider: greenhouse, token: asana, company: Asana}
+      - {provider: greenhouse, token: pinterest, company: Pinterest}
+      - {provider: greenhouse, token: reddit, company: Reddit}
+      - {provider: ashby, token: linear, company: Linear}
+      - {provider: ashby, token: ramp, company: Ramp}
+      - {provider: ashby, token: notion, company: Notion}
+      - {provider: lever, token: spotify, company: Spotify}
+      - {provider: greenhouse, token: stripe, company: Stripe}
+      - {provider: greenhouse, token: databricks, company: Databricks}
+      - {provider: greenhouse, token: cloudflare, company: Cloudflare}
+      - {provider: greenhouse, token: discord, company: Discord}
+      - {provider: greenhouse, token: instacart, company: Instacart}
+      - {provider: greenhouse, token: lyft, company: Lyft}
+      - {provider: greenhouse, token: dropbox, company: Dropbox}
+      - {provider: greenhouse, token: gitlab, company: GitLab}
+      - {provider: greenhouse, token: coinbase, company: Coinbase}
+      - {provider: greenhouse, token: anthropic, company: Anthropic}
+      - {provider: greenhouse, token: datadog, company: Datadog}
+      - {provider: greenhouse, token: mongodb, company: MongoDB}

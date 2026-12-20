@@ -84,6 +84,11 @@ for (const f of files) {
   else if (!/^greenhouse-.+-job-\d+\.json$/.test(f)) throw new Error(`unrecognised raw fixture: ${f}`);
 }
 
+// The board list the Java configuration must match (seekfolio.ingest.boards in application.yml;
+// a test compares them). BOARDS is already filtered the way live.js filters it (Workday removed).
+await writeFile(path.join(FIXTURES, "boards.json"),
+  JSON.stringify(BOARDS.map(([provider, token, company]) => ({ provider, token, company })), null, 2) + "\n");
+
 await rm(GOLDEN, { recursive: true, force: true });
 await mkdir(GOLDEN, { recursive: true });
 for (const [src, token] of boards) {

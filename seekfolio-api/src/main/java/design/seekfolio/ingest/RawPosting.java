@@ -26,6 +26,9 @@ import design.seekfolio.jobs.Salary;
  *                        {@code null}. Two letters (any case) are normalised to upper case and "UK"
  *                        becomes "GB"; anything else is treated as absent. When absent the
  *                        normalizer reads the country from the location text
+ * @param rawPayload      the JSON text of the posting object(s) the adapter used, kept for later
+ *                        re-parsing; not part of the content hash and never copied into a {@code Job}.
+ *                        {@link #MAX_RAW_PAYLOAD} characters at most, otherwise {@code ""}
  */
 public record RawPosting(
         String id,
@@ -41,5 +44,9 @@ public record RawPosting(
         String descriptionHtml,
         Salary statedSalary,
         Instant sourceUpdatedAt,
-        String country) {
+        String country,
+        String rawPayload) {
+
+    /** Longest payload kept; a larger one is stored as {@code ""} rather than as a broken document. */
+    public static final int MAX_RAW_PAYLOAD = 200_000;
 }

@@ -386,7 +386,7 @@ class JdbcJobRepositoryIT {
     void aJobNormalizedFromTextWithANulCharacterIsStored() {
         design.seekfolio.ingest.RawPosting raw = new design.seekfolio.ingest.RawPosting("gh-lyft-9", LYFT, "9",
                 "Co", "Eng", "Remote", "remote", "2026-12-01T09:00:00+00:00", "https://example.com/9",
-                "desc with a \u0000 NUL", null, null, null, null);
+                "desc with a \u0000 NUL", null, null, null, null, null);
         Job job = new design.seekfolio.ingest.Normalizer(Clock.fixed(T0, ZoneOffset.UTC)).normalize(raw).orElseThrow();
 
         repository.upsertAll(List.of(job));
@@ -408,7 +408,7 @@ class JdbcJobRepositoryIT {
         for (int i = 0; i < bad.length; i++) {
             design.seekfolio.ingest.RawPosting raw = new design.seekfolio.ingest.RawPosting("gh-lyft-b" + i, LYFT,
                     "b" + i, "Co", "Eng", "Remote", "remote", "2026-12-01T09:00:00+00:00", "https://example.com/b",
-                    null, "<p>d</p>", bad[i], null, null);
+                    null, "<p>d</p>", bad[i], null, null, null);
             jobs.add(new design.seekfolio.ingest.Normalizer(Clock.fixed(T0, ZoneOffset.UTC)).normalize(raw).orElseThrow());
         }
 

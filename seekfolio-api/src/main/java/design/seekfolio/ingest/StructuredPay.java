@@ -12,7 +12,7 @@ import design.seekfolio.jobs.Salary;
  * parser: never guess. A currency we do not support, an interval we cannot map with
  * confidence, or an implausible amount gives empty, and the caller falls back to the text.
  */
-final class StructuredPay {
+public final class StructuredPay {
 
     /**
      * Lever's {@code salaryRange.interval} values seen in the recorded payloads
@@ -26,7 +26,7 @@ final class StructuredPay {
     private StructuredPay() {
     }
 
-    static Optional<Salary> lever(String currency, String interval, BigDecimal min, BigDecimal max) {
+    public static Optional<Salary> lever(String currency, String interval, BigDecimal min, BigDecimal max) {
         PayPeriod period = interval == null ? null : LEVER_INTERVALS.get(interval);
         if (period == null || currency == null || min == null || max == null) {
             return Optional.empty();

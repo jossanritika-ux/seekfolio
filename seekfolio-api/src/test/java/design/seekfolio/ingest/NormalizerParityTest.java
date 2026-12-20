@@ -4,10 +4,8 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.time.Clock;
 import java.time.Instant;
 import java.time.OffsetDateTime;
-import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -15,6 +13,7 @@ import java.util.stream.Stream;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import design.seekfolio.ingest.adapters.RawFixtures;
 import design.seekfolio.jobs.Job;
 import design.seekfolio.jobs.PayPeriod;
 import design.seekfolio.jobs.PostedPrecision;
@@ -31,34 +30,37 @@ import static org.assertj.core.api.Assertions.assertThat;
  * produced for the same recorded payloads ({@code fixtures/golden}, written by
  * {@code tools/capture-goldens.mjs}).
  *
- * <p>Until Task 6 the raw payloads reach the normalizer through the test-only
- * {@link RawFixtureReader}; Task 6 rewires this test through the real adapters.
+ * <p>The raw payloads reach the normalizer through the real source adapters, served by a
+ * stub {@code PoliteHttpClient} from {@code fixtures/raw}, with the clock frozen where the
+ * goldens froze it.
  *
- * <p>Two goldens are intentionally not compared field for field, each with its own
- * dedicated test below: {@code ashby-edge-null-title} (JS keeps a null title, Java
- * skips the posting) and {@code lever-edge-future-dated-posted} (JS leaves a future
- * date alone, Java clamps it).
+ * <p>Three goldens are intentionally not compared field for field, each with its own
+ * dedicated test below: {@code ashby-edge-null-title} (JS keeps a null title, the adapter
+ * skips the posting), {@code lever-edge-null-url} (JS keeps the job with an empty url, the
+ * adapter skips it) and {@code lever-edge-future-dated-posted} (JS leaves a future date
+ * alone, Java clamps it).
  */
 class NormalizerParityTest {
 
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final Path GOLDEN = Path.of("src/test/resources/fixtures/golden");
-    private static final Normalizer NORMALIZER = new Normalizer(Clock.fixed(RawFixtureReader.NOW, ZoneOffset.UTC));
+    private static final Normalizer NORMALIZER = new Normalizer(RawFixtures.CLOCK);
     private static final String NULL_TITLE = "ashby-edge-null-title";
+    private static final String NULL_URL = "lever-edge-null-url";
     private static final String FUTURE_DATED = "lever-edge-future-dated-posted";
 
     static Stream<String> fixtures() {
-        return RawFixtureReader.boards();
+        return RawFixtures.boards();
     }
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("fixtures")
     void javaNormalizerMatchesJsGolden(String board) {
-        if (board.equals(NULL_TITLE)) {
-            return; // dedicated test below
+        if (board.equals(NULL_TITLE) || board.equals(NULL_URL)) {
+            return; // dedicated tests below
         }
         JsonNode golden = golden(board);
-        List<Optional<Job>> jobs = RawFixtureReader.read(board).stream().map(NORMALIZER::normalize).toList();
+        List<Optional<Job>> jobs = RawFixtures.fetch(board).postings().stream().map(NORMALIZER::normalize).toList();
 
         assertThat(jobs).as("number of postings").hasSize(golden.size());
         for (int i = 0; i < golden.size(); i++) {
@@ -93,7 +95,7 @@ class NormalizerParityTest {
     }
 
     private static List<String> countries(String board) {
-        return RawFixtureReader.read(board).stream().map(NORMALIZER::normalize)
+        return RawFixtures.fetch(board).postings().stream().map(NORMALIZER::normalize)
                 .map(j -> j.orElseThrow().country()).toList();
     }
 
@@ -101,23 +103,30 @@ class NormalizerParityTest {
     void nullTitleIsSkippedWhereJsKeptIt() {
         JsonNode golden = golden(NULL_TITLE);
         assertThat(golden.get(0).get("title").isNull()).isTrue();
-        assertThat(RawFixtureReader.read(NULL_TITLE)).hasSize(1)
-                .allSatisfy(raw -> assertThat(NORMALIZER.normalize(raw)).isEmpty());
+        assertThat(RawFixtures.fetch(NULL_TITLE).postings()).isEmpty();
+    }
+
+    @Test
+    void nullUrlIsSkippedWhereJsKeptItWithAnEmptyUrl() {
+        JsonNode golden = golden(NULL_URL);
+        assertThat(golden).hasSize(1);
+        assertThat(golden.get(0).get("url").asText()).isEmpty();
+        assertThat(RawFixtures.fetch(NULL_URL).postings()).isEmpty();
     }
 
     @Test
     void futureDatedPostingIsClampedWhereJsLeftItAlone() {
         JsonNode g = golden(FUTURE_DATED).get(0);
-        assertThat(instantOf(g.get("posted"))).isAfter(RawFixtureReader.NOW);
-        Job job = NORMALIZER.normalize(RawFixtureReader.read(FUTURE_DATED).get(0)).orElseThrow();
-        assertThat(job.postedAt()).isEqualTo(RawFixtureReader.NOW);
+        assertThat(instantOf(g.get("posted"))).isAfter(RawFixtures.NOW);
+        Job job = NORMALIZER.normalize(RawFixtures.fetch(FUTURE_DATED).postings().get(0)).orElseThrow();
+        assertThat(job.postedAt()).isEqualTo(RawFixtures.NOW);
         assertThat(job.postedPrecision()).isEqualTo(PostedPrecision.DATE);
     }
 
     @Test
     void scriptTextSurvivesAsInertTextLikeTheBrowser() {
         // Guards the DataNode collection in HtmlToText: parity here is what proves it.
-        Job job = NORMALIZER.normalize(RawFixtureReader.read("greenhouse-edge-script-in-description").get(0)).orElseThrow();
+        Job job = NORMALIZER.normalize(RawFixtures.fetch("greenhouse-edge-script-in-description").postings().get(0)).orElseThrow();
         assertThat(job.descriptionText()).isEqualTo("Design the onboarding flow.\nalert(\"xss\")Apply here.");
     }
 

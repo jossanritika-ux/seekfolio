@@ -28,7 +28,7 @@ import java.util.regex.Pattern;
  * <p>All tables are in this class, one entry per line, so adding a place is one line.
  * The input is never logged.
  */
-final class CountryResolver {
+public final class CountryResolver {
 
     private record City(String primary, Set<String> alts) {
         Set<String> all() {
@@ -180,7 +180,7 @@ final class CountryResolver {
     }
 
     /** The one country every segment of the location names, upper-case ISO 3166-1 alpha-2, or empty. */
-    static Optional<String> resolve(String location) {
+    public static Optional<String> resolve(String location) {
         if (location == null || location.isBlank()) {
             return Optional.empty();
         }

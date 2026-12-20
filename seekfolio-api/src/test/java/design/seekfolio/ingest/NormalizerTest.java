@@ -24,19 +24,19 @@ class NormalizerTest {
     private static RawPosting raw(String posted) {
         return new RawPosting("gh-figma-4512003", "greenhouse:figma", "4512003", "Figma", "Product Designer",
                 "Seattle, WA", "", posted, "https://boards.greenhouse.io/figma/jobs/4512003",
-                null, "<p>Design things.</p>", null, Instant.parse("2026-12-18T08:00:00Z"), null);
+                null, "<p>Design things.</p>", null, Instant.parse("2026-12-18T08:00:00Z"), null, null);
     }
 
     private static RawPosting withUrl(String url) {
         RawPosting r = raw("2026-12-09T12:00:00+00:00");
         return new RawPosting(r.id(), r.source(), r.sourceJobId(), r.company(), r.title(), r.location(),
-                r.workplace(), r.postedRaw(), url, r.descriptionPlain(), r.descriptionHtml(), r.statedSalary(), r.sourceUpdatedAt(), null);
+                r.workplace(), r.postedRaw(), url, r.descriptionPlain(), r.descriptionHtml(), r.statedSalary(), r.sourceUpdatedAt(), null, null);
     }
 
     private static RawPosting withTitle(String title) {
         RawPosting r = raw("2026-12-09T12:00:00+00:00");
         return new RawPosting(r.id(), r.source(), r.sourceJobId(), r.company(), title, r.location(),
-                r.workplace(), r.postedRaw(), r.url(), r.descriptionPlain(), r.descriptionHtml(), r.statedSalary(), r.sourceUpdatedAt(), null);
+                r.workplace(), r.postedRaw(), r.url(), r.descriptionPlain(), r.descriptionHtml(), r.statedSalary(), r.sourceUpdatedAt(), null, null);
     }
 
     private static Job normalized(RawPosting raw) {
@@ -128,7 +128,7 @@ class NormalizerTest {
     private static RawPosting withIdentity(String id, String source, String sourceJobId) {
         RawPosting r = raw("2026-12-09T12:00:00+00:00");
         return new RawPosting(id, source, sourceJobId, r.company(), r.title(), r.location(), r.workplace(),
-                r.postedRaw(), r.url(), r.descriptionPlain(), r.descriptionHtml(), null, null, null);
+                r.postedRaw(), r.url(), r.descriptionPlain(), r.descriptionHtml(), null, null, null, null);
     }
 
     @ParameterizedTest
@@ -145,7 +145,7 @@ class NormalizerTest {
         RawPosting r = raw("2026-12-09T12:00:00+00:00");
         RawPosting nul = new RawPosting("gh-\u0000figma-1", "greenhouse:figma", "1\u0000", "Fig\u0000ma",
                 "Product\u0000 Designer", "Sea\u0000ttle, WA", "re\u0000mote", r.postedRaw(),
-                "https://example.com/\u0000job", "plain\u0000 text", "<p>html\u0000</p>", null, null, null);
+                "https://example.com/\u0000job", "plain\u0000 text", "<p>html\u0000</p>", null, null, null, null);
         Job job = normalized(nul);
         assertThat(job.id()).isEqualTo("gh-figma-1");
         assertThat(job.sourceJobId()).isEqualTo("1");
@@ -157,7 +157,7 @@ class NormalizerTest {
         assertThat(job.descriptionText()).isEqualTo("plain text");
 
         RawPosting html = new RawPosting(r.id(), r.source(), r.sourceJobId(), r.company(), r.title(),
-                r.location(), r.workplace(), r.postedRaw(), r.url(), null, "<p>a\u0000b</p>", null, null, null);
+                r.location(), r.workplace(), r.postedRaw(), r.url(), null, "<p>a\u0000b</p>", null, null, null, null);
         assertThat(normalized(html).descriptionText()).isEqualTo("ab");
     }
 
@@ -184,14 +184,14 @@ class NormalizerTest {
         RawPosting r = raw("2026-12-09T12:00:00+00:00");
         RawPosting stated = new RawPosting(r.id(), r.source(), r.sourceJobId(), r.company(), r.title(),
                 r.location(), r.workplace(), r.postedRaw(), r.url(), null, "<p>$100,000 - $120,000</p>",
-                Salary.of(150_000, 180_000, "USD", PayPeriod.YEAR), null, null);
+                Salary.of(150_000, 180_000, "USD", PayPeriod.YEAR), null, null, null);
         assertThat(normalized(stated).salary()).isEqualTo(Salary.of(150_000, 180_000, "USD", PayPeriod.YEAR));
     }
 
     private static RawPosting withStated(Salary stated, String html) {
         RawPosting r = raw("2026-12-09T12:00:00+00:00");
         return new RawPosting(r.id(), r.source(), r.sourceJobId(), r.company(), r.title(), r.location(),
-                r.workplace(), r.postedRaw(), r.url(), null, html, stated, null, null);
+                r.workplace(), r.postedRaw(), r.url(), null, html, stated, null, null, null);
     }
 
     static java.util.stream.Stream<Salary> invalidStatedSalaries() {
@@ -223,7 +223,7 @@ class NormalizerTest {
         RawPosting r = raw("2026-12-09T12:00:00+00:00");
         RawPosting text = new RawPosting(r.id(), r.source(), r.sourceJobId(), r.company(), r.title(),
                 r.location(), r.workplace(), r.postedRaw(), r.url(), null, "<p>Pay: $100,000 &ndash; $120,000</p>",
-                null, null, null);
+                null, null, null, null);
         Job job = normalized(text);
         assertThat(job.salary()).isEqualTo(Salary.of(100_000, 120_000, "USD", PayPeriod.YEAR));
         assertThat(job.sourceUpdatedAt()).isNull();
@@ -233,7 +233,7 @@ class NormalizerTest {
     void plainTextIsUsedVerbatimAndSkipsTheHtmlCleanup() {
         RawPosting r = raw("2026-12-09T12:00:00+00:00");
         RawPosting plain = new RawPosting(r.id(), r.source(), r.sourceJobId(), r.company(), r.title(),
-                r.location(), r.workplace(), r.postedRaw(), r.url(), "a\n \n\n\nb  <c>", "<p>ignored</p>", null, null, null);
+                r.location(), r.workplace(), r.postedRaw(), r.url(), "a\n \n\n\nb  <c>", "<p>ignored</p>", null, null, null, null);
         assertThat(normalized(plain).descriptionText()).isEqualTo("a\n \n\n\nb  <c>");
     }
 
@@ -241,7 +241,7 @@ class NormalizerTest {
     void emptyPlainTextFallsBackToTheHtml() {
         RawPosting r = raw("2026-12-09T12:00:00+00:00");
         RawPosting empty = new RawPosting(r.id(), r.source(), r.sourceJobId(), r.company(), r.title(),
-                r.location(), r.workplace(), r.postedRaw(), r.url(), "", "<p>from html</p>", null, null, null);
+                r.location(), r.workplace(), r.postedRaw(), r.url(), "", "<p>from html</p>", null, null, null, null);
         assertThat(normalized(empty).descriptionText()).isEqualTo("from html");
     }
 
@@ -249,7 +249,7 @@ class NormalizerTest {
     void salaryInTextCarriesItsCurrencyAndPeriod() {
         RawPosting r = raw("2026-12-09T12:00:00+00:00");
         RawPosting hourly = new RawPosting(r.id(), r.source(), r.sourceJobId(), r.company(), r.title(),
-                r.location(), r.workplace(), r.postedRaw(), r.url(), null, "<p>Pay $22.50 - $28.75 per hour</p>", null, null, null);
+                r.location(), r.workplace(), r.postedRaw(), r.url(), null, "<p>Pay $22.50 - $28.75 per hour</p>", null, null, null, null);
         Salary pay = normalized(hourly).salary();
         assertThat(pay.currency()).isEqualTo("USD");
         assertThat(pay.period()).isEqualTo(PayPeriod.HOUR);
@@ -269,7 +269,7 @@ class NormalizerTest {
     private static RawPosting inCountry(String structuredCountry, String location, String html) {
         RawPosting r = raw("2026-12-09T12:00:00+00:00");
         return new RawPosting(r.id(), r.source(), r.sourceJobId(), r.company(), r.title(), location, r.workplace(),
-                r.postedRaw(), r.url(), null, html, null, null, structuredCountry);
+                r.postedRaw(), r.url(), null, html, null, null, structuredCountry, null);
     }
 
     @Test
@@ -320,7 +320,7 @@ class NormalizerTest {
     void foreignOnlyFollowsTheLocation() {
         RawPosting r = raw("2026-12-09T12:00:00+00:00");
         RawPosting london = new RawPosting(r.id(), r.source(), r.sourceJobId(), r.company(), r.title(),
-                "London, United Kingdom", r.workplace(), r.postedRaw(), r.url(), r.descriptionPlain(), r.descriptionHtml(), null, null, null);
+                "London, United Kingdom", r.workplace(), r.postedRaw(), r.url(), r.descriptionPlain(), r.descriptionHtml(), null, null, null, null);
         assertThat(normalized(london).foreignOnly()).isTrue();
         assertThat(normalized(r).foreignOnly()).isFalse();
     }
@@ -329,7 +329,7 @@ class NormalizerTest {
     void nullTextFieldsBecomeEmptyStringsAsInTheJsOutput() {
         RawPosting r = raw("2026-12-09T12:00:00+00:00");
         RawPosting sparse = new RawPosting(r.id(), r.source(), r.sourceJobId(), null, r.title(), null, null,
-                r.postedRaw(), r.url(), null, null, null, null, null);
+                r.postedRaw(), r.url(), null, null, null, null, null, null);
         Job job = normalized(sparse);
         assertThat(job.company()).isEmpty();
         assertThat(job.location()).isEmpty();

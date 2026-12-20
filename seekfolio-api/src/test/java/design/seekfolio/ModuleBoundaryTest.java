@@ -3,12 +3,15 @@ package design.seekfolio;
 import com.tngtech.archunit.core.domain.JavaClasses;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
 import com.tngtech.archunit.core.importer.ImportOption;
+import design.seekfolio.ingest.PoliteHttpClient;
 import design.seekfolio.jobs.Job;
 import org.junit.jupiter.api.Test;
 
 import static com.tngtech.archunit.core.domain.JavaClass.Predicates.equivalentTo;
 import static com.tngtech.archunit.core.domain.JavaCall.Predicates.target;
 import static com.tngtech.archunit.core.domain.properties.HasOwner.Predicates.With.owner;
+import static com.tngtech.archunit.core.domain.JavaClass.Predicates.assignableTo;
+import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 
 /**
@@ -49,6 +52,35 @@ class ModuleBoundaryTest {
                 // parameter list would silently stop matching when a column is added.
                 .should().callConstructorWhere(target(owner(equivalentTo(Job.class))))
                 .because("the content hash is derived; build postings with Job.of")
+                .check(PRODUCTION_CLASSES);
+    }
+
+    /**
+     * All outbound traffic goes through {@code PoliteHttpClient}, which is where rate limiting,
+     * robots.txt and the host allow-list live. An adapter that opened its own connection would
+     * bypass every one of them.
+     */
+    @Test
+    void adaptersNeverUseAnHttpClientOfTheirOwn() {
+        noClasses()
+                .that().resideInAPackage("design.seekfolio.ingest.adapters..")
+                .should().dependOnClassesThat().resideInAnyPackage(
+                        "java.net.http..", "org.springframework.web.client..", "org.springframework.web.reactive..",
+                        "org.springframework.http.client..", "org.apache.hc..", "org.apache.http..", "okhttp3..",
+                        "com.squareup.okhttp..", "feign..", "io.netty..")
+                .orShould().dependOnClassesThat(assignableTo(java.net.URLConnection.class))
+                .orShould().dependOnClassesThat(assignableTo(java.net.URL.class))
+                .orShould().dependOnClassesThat(assignableTo(java.net.Socket.class))
+                .because("every request goes through PoliteHttpClient, so its guards cannot be bypassed")
+                .check(PRODUCTION_CLASSES);
+    }
+
+    @Test
+    void everyAdapterReachesTheNetworkThroughPoliteHttpClient() {
+        classes()
+                .that().resideInAPackage("design.seekfolio.ingest.adapters..")
+                .and().haveSimpleNameEndingWith("Adapter")
+                .should().dependOnClassesThat(assignableTo(PoliteHttpClient.class))
                 .check(PRODUCTION_CLASSES);
     }
 }
