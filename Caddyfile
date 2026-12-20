@@ -25,7 +25,7 @@
 	@html path *.html /
 	header @html Cache-Control "public, max-age=0, must-revalidate"
 	@js path *.js
-	header @js Cache-Control "public, max-age=3600"
+	header @js Cache-Control "public, max-age=0, must-revalidate"
 
 	handle /api/* {
 		reverse_proxy localhost:8081
