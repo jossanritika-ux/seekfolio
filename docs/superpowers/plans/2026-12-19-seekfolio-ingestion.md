@@ -868,3 +868,80 @@ git commit -am "feat(security): SSRF guards, log hygiene, dependency and secret 
 
 Invoke the `security-review` skill against the full branch diff and triage every
 finding before the branch is considered done.
+
+---
+
+### Task 14: As-built system design in the READMEs
+
+**Files:**
+- Modify: `README.md` (add a System Design section near the top, after Prerequisites)
+- Create: `seekfolio-api/README.md`
+- Create: `seekfolio-api/src/main/java/design/seekfolio/ingest/README.md`
+- Create: `seekfolio-api/src/main/java/design/seekfolio/jobs/README.md`
+
+**Interfaces:**
+- Consumes: the finished implementation of Tasks 1–13.
+- Produces: no code. Documentation only.
+
+**Purpose and the distinction that matters.** The spec at
+`docs/superpowers/specs/2026-12-19-seekfolio-ingestion-design.md` records what we
+*intended* to build, before implementation. This task records what was *actually
+built*, after. The two differ — rulings during execution changed real decisions
+(ID construction moved to the adapter, `PoliteHttpClient` was split across two
+tasks, `SOURCES` gained a temporary export, Flyway was pinned below latest). A
+reader six months from now needs the as-built version, and should not have to
+reconstruct it by reading a spec plus a ledger plus thirteen commits.
+
+**Diagrams must be ASCII, not Mermaid.** This repository is local-only with no
+remote, so there is no GitHub or GitLab to render a Mermaid block — it would
+display as raw source in every viewer the owner actually uses. ASCII renders
+everywhere, including `cat` and a plain editor.
+
+- [ ] **Step 1: Write the root `README.md` System Design section**
+
+Covers, for someone who has never seen the project:
+- What SeekFolio is and what problem the backend solves (one paragraph: the
+  browser used to fan out to 22 job boards per page load; it now calls one API).
+- An ASCII diagram of the whole system: browser → Caddy → static site and
+  `/api/jobs` → Spring Boot → PostgreSQL, with the scheduled crawler reaching
+  out to the source boards.
+- The request path for a user opening the Jobs page, and separately the crawl
+  path, since they are independent.
+- A table of the modules and their one-line responsibilities, linking to the
+  per-module READMEs.
+- What is deliberately NOT built yet, with a pointer to the slice order in the
+  spec: accounts, billing, server-side matching, documents, outreach.
+
+- [ ] **Step 2: Write `seekfolio-api/README.md`**
+
+The service-level view: module boundaries and the enforced one-way
+`ingest → jobs` dependency (and the ArchUnit rule that holds it), the
+configuration surface and every environment variable, the `/api/jobs` contract
+with a real example response, how to run and test it, and the security posture
+in one place — SSRF allow-list, rate limiting, CORS, log hygiene, secret
+handling.
+
+- [ ] **Step 3: Write the two module READMEs**
+
+`ingest/README.md`: how a crawl runs end to end, how to add a new source adapter
+(the most likely future change — slice 2 adds aggregator feeds), the politeness
+and SSRF rules an adapter must not bypass, and the normalizer's parity-test
+guarantee against the JS implementation.
+
+`jobs/README.md`: the `Job` aggregate and schema, the natural key and
+content-hash upsert, the posting lifecycle (`first_seen_at` → `last_seen_at` →
+`closed_at`), and why `posted_precision` exists — that losing it would make the
+24-hour "Popping up now" row display postings it cannot honestly time.
+
+- [ ] **Step 4: Verify every documented claim against the code**
+
+Each environment variable, file path, command and the example API response must
+be checked against the implementation as built, not against the plan. Run each
+documented command. Correct the document where it disagrees with reality —
+never the reverse.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git commit -am "docs: as-built system design across README files"
+```
