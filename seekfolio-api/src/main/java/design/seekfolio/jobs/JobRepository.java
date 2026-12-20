@@ -77,6 +77,9 @@ public interface JobRepository {
     /** Every posting that has not been closed. */
     List<Job> findAllOpen();
 
+    /** How many postings of one board are open ({@code closed_at IS NULL}). */
+    int countOpen(String source);
+
     /**
      * Closes postings from one board that the crawl has not seen since
      * {@code cutoff} — a posting that has vanished from its board is gone.

@@ -54,6 +54,18 @@ class IngestLimitsConfigurationTest {
     }
 
     @Test
+    void theShippedConfigurationStatesTheClosureLimitsAndNonsenseFallsBack() {
+        IngestProperties.Closure closure = bound().closure();
+        assertThat(closure.requiredCrawls()).isEqualTo(3);
+        assertThat(closure.emptyAnswerMinOpen()).isEqualTo(1);
+
+        IngestProperties.Closure fallback = new IngestProperties.Closure(0, -2);
+        assertThat(fallback.requiredCrawls()).isEqualTo(3);
+        assertThat(fallback.emptyAnswerMinOpen()).isEqualTo(1);
+        assertThat(bound("seekfolio.ingest.closure.required-crawls=5").closure().requiredCrawls()).isEqualTo(5);
+    }
+
+    @Test
     void theScheduleIsOffByDefaultAndRunsEveryThirtyMinutes() {
         IngestProperties.Schedule schedule = bound().schedule();
 
