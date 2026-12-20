@@ -78,7 +78,7 @@ public final class Normalizer {
 
         return Optional.of(Job.of(
                 id, source, sourceJobId, noNul(raw.company()), title, location,
-                noNul(raw.workplace()), LocationClassifier.isForeignOnly(location), country, postedAt, precision,
+                noNul(raw.workplace()), raw.foreignHint() || LocationClassifier.isForeignOnly(location), country, postedAt, precision,
                 safeUrl(noNul(raw.url())), text, salary, raw.sourceUpdatedAt(), now, now, null));
     }
 

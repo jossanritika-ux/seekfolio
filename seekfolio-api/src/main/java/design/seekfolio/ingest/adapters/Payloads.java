@@ -9,6 +9,7 @@ import java.time.ZoneOffset;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Supplier;
 import java.util.regex.Pattern;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -37,10 +38,19 @@ final class Payloads {
 
     /** GET and parse a board-level document. Any failure is the board being unavailable. */
     static JsonNode getBoardDocument(PoliteHttpClient http, String url) {
+        return readBoardDocument(() -> http.getBody(url), url);
+    }
+
+    /** POST {@code jsonBody} and parse the answer. Any failure is the board being unavailable. */
+    static JsonNode postBoardDocument(PoliteHttpClient http, String url, String jsonBody) {
+        return readBoardDocument(() -> http.postJson(url, jsonBody), url);
+    }
+
+    private static JsonNode readBoardDocument(Supplier<String> request, String url) {
         String host = host(url);
         String body;
         try {
-            body = http.getBody(url);
+            body = request.get();
         } catch (SourceUnavailableException e) {
             throw e;
         } catch (RuntimeException e) {

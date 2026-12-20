@@ -1,0 +1,15 @@
+{
+  "jobPostingInfo": {
+    "id": "id-R-100003",
+    "title": "Software Engineer, Platform",
+    "jobDescription": "<p>Software Engineer, Platform at Salesforce.</p><ul><li>Craft things</li></ul>",
+    "location": "San Francisco, CA",
+    "additionalLocations": [],
+    "startDate": "2026-12-14",
+    "jobReqId": "R-100003",
+    "externalUrl": "https://salesforce.wd12.myworkdayjobs.com/en-US/External_Career_Site/job/R-100003",
+    "timeType": "Full time",
+    "country": {"descriptor": "United States of America", "id": "c-R-100003"}
+  },
+  "hiringOrganization": {"name": "Salesforce"}
+}

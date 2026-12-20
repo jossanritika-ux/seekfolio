@@ -1,0 +1,11 @@
+{
+  "total": 6,
+  "jobPostings": [
+    {"title": "Senior Product Designer", "externalPath": "/job/Seattle-WA/Senior-Product-Designer_R-100001", "locationsText": "Seattle, WA", "postedOn": "Posted 3 Days Ago", "bulletFields": ["R-100001"]},
+    {"title": "Staff Design Manager", "externalPath": "/job/Remote-US/Staff-Design-Manager_R-100002", "locationsText": "Remote", "postedOn": "Posted Today", "bulletFields": ["R-100002"]},
+    {"title": "Software Engineer, Platform", "externalPath": "/job/San-Francisco-CA/Software-Engineer-Platform_R-100003", "locationsText": "San Francisco, CA", "postedOn": "Posted 5 Days Ago", "bulletFields": ["R-100003"]},
+    {"title": "Mechanical Design Engineer", "externalPath": "/job/Chicago-IL/Mechanical-Design-Engineer_R-100004", "locationsText": "Chicago, IL", "postedOn": "Posted 9 Days Ago", "bulletFields": ["R-100004"]},
+    {"title": "Product Designer", "externalPath": "/job/Warsaw/Product-Designer_R-100005", "locationsText": "Warsaw", "postedOn": "Posted 2 Days Ago", "bulletFields": ["R-100005"]},
+    {"title": "Sales Director", "externalPath": "/job/Chicago-IL/Sales-Director_R-100006", "locationsText": "Chicago, IL", "postedOn": "Posted 1 Day Ago", "bulletFields": ["R-100006"]}
+  ]
+}

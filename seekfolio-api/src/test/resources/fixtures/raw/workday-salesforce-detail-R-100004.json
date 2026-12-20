@@ -1,0 +1,15 @@
+{
+  "jobPostingInfo": {
+    "id": "id-R-100004",
+    "title": "Mechanical Design Engineer",
+    "jobDescription": "<p>Mechanical Design Engineer at Salesforce.</p><ul><li>Craft things</li></ul>",
+    "location": "Chicago, IL",
+    "additionalLocations": [],
+    "startDate": "2026-12-10",
+    "jobReqId": "R-100004",
+    "externalUrl": "https://salesforce.wd12.myworkdayjobs.com/en-US/External_Career_Site/job/R-100004",
+    "timeType": "Full time",
+    "country": {"descriptor": "United States of America", "id": "c-R-100004"}
+  },
+  "hiringOrganization": {"name": "Salesforce"}
+}

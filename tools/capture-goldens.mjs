@@ -79,6 +79,7 @@ const files = (await readdir(RAW)).filter((f) => f.endsWith(".json")).sort();
 const boards = [];
 for (const f of files) {
   let m;
+  if (f.startsWith("workday-")) continue; // live.js has no Workday source in the browser: no golden
   if ((m = f.match(/^greenhouse-(.+)-list\.json$/))) boards.push(["greenhouse", m[1]]);
   else if ((m = f.match(/^(ashby|lever)-(.+)\.json$/))) boards.push([m[1], m[2]]);
   else if (!/^greenhouse-.+-job-\d+\.json$/.test(f)) throw new Error(`unrecognised raw fixture: ${f}`);

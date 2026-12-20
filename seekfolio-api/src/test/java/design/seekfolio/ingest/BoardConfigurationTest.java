@@ -50,14 +50,35 @@ class BoardConfigurationTest {
     }
 
     @Test
-    void theConfiguredBoardsEqualTheFrontendList() {
+    void theNonWorkdayBoardsEqualTheFrontendList() {
         assertThat(expected()).hasSize(22);
-        assertThat(configured()).containsExactlyInAnyOrderElementsOf(expected());
+        assertThat(configured().stream().filter(b -> !b.provider().equals("workday")).toList())
+                .containsExactlyInAnyOrderElementsOf(expected());
+    }
+
+    /** live.js filters Workday out of BOARDS, so these two come from server.py's WORKDAY table. */
+    @Test
+    void theTwoWorkdayBoardsAreConfiguredWithTheirSiteAddress() {
+        assertThat(configured().stream().filter(b -> b.provider().equals("workday")).toList()).containsExactlyInAnyOrder(
+                new Board("workday", "salesforce", "Salesforce",
+                        new Board.Workday("salesforce.wd12", "salesforce", "External_Career_Site")),
+                new Board("workday", "expedia", "Expedia", new Board.Workday("expedia.wd108", "expedia", "search")));
     }
 
     @Test
-    void noConfiguredBoardIsWorkday() {
-        assertThat(configured()).extracting(Board::provider).doesNotContain("workday");
+    void aWorkdayBoardNeedsAValidHostTenantAndSiteAndOnlyAWorkdayBoardHasThem() {
+        Board.Workday ok = new Board.Workday("a.wd1", "a", "Site");
+        assertThat(new Board("workday", "a", "A", ok).source()).isEqualTo("workday:a");
+        for (Board.Workday bad : List.of(new Board.Workday("a/b", "a", "s"), new Board.Workday("a", "../a", "s"),
+                new Board.Workday("a", "a", "s s"), new Board.Workday("", "a", "s"), new Board.Workday("a", null, "s"),
+                new Board.Workday("a", "a", "s".repeat(65)), new Board.Workday("a", "a", "s?x=1"))) {
+            assertThatThrownBy(() -> new Board("workday", "a", "A", bad))
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining("workday board a")
+                    .hasMessageNotContaining("s?x=1").hasMessageNotContaining("../a").hasMessageNotContaining("a/b");
+        }
+        assertThatThrownBy(() -> new Board("workday", "a", "A")).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new Board("lever", "a", "A", ok)).isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test

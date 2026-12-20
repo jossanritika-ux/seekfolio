@@ -27,10 +27,14 @@ public final class StubHttp implements PoliteHttpClient {
     private static final Pattern GH_LIST = Pattern.compile("^/v1/boards/([^/]+)/jobs$");
     private static final Pattern GH_JOB = Pattern.compile("^/v1/boards/([^/]+)/jobs/([^/]+)$");
     private static final Pattern ASHBY = Pattern.compile("^/posting-api/job-board/([^/]+)$");
+    private static final Pattern WD_LIST = Pattern.compile("^/wday/cxs/([^/]+)/[^/]+/jobs$");
+    private static final Pattern WD_JOB = Pattern.compile("^/wday/cxs/([^/]+)/[^/]+/job/.*_([A-Za-z0-9-]+)$");
     private static final Pattern LEVER = Pattern.compile("^/v0/postings/([^/]+)$");
 
     private final Map<String, Function<String, String>> overrides = new HashMap<>();
+    private final Map<String, Function<String, String>> postOverrides = new HashMap<>();
     private final List<String> requests = new ArrayList<>();
+    private final List<String> postBodies = new ArrayList<>();
     private final boolean fixtures;
 
     private StubHttp(boolean fixtures) {
@@ -69,6 +73,25 @@ public final class StubHttp implements PoliteHttpClient {
         return this;
     }
 
+    /** Answers POST {@code url} with {@code answer} applied to the request body. */
+    public StubHttp servePost(String url, Function<String, String> answer) {
+        postOverrides.put(url, answer);
+        return this;
+    }
+
+    /** Answers POST {@code url} with a failure. */
+    public StubHttp failPost(String url, int status) {
+        postOverrides.put(url, b -> {
+            throw new SourceUnavailableException(URI.create(url).getHost(), status);
+        });
+        return this;
+    }
+
+    /** The request bodies POSTed, in order. */
+    public List<String> postBodies() {
+        return List.copyOf(postBodies);
+    }
+
     public List<String> requests() {
         return List.copyOf(requests);
     }
@@ -80,8 +103,11 @@ public final class StubHttp implements PoliteHttpClient {
         if (over != null) {
             return over.apply(url);
         }
+        return read(url, fixtures ? fixtureFor(URI.create(url)) : null);
+    }
+
+    private static String read(String url, String file) {
         String host = URI.create(url).getHost();
-        String file = fixtures ? fixtureFor(URI.create(url)) : null;
         if (file == null || !Files.exists(RAW.resolve(file))) {
             throw new SourceUnavailableException(host, 404);
         }
@@ -94,7 +120,13 @@ public final class StubHttp implements PoliteHttpClient {
 
     @Override
     public String postJson(String url, String jsonBody) {
-        throw new UnsupportedOperationException("no adapter under test posts");
+        requests.add(url);
+        postBodies.add(jsonBody);
+        Function<String, String> over = postOverrides.get(url);
+        if (over != null) {
+            return over.apply(jsonBody);
+        }
+        return read(url, fixtures ? fixtureFor(URI.create(url)) : null);
     }
 
     private static String fixtureFor(URI uri) {
@@ -106,7 +138,20 @@ public final class StubHttp implements PoliteHttpClient {
                     : (m = GH_JOB.matcher(path)).matches() ? "greenhouse-" + m.group(1) + "-job-" + m.group(2) + ".json" : null;
             case "api.ashbyhq.com" -> (m = ASHBY.matcher(path)).matches() ? "ashby-" + m.group(1) + ".json" : null;
             case "api.lever.co" -> (m = LEVER.matcher(path)).matches() ? "lever-" + m.group(1) + ".json" : null;
-            default -> null;
+            default -> workdayFixture(uri.getHost(), path);
         };
+    }
+
+    /** {@code <host>.myworkdayjobs.com}: the list is one file per tenant, a detail is named by its requisition id. */
+    private static String workdayFixture(String host, String path) {
+        if (!host.endsWith(".myworkdayjobs.com")) {
+            return null;
+        }
+        Matcher m = WD_LIST.matcher(path);
+        if (m.matches()) {
+            return "workday-" + m.group(1) + "-list.json";
+        }
+        m = WD_JOB.matcher(path);
+        return m.matches() ? "workday-" + m.group(1) + "-detail-" + m.group(2) + ".json" : null;
     }
 }

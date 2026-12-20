@@ -1,0 +1,15 @@
+{
+  "jobPostingInfo": {
+    "id": "id-R-100002",
+    "title": "Staff Design Manager",
+    "jobDescription": "<p>Staff Design Manager at Salesforce.</p><ul><li>Craft things</li></ul>",
+    "location": "Remote",
+    "additionalLocations": [],
+    "startDate": "2026-12-18",
+    "jobReqId": "R-100002",
+    "externalUrl": "https://salesforce.wd12.myworkdayjobs.com/en-US/External_Career_Site/job/R-100002",
+    "timeType": "Full time",
+    "country": {"descriptor": "United States of America", "id": "c-R-100002"}
+  },
+  "hiringOrganization": {"name": "Salesforce"}
+}

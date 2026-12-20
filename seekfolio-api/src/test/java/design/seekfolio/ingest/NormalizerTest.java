@@ -326,6 +326,17 @@ class NormalizerTest {
     }
 
     @Test
+    void aSourceHintThatTheJobIsAbroadMarksItForeignWhateverTheLocationSays() {
+        RawPosting r = raw("2026-12-09T12:00:00+00:00");
+        RawPosting warsaw = new RawPosting(r.id(), r.source(), r.sourceJobId(), r.company(), r.title(),
+                "Warsaw; Poland", r.workplace(), r.postedRaw(), r.url(), r.descriptionPlain(), r.descriptionHtml(), null, null, null, null, true);
+        RawPosting unhinted = new RawPosting(r.id(), r.source(), r.sourceJobId(), r.company(), r.title(),
+                "Warsaw; Poland", r.workplace(), r.postedRaw(), r.url(), r.descriptionPlain(), r.descriptionHtml(), null, null, null, null);
+        assertThat(normalized(unhinted).foreignOnly()).as("the classifier alone does not flag Poland").isFalse();
+        assertThat(normalized(warsaw).foreignOnly()).isTrue();
+    }
+
+    @Test
     void nullTextFieldsBecomeEmptyStringsAsInTheJsOutput() {
         RawPosting r = raw("2026-12-09T12:00:00+00:00");
         RawPosting sparse = new RawPosting(r.id(), r.source(), r.sourceJobId(), null, r.title(), null, null,

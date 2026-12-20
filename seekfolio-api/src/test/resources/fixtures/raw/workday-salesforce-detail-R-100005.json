@@ -1,0 +1,15 @@
+{
+  "jobPostingInfo": {
+    "id": "id-R-100005",
+    "title": "Product Designer",
+    "jobDescription": "<p>Product Designer at Salesforce.</p><ul><li>Craft things</li></ul>",
+    "location": "Warsaw",
+    "additionalLocations": [],
+    "startDate": "2026-12-17",
+    "jobReqId": "R-100005",
+    "externalUrl": "https://salesforce.wd12.myworkdayjobs.com/en-US/External_Career_Site/job/R-100005",
+    "timeType": "Full time",
+    "country": {"descriptor": "Poland", "id": "c-R-100005"}
+  },
+  "hiringOrganization": {"name": "Salesforce"}
+}

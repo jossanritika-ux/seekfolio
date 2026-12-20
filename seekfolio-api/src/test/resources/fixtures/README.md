@@ -12,3 +12,7 @@ Recorded on 2026-12-19 by `tools/record-fixtures.mjs`, JSON re-indented but othe
 Hand-written, `*-edge-*`: each is a real posting from the same provider reshaped for one case
 (non-USD pay, hourly pay, null title, null url, `http://` url, `<script>` in the description,
 future-dated `posted`, a fresh non-design posting, a USD salary range). The board token is the case name.
+
+`workday-salesforce-*` are hand-written in the shape Workday's site answers (the list, and one detail per
+requisition id). live.js has no browser Workday source, so they have no golden; `make goldens` and
+`RawFixtures.boards()` skip them, and `WorkdayAdapterTest` reads them.

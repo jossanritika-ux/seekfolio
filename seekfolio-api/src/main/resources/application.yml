@@ -19,7 +19,7 @@ spring:
 seekfolio:
   ingest:
     # Must equal fixtures/boards.json, which tools/capture-goldens.mjs writes from live.js BOARDS
-    # (BoardConfigurationTest). Workday boards join with their adapter.
+    # (BoardConfigurationTest). The two Workday boards at the end are not in it.
     boards:
       - {provider: greenhouse, token: figma, company: Figma}
       - {provider: greenhouse, token: airbnb, company: Airbnb}
@@ -43,3 +43,6 @@ seekfolio:
       - {provider: greenhouse, token: anthropic, company: Anthropic}
       - {provider: greenhouse, token: datadog, company: Datadog}
       - {provider: greenhouse, token: mongodb, company: MongoDB}
+      # Not in live.js BOARDS (it filters Workday out): these come from server.py's WORKDAY table.
+      - {provider: workday, token: salesforce, company: Salesforce, workday: {host: salesforce.wd12, tenant: salesforce, site: External_Career_Site}}
+      - {provider: workday, token: expedia, company: Expedia, workday: {host: expedia.wd108, tenant: expedia, site: search}}

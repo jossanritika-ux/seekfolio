@@ -43,6 +43,7 @@ public final class RawFixtures {
             case "greenhouse" -> new GreenhouseAdapter(http, CLOCK);
             case "ashby" -> new AshbyAdapter(http, CLOCK);
             case "lever" -> new LeverAdapter(http, CLOCK);
+            case "workday" -> new WorkdayAdapter(http);
             default -> throw new IllegalArgumentException(provider);
         };
     }
@@ -58,6 +59,7 @@ public final class RawFixtures {
                     .filter(n -> n.endsWith(".json"))
                     .map(n -> n.replaceFirst("-list\\.json$", "").replaceFirst("\\.json$", ""))
                     .filter(n -> !n.matches("greenhouse-.+-job-\\d+"))
+                    .filter(n -> !n.startsWith("workday-")) // live.js has no Workday source to produce goldens
                     .sorted().toList();
             return names.stream();
         } catch (IOException e) {

@@ -1,0 +1,15 @@
+{
+  "jobPostingInfo": {
+    "id": "id-R-100001",
+    "title": "Senior Product Designer",
+    "jobDescription": "<p>Senior Product Designer at Salesforce.</p><ul><li>Craft things</li></ul>",
+    "location": "Seattle, WA",
+    "additionalLocations": ["Remote - US"],
+    "startDate": "2026-12-15",
+    "jobReqId": "R-100001",
+    "externalUrl": "https://salesforce.wd12.myworkdayjobs.com/en-US/External_Career_Site/job/R-100001",
+    "timeType": "Full time",
+    "country": {"descriptor": "United States of America", "id": "c-R-100001"}
+  },
+  "hiringOrganization": {"name": "Salesforce"}
+}
