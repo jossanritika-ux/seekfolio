@@ -141,9 +141,10 @@ class CountryResolverTest {
 
     @Test
     void theCapIsAtAThousandCharactersAndTheSameTextBelowItStillResolves() {
+        assertThat(CountryResolver.MAX_LOCATION).isEqualTo(1_000);
         String place = "Seattle, WA";
-        assertThat(CountryResolver.resolve(place + " ".repeat(CountryResolver.MAX_LOCATION - place.length()))).contains("US");
-        assertThat(CountryResolver.resolve(place + " ".repeat(CountryResolver.MAX_LOCATION - place.length() + 1))).isEmpty();
+        assertThat(CountryResolver.resolve(place + " ".repeat(1_000 - place.length()))).contains("US");
+        assertThat(CountryResolver.resolve(place + " ".repeat(1_000 - place.length() + 1))).isEmpty();
     }
 
     @Test
