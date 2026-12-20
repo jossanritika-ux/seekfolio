@@ -8,8 +8,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -46,7 +44,6 @@ public class HunterController {
             "dropbox.com", "gitlab.com", "coinbase.com", "anthropic.com", "datadoghq.com", "mongodb.com");
 
     private static final String SEARCH = "https://api.hunter.io/v2/domain-search?";
-    private static final Pattern ANSWERED = Pattern.compile(" answered (\\d{3})$");
     private static final ObjectMapper JSON = new ObjectMapper();
 
     private final ContactsProperties properties;
@@ -88,11 +85,10 @@ public class HunterController {
             body = client.getBody(SEARCH + "domain=" + enc(domain) + "&department=" + enc("design,hr")
                     + "&verification_status=valid&limit=10&api_key=" + enc(key));
         } catch (SourceUnavailableException e) {
-            Matcher status = ANSWERED.matcher(String.valueOf(e.getMessage()));
-            if (!status.find()) {
+            int code = e.status();
+            if (code == 0) {
                 return error(HttpStatus.BAD_GATEWAY, "unreachable", null);
             }
-            int code = Integer.parseInt(status.group(1));
             String name = switch (code) {
                 case 401 -> "bad_key";
                 case 403 -> "rate_limit";

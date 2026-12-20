@@ -50,6 +50,28 @@ class SeekfolioApiApplicationTest {
         assertThat(jobRepositories).singleElement().isInstanceOf(JdbcJobRepository.class);
     }
 
+    @Autowired
+    private org.springframework.context.ApplicationContext context;
+
+    @Test
+    void theCrawlIsWiredToTheRealStoresAndTheOnePoliteClient() {
+        assertThat(context.getBeansOfType(design.seekfolio.ingest.PoliteHttpClient.class).values())
+                .singleElement().isInstanceOf(design.seekfolio.ingest.DefaultPoliteHttpClient.class);
+        assertThat(context.getBean(design.seekfolio.ingest.CrawlService.class)).isNotNull();
+        assertThat(context.getBeansOfType(design.seekfolio.ingest.SourceAdapter.class).values())
+                .extracting(design.seekfolio.ingest.SourceAdapter::provider)
+                .containsExactlyInAnyOrder("greenhouse", "ashby", "lever", "workday");
+        assertThat(context.getBean(design.seekfolio.jobs.JobRawStore.class))
+                .isInstanceOf(design.seekfolio.jobs.JdbcJobRawStore.class);
+        assertThat(context.getBean(design.seekfolio.jobs.CrawlStatusRepository.class))
+                .isInstanceOf(design.seekfolio.jobs.JdbcCrawlStatusRepository.class);
+    }
+
+    @Test
+    void nothingCrawlsByDefault() {
+        assertThat(context.getBeansOfType(design.seekfolio.ingest.CrawlScheduler.class)).isEmpty();
+    }
+
     @Test
     void servesOnPort8081() {
         assertThat(environment.getProperty("server.port")).isEqualTo("8081");

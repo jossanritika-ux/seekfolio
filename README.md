@@ -138,6 +138,26 @@ development only. Put the password in `./.env` at the repo root — see
 Integration tests do not use this database — Testcontainers starts a throwaway
 PostgreSQL per run, which is why Docker must be running for `make verify`.
 
+> **Recreate any local development database.** The `job_raw` table was added by
+> editing `V1__job.sql` in place, because V1 had never run against real data.
+> Flyway checksums V1, so a database created before this change refuses to start
+> (checksum mismatch). Drop it and let Flyway rebuild it:
+> `docker rm -f seekfolio-db` and run the `docker run` above again, or
+> `DROP DATABASE seekfolio; CREATE DATABASE seekfolio;`. From here on, schema
+> changes go in new `V<n>__*.sql` files (the crawl status table is `V2`), never
+> into an applied one.
+
+### Crawling
+
+Nothing crawls by default: `seekfolio.ingest.schedule.enabled` is `false`, so
+tests and local runs never reach the network. Set it to `true` to crawl every
+configured board every 30 minutes. Every outbound request goes through
+`ingest.DefaultPoliteHttpClient`: https only, allow-listed hosts only (derived
+from the configured boards; `api.hunter.io` only when `seekfolio.contacts.enabled`
+is true), public addresses only, redirects re-checked on every hop, robots.txt
+honoured, per-host rate limit, back-off and circuit breaker. Every limit lives in
+`seekfolio.ingest.http.*` in `application.yml`.
+
 ---
 
 ## 3. Build and test

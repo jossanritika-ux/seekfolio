@@ -60,3 +60,12 @@ CREATE TABLE job (
 -- The open-postings query filters on closed_at IS NULL and orders by posted_at.
 CREATE INDEX job_closed_at_idx ON job (closed_at);
 CREATE INDEX job_posted_at_idx ON job (posted_at DESC);
+
+-- What a source sent for each posting, kept so a better parser can re-read it later without
+-- asking the source again. Semantically identical to what was received (jsonb), not byte-identical.
+-- One row per posting, replaced on every read. fetched_at drives the Workday refresh.
+CREATE TABLE job_raw (
+    job_id     text        PRIMARY KEY REFERENCES job (id) ON DELETE CASCADE,
+    payload    jsonb       NOT NULL,
+    fetched_at timestamptz NOT NULL
+);

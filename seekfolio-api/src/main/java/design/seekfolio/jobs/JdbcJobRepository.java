@@ -7,7 +7,11 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeSet;
@@ -78,6 +82,18 @@ public class JdbcJobRepository implements JobRepository {
             WHERE source = :source AND closed_at IS NULL AND last_seen_at < :cutoff
             """;
 
+    private static final String MARK_SEEN = """
+            UPDATE job SET last_seen_at = GREATEST(last_seen_at, :seenAt), closed_at = NULL
+            WHERE source = :source AND source_job_id IN (:ids)
+            """;
+
+    private static final String FIND_STAMPS = """
+            SELECT source_job_id, source_updated_at FROM job WHERE source = :source
+            """;
+
+    /** Ids per statement: well inside the driver's bind-parameter limit. */
+    private static final int MARK_SEEN_CHUNK = 1000;
+
     private final NamedParameterJdbcTemplate jdbc;
     private final Clock clock;
 
@@ -109,6 +125,37 @@ public class JdbcJobRepository implements JobRepository {
                     jobs.stream().map(Job::source).toList())
                     + " batchSize=" + jobs.size() + sqlStateOf(e));
         }
+    }
+
+    @Override
+    @Transactional
+    public void markSeen(String source, Collection<String> sourceJobIds, Instant seenAt) {
+        List<String> ids = new ArrayList<>(new LinkedHashSet<>(sourceJobIds));
+        try {
+            for (int from = 0; from < ids.size(); from += MARK_SEEN_CHUNK) {
+                jdbc.update(MARK_SEEN, new MapSqlParameterSource()
+                        .addValue("source", source)
+                        .addValue("seenAt", utc(seenAt))
+                        .addValue("ids", ids.subList(from, Math.min(ids.size(), from + MARK_SEEN_CHUNK))));
+            }
+        } catch (DataAccessException e) {
+            throw new JobPersistenceException("mark seen failed: source=" + source + " batchSize=" + ids.size()
+                    + sqlStateOf(e));
+        }
+    }
+
+    @Override
+    public Map<String, Instant> findSourceUpdatedAt(String source) {
+        Map<String, Instant> stamps = new HashMap<>();
+        try {
+            jdbc.query(FIND_STAMPS, new MapSqlParameterSource("source", source),
+                    rs -> {
+                        stamps.put(rs.getString("source_job_id"), instant(rs, "source_updated_at"));
+                    });
+        } catch (DataAccessException e) {
+            throw new JobPersistenceException("lookup failed: source=" + source + sqlStateOf(e));
+        }
+        return stamps;
     }
 
     @Override

@@ -3,7 +3,10 @@ package design.seekfolio.jobs;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -46,6 +49,12 @@ class JdbcJobRepositoryIT {
     @Autowired
     private JobRepository repository;
 
+    @Autowired
+    private JobRawStore rawStore;
+
+    @Autowired
+    private CrawlStatusRepository crawlStatus;
+
     /**
      * Some container runtimes (Rancher Desktop) publish a mapped port a moment
      * after the container reports ready, so the first connection can be refused.
@@ -80,7 +89,8 @@ class JdbcJobRepositoryIT {
 
     @BeforeEach
     void cleanTable() {
-        jdbc.getJdbcTemplate().update("DELETE FROM job");
+        jdbc.getJdbcTemplate().update("DELETE FROM job"); // job_raw goes with it
+        jdbc.getJdbcTemplate().update("DELETE FROM crawl_status");
     }
 
     private static Job job(String source, String sourceJobId, String title, Instant seenAt) {
@@ -506,5 +516,229 @@ class JdbcJobRepositoryIT {
     void emptyBatchIsANoOp() {
         repository.upsertAll(List.of());
         assertThat(repository.findAllOpen()).isEmpty();
+    }
+
+    // ---- markSeen -------------------------------------------------------------------------------
+
+    @Test
+    void markSeenAdvancesLastSeenAndReopensWithoutTouchingContent() {
+        repository.upsertAll(List.of(job(LYFT, "1", "Engineer", T0), job(LYFT, "2", "Designer", T0)));
+        repository.closeNotSeenSince(LYFT, T1); // both closed
+        Job before = openOrClosed("gh-lyft-1");
+
+        repository.markSeen(LYFT, List.of("1"), T2);
+
+        Job after = byId(repository.findAllOpen(), "gh-lyft-1");
+        assertThat(after).isEqualTo(Job.of(before.id(), before.source(), before.sourceJobId(), before.company(),
+                before.title(), before.location(), before.workplace(), before.foreignOnly(), before.country(),
+                before.postedAt(), before.postedPrecision(), before.url(), before.descriptionText(), before.salary(),
+                before.sourceUpdatedAt(), before.firstSeenAt(), T2, null));
+        assertThat(repository.findAllOpen()).extracting(Job::id).containsExactly("gh-lyft-1"); // 2 stays closed
+    }
+
+    private Job openOrClosed(String id) {
+        return jdbc.query("SELECT * FROM job WHERE id = :id", Map.of("id", id), (rs, n) -> {
+            java.math.BigDecimal min = rs.getBigDecimal("salary_min");
+            Salary salary = min == null ? null : new Salary(min, rs.getBigDecimal("salary_max"),
+                    rs.getString("salary_currency"), PayPeriod.valueOf(rs.getString("salary_period")));
+            return new Job(rs.getString("id"), rs.getString("source"), rs.getString("source_job_id"),
+                    rs.getString("company"), rs.getString("title"), rs.getString("location"), rs.getString("workplace"),
+                    rs.getBoolean("foreign_only"), rs.getString("country"),
+                    rs.getObject("posted_at", java.time.OffsetDateTime.class).toInstant(),
+                    PostedPrecision.valueOf(rs.getString("posted_precision")), rs.getString("url"),
+                    rs.getString("description_text"), salary,
+                    rs.getObject("source_updated_at", java.time.OffsetDateTime.class) == null ? null
+                            : rs.getObject("source_updated_at", java.time.OffsetDateTime.class).toInstant(),
+                    rs.getString("content_hash"),
+                    rs.getObject("first_seen_at", java.time.OffsetDateTime.class).toInstant(),
+                    rs.getObject("last_seen_at", java.time.OffsetDateTime.class).toInstant(),
+                    rs.getObject("closed_at", java.time.OffsetDateTime.class) == null ? null
+                            : rs.getObject("closed_at", java.time.OffsetDateTime.class).toInstant());
+        }).get(0);
+    }
+
+    @Test
+    void markSeenNeverMovesLastSeenBackwards() {
+        repository.upsertAll(List.of(job(LYFT, "1", "Engineer", T2)));
+
+        repository.markSeen(LYFT, List.of("1"), T0);
+
+        assertThat(repository.findAllOpen().get(0).lastSeenAt()).isEqualTo(T2);
+    }
+
+    @Test
+    void markSeenIgnoresUnknownIdsAndOtherBoardsAndInsertsNothing() {
+        repository.upsertAll(List.of(job(LYFT, "1", "Engineer", T0), job(FIGMA, "1", "Designer", T0)));
+
+        repository.markSeen(LYFT, List.of("999", "1"), T2);
+
+        assertThat(jdbc.getJdbcTemplate().queryForObject("SELECT count(*) FROM job", Integer.class)).isEqualTo(2);
+        assertThat(byId(repository.findAllOpen(), "gh-lyft-1").lastSeenAt()).isEqualTo(T2);
+        assertThat(byId(repository.findAllOpen(), "gh-figma-1").lastSeenAt()).as("same id, other board").isEqualTo(T0);
+    }
+
+    @Test
+    void markSeenHandlesMoreIdsThanOneStatementCarriesAndRepeatedIds() {
+        repository.upsertAll(List.of(job(LYFT, "1", "Engineer", T0), job(LYFT, "2500", "Designer", T0)));
+        List<String> ids = new ArrayList<>();
+        for (int i = 1; i <= 2500; i++) {
+            ids.add(String.valueOf(i));
+        }
+        ids.add("1");
+
+        repository.markSeen(LYFT, ids, T2);
+
+        assertThat(repository.findAllOpen()).extracting(Job::lastSeenAt).containsOnly(T2);
+    }
+
+    @Test
+    void markSeenWithNoIdsIsANoOp() {
+        repository.upsertAll(List.of(job(LYFT, "1", "Engineer", T0)));
+
+        repository.markSeen(LYFT, List.of(), T2);
+
+        assertThat(repository.findAllOpen().get(0).lastSeenAt()).isEqualTo(T0);
+    }
+
+    // ---- findSourceUpdatedAt --------------------------------------------------------------------
+
+    @Test
+    void findSourceUpdatedAtIsScopedToTheBoardAndIncludesClosedAndUnstampedPostings() {
+        repository.upsertAll(List.of(
+                jobFull(LYFT, "1", "A", "d", POSTED, PostedPrecision.TIMESTAMP, null, T1, T0, T0),
+                jobFull(LYFT, "2", "B", "d", POSTED, PostedPrecision.TIMESTAMP, null, null, T0, T0),
+                jobFull(FIGMA, "1", "C", "d", POSTED, PostedPrecision.TIMESTAMP, null, T2, T0, T0)));
+        repository.closeNotSeenSince(LYFT, T1); // closed postings are still known
+
+        Map<String, Instant> stamps = repository.findSourceUpdatedAt(LYFT);
+
+        assertThat(stamps).containsOnlyKeys("1", "2");
+        assertThat(stamps.get("1")).isEqualTo(T1);
+        assertThat(stamps.get("2")).isNull();
+        assertThat(repository.findSourceUpdatedAt("greenhouse:nobody")).isEmpty();
+    }
+
+    // ---- job_raw --------------------------------------------------------------------------------
+
+    private String payloadOf(String jobId) {
+        return jdbc.getJdbcTemplate().queryForObject("SELECT payload::text FROM job_raw WHERE job_id = ?",
+                String.class, jobId);
+    }
+
+    private int rawRows() {
+        return jdbc.getJdbcTemplate().queryForObject("SELECT count(*) FROM job_raw", Integer.class);
+    }
+
+    @Test
+    void rawPayloadIsStoredAndReplacedAndIsSemanticallyTheSameJson() throws Exception {
+        repository.upsertAll(List.of(job(LYFT, "1", "Engineer", T0)));
+        String received = "{ \"b\": [1, 2.50, null],\n  \"a\": {\"x\": \"caf\u00e9 \\u2013 \\n\"} }";
+
+        rawStore.upsertAll(List.of(new JobRawStore.Entry(LYFT, "1", received)), T1);
+
+        com.fasterxml.jackson.databind.ObjectMapper json = new com.fasterxml.jackson.databind.ObjectMapper();
+        assertThat(json.readTree(payloadOf("gh-lyft-1"))).isEqualTo(json.readTree(received));
+        assertThat(jdbc.getJdbcTemplate().queryForObject("SELECT fetched_at FROM job_raw", java.sql.Timestamp.class)
+                .toInstant()).isEqualTo(T1);
+
+        rawStore.upsertAll(List.of(new JobRawStore.Entry(LYFT, "1", "{\"v\":2}")), T2);
+
+        assertThat(rawRows()).isEqualTo(1);
+        assertThat(json.readTree(payloadOf("gh-lyft-1"))).isEqualTo(json.readTree("{\"v\":2}"));
+        assertThat(jdbc.getJdbcTemplate().queryForObject("SELECT fetched_at FROM job_raw", java.sql.Timestamp.class)
+                .toInstant()).isEqualTo(T2);
+    }
+
+    @Test
+    void rawPayloadsThatCannotOrShouldNotBeStoredAreIgnored() {
+        repository.upsertAll(List.of(job(LYFT, "1", "Engineer", T0), job(LYFT, "2", "B", T0), job(LYFT, "3", "C", T0)));
+
+        rawStore.upsertAll(List.of(
+                new JobRawStore.Entry(LYFT, "1", ""),
+                new JobRawStore.Entry(LYFT, "2", "   "),
+                new JobRawStore.Entry(LYFT, "3", "{\"text\":\"a\\u0000b\"}"), // jsonb cannot hold U+0000
+                new JobRawStore.Entry(LYFT, "404", "{\"orphan\":true}"),   // no such posting
+                new JobRawStore.Entry(FIGMA, "1", "{\"other\":true}")),     // other board, no such posting
+                T1);
+
+        assertThat(rawRows()).isZero();
+    }
+
+    @Test
+    void aRawPayloadIsKeyedToTheStoredPostingOfItsOwnBoard() {
+        repository.upsertAll(List.of(job(LYFT, "1", "Engineer", T0), job(FIGMA, "1", "Designer", T0)));
+
+        rawStore.upsertAll(List.of(new JobRawStore.Entry(FIGMA, "1", "{\"board\":\"figma\"}")), T1);
+
+        assertThat(rawRows()).isEqualTo(1);
+        assertThat(payloadOf("gh-figma-1")).contains("figma");
+    }
+
+    @Test
+    void rawPayloadsGoWhenTheirPostingGoes() {
+        repository.upsertAll(List.of(job(LYFT, "1", "Engineer", T0)));
+        rawStore.upsertAll(List.of(new JobRawStore.Entry(LYFT, "1", "{}")), T1);
+
+        jdbc.getJdbcTemplate().update("DELETE FROM job");
+
+        assertThat(rawRows()).isZero();
+    }
+
+    @Test
+    void aRawPayloadThatIsNotJsonFailsTheWholeBatchWithoutLeakingIt() {
+        repository.upsertAll(List.of(job(LYFT, "1", "Engineer", T0), job(LYFT, "2", "B", T0)));
+
+        assertThatThrownBy(() -> rawStore.upsertAll(List.of(
+                new JobRawStore.Entry(LYFT, "1", "{\"fine\":1}"),
+                new JobRawStore.Entry(LYFT, "2", "not json SECRET-PAYLOAD")), T1))
+                .isInstanceOf(JobPersistenceException.class)
+                .hasMessageContaining(LYFT)
+                .hasMessageNotContaining("SECRET-PAYLOAD")
+                .hasNoCause();
+
+        assertThat(rawRows()).as("atomic").isZero();
+    }
+
+    @Test
+    void stalePostingsAreThoseWithNoPayloadOrAnOldOne() {
+        repository.upsertAll(List.of(job(LYFT, "none", "A", T0), job(LYFT, "old", "B", T0),
+                job(LYFT, "fresh", "C", T0), job(FIGMA, "other-board", "D", T0)));
+        rawStore.upsertAll(List.of(new JobRawStore.Entry(LYFT, "old", "{}")), T0);
+        rawStore.upsertAll(List.of(new JobRawStore.Entry(LYFT, "fresh", "{}")), T2);
+
+        Set<String> stale = rawStore.findStale(LYFT, T1);
+
+        assertThat(stale).containsExactlyInAnyOrder("none", "old");
+    }
+
+    // ---- crawl_status ---------------------------------------------------------------------------
+
+    @Test
+    void crawlStatusIsEmptyUntilTheFirstCrawlAndThenRoundTrips() {
+        assertThat(crawlStatus.find()).isEmpty();
+
+        CrawlStatus status = new CrawlStatus(T1, List.of("lever:spotify", "greenhouse:a,b", "x\"y"));
+        crawlStatus.save(status);
+
+        assertThat(crawlStatus.find()).contains(status);
+    }
+
+    @Test
+    void crawlStatusWithNoFailuresRoundTripsAsAnEmptyList() {
+        crawlStatus.save(new CrawlStatus(T0, List.of()));
+
+        assertThat(crawlStatus.find()).contains(new CrawlStatus(T0, List.of()));
+    }
+
+    @Test
+    void savingAStatusReplacesTheOneBeforeItAndTheTableCanHoldOnlyOne() {
+        crawlStatus.save(new CrawlStatus(T0, List.of("a:b")));
+        crawlStatus.save(new CrawlStatus(T1, List.of()));
+
+        assertThat(jdbc.getJdbcTemplate().queryForObject("SELECT count(*) FROM crawl_status", Integer.class)).isEqualTo(1);
+        assertThat(crawlStatus.find()).contains(new CrawlStatus(T1, List.of()));
+        assertThatThrownBy(() -> jdbc.getJdbcTemplate().update(
+                "INSERT INTO crawl_status (fetched_at, failed_sources) VALUES (now(), '{}')"))
+                .isInstanceOf(org.springframework.dao.DuplicateKeyException.class);
     }
 }

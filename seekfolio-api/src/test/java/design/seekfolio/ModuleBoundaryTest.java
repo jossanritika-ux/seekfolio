@@ -11,6 +11,7 @@ import org.junit.jupiter.api.Test;
 import static com.tngtech.archunit.base.DescribedPredicate.not;
 import static com.tngtech.archunit.core.domain.JavaClass.Predicates.equivalentTo;
 import static com.tngtech.archunit.core.domain.JavaClass.Predicates.resideInAPackage;
+import static com.tngtech.archunit.core.domain.JavaClass.Predicates.simpleNameStartingWith;
 import static com.tngtech.archunit.core.domain.JavaCall.Predicates.target;
 import static com.tngtech.archunit.core.domain.properties.HasOwner.Predicates.With.owner;
 import static com.tngtech.archunit.core.domain.JavaClass.Predicates.assignableTo;
@@ -107,6 +108,35 @@ class ModuleBoundaryTest {
                 .that().resideInAPackage("design.seekfolio.ingest.adapters..")
                 .and().haveSimpleNameEndingWith("Adapter")
                 .should().dependOnClassesThat(assignableTo(PoliteHttpClient.class))
+                .check(PRODUCTION_CLASSES);
+    }
+
+    /**
+     * Ingestion talks to the store through the interfaces ({@code JobRepository}, {@code JobRawStore},
+     * {@code CrawlStatusRepository}); the JDBC classes are the jobs module's own business.
+     */
+    @Test
+    void ingestOnlyUsesTheStoreInterfacesNeverTheJdbcImplementations() {
+        noClasses()
+                .that().resideInAPackage("design.seekfolio.ingest..")
+                .should().dependOnClassesThat(resideInAPackage("design.seekfolio.jobs..")
+                        .and(simpleNameStartingWith("Jdbc")))
+                .because("ingest depends on the jobs interfaces only")
+                .check(PRODUCTION_CLASSES);
+    }
+
+    /**
+     * Only the polite client opens a connection. The adapters rule above covers adapters; this one
+     * covers everything else, so a new class cannot grow a back door around the allow-list.
+     */
+    @Test
+    void onlyThePoliteClientOpensSocketsOrTls() {
+        noClasses()
+                .that().haveNameNotMatching("design\\.seekfolio\\.ingest\\.DefaultPoliteHttpClient(\\$.*)?")
+                .should().dependOnClassesThat(assignableTo(java.net.Socket.class))
+                .orShould().dependOnClassesThat().resideInAnyPackage("java.net.http..", "javax.net.ssl..")
+                .orShould().dependOnClassesThat(assignableTo(java.net.URLConnection.class))
+                .because("every outbound request goes through DefaultPoliteHttpClient, where the guards live")
                 .check(PRODUCTION_CLASSES);
     }
 }

@@ -1,7 +1,9 @@
 package design.seekfolio.jobs;
 
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Persistence for {@link Job}, keyed on the natural key
@@ -53,6 +55,24 @@ public interface JobRepository {
      * silent loss of a real, open job that no later crawl could heal.
      */
     void upsertAll(List<Job> jobs);
+
+    /**
+     * Records that postings of one board were seen without being read: the source's stamp said
+     * nothing had changed, or the read failed and will be retried. Same lifecycle effect as an
+     * upsert sighting, no content touched: {@code last_seen_at} advances to {@code seenAt} and
+     * never moves backwards, and {@code closed_at} is cleared. Ids the store does not hold are
+     * ignored; nothing is inserted.
+     *
+     * @param source one board, {@code "<provider>:<boardToken>"}
+     */
+    void markSeen(String source, Collection<String> sourceJobIds, Instant seenAt);
+
+    /**
+     * What the store holds for one board, open or closed: each posting's {@code source_job_id}
+     * mapped to its {@code source_updated_at}, which is {@code null} for a posting whose source
+     * gives no such stamp. Used to skip detail fetches that cannot have changed anything.
+     */
+    Map<String, Instant> findSourceUpdatedAt(String source);
 
     /** Every posting that has not been closed. */
     List<Job> findAllOpen();

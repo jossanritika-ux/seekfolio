@@ -22,6 +22,32 @@ seekfolio:
     enabled: false
     hunter-api-key: ${HUNTER_API_KEY:}
   ingest:
+    # Postings kept from one board in one crawl; the rest are counted as skipped.
+    max-postings-per-board: 2000
+    # A Workday posting has no change stamp: it is read again once its stored payload is this old.
+    workday-refresh-days: 7
+    # Limits of the polite HTTP client (ingest.DefaultPoliteHttpClient). Durations are ISO-8601.
+    http:
+      connect-timeout: PT5S
+      total-timeout: PT20S
+      max-response-size: 5MB
+      requests-per-second: 2
+      burst: 2
+      max-retries: 3
+      backoff-base: PT0.5S
+      retry-after-cap: PT60S
+      circuit-failure-threshold: 5
+      circuit-open-for: PT5M
+      max-redirects: 3
+      robots-ttl: PT24H
+      robots-failure-ttl: PT1H
+    schedule:
+      # Off: nothing crawls unless the owner turns it on. Tests and local runs never reach the network.
+      enabled: false
+      interval: PT30M
+      initial-delay: PT1M
+      # Pause between one board and the next within a crawl.
+      stagger: PT2S
     # Must equal fixtures/boards.json, which tools/capture-goldens.mjs writes from live.js BOARDS
     # (BoardConfigurationTest). The two Workday boards at the end are not in it.
     boards:

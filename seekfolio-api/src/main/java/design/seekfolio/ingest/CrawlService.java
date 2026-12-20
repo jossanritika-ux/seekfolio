@@ -1,0 +1,175 @@
+package design.seekfolio.ingest;
+
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+
+import design.seekfolio.jobs.CrawlStatus;
+import design.seekfolio.jobs.CrawlStatusRepository;
+import design.seekfolio.jobs.Job;
+import design.seekfolio.jobs.JobPersistenceException;
+import design.seekfolio.jobs.JobRawStore;
+import design.seekfolio.jobs.JobRepository;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.stereotype.Service;
+
+/**
+ * Reads every configured board and stores what it finds.
+ *
+ * <p>Boards are independent: one that cannot be read, or whose postings cannot be stored, is named
+ * in {@link CrawlResult#failedSources()} and never stops the others. Per board: what the store
+ * already has is offered to the adapter so unchanged postings are not fetched again; the postings
+ * it returns are normalised and upserted; the ids it saw but did not read (unchanged, or detail
+ * failed) are marked seen so that nothing present on the board looks gone; and the raw payloads
+ * are kept.
+ *
+ * <p>This class <strong>never closes</strong> a posting. Closure is a separate sweep, run only
+ * for boards that crawled successfully.
+ *
+ * <p>Logging: board names, counts and, for the two exception types whose messages are written to
+ * carry none, the message. Never a URL, a payload or any posting text.
+ */
+@Service
+public class CrawlService {
+
+    private static final Logger LOG = LoggerFactory.getLogger(CrawlService.class);
+
+    private final List<Board> boards;
+    private final Map<String, SourceAdapter> adapters;
+    private final Normalizer normalizer;
+    private final JobRepository jobs;
+    private final JobRawStore rawStore;
+    private final CrawlStatusRepository statusRepository;
+    private final Clock clock;
+    private final Sleeper sleeper;
+    private final int maxPostingsPerBoard;
+    private final Duration workdayRefresh;
+    private final Duration stagger;
+
+    @Autowired
+    public CrawlService(IngestProperties properties, List<SourceAdapter> adapters, Normalizer normalizer,
+            JobRepository jobs, JobRawStore rawStore, CrawlStatusRepository statusRepository, Clock clock) {
+        this(properties, adapters, normalizer, jobs, rawStore, statusRepository, clock, Sleeper.THREAD);
+    }
+
+    CrawlService(IngestProperties properties, List<SourceAdapter> adapters, Normalizer normalizer,
+            JobRepository jobs, JobRawStore rawStore, CrawlStatusRepository statusRepository, Clock clock,
+            Sleeper sleeper) {
+        this.boards = properties.boards();
+        this.adapters = adapters.stream().collect(Collectors.toMap(SourceAdapter::provider, Function.identity()));
+        this.normalizer = normalizer;
+        this.jobs = jobs;
+        this.rawStore = rawStore;
+        this.statusRepository = statusRepository;
+        this.clock = clock;
+        this.sleeper = sleeper;
+        this.maxPostingsPerBoard = properties.maxPostingsPerBoard();
+        this.workdayRefresh = Duration.ofDays(properties.workdayRefreshDays());
+        this.stagger = properties.schedule().stagger();
+    }
+
+    /** Crawls every board in turn, one after another with a short pause between them, and records the outcome. */
+    public CrawlResult crawlAll() {
+        Instant start = clock.instant();
+        List<String> failed = new ArrayList<>();
+        List<BoardQuality> quality = new ArrayList<>();
+        int upserted = 0;
+        for (int i = 0; i < boards.size(); i++) {
+            Board board = boards.get(i);
+            if (i > 0 && !pauseBetweenBoards()) {
+                boards.subList(i, boards.size()).forEach(b -> failed.add(b.source()));
+                break;
+            }
+            try {
+                BoardQuality q = crawlBoard(board, start);
+                quality.add(q);
+                upserted += q.normalized();
+                LOG.info("crawled {}: read={} normalized={} skipped={} withPay={} withCountry={} detailFailed={}",
+                        q.source(), q.read(), q.normalized(), q.skipped(), q.withPay(), q.withCountry(),
+                        q.detailFailed());
+            } catch (RuntimeException e) {
+                failed.add(board.source());
+                LOG.warn("board {} failed: {}", board.source(), describe(e));
+            }
+        }
+        statusRepository.save(new CrawlStatus(start, failed));
+        return new CrawlResult(start, failed, upserted, quality);
+    }
+
+    private boolean pauseBetweenBoards() {
+        if (stagger.isZero()) {
+            return true;
+        }
+        try {
+            sleeper.sleep(stagger.toMillis());
+            return true;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return false;
+        }
+    }
+
+    private BoardQuality crawlBoard(Board board, Instant start) {
+        SourceAdapter adapter = adapters.get(board.provider());
+        if (adapter == null) {
+            throw new IllegalStateException("no adapter for provider " + board.provider());
+        }
+        BoardResult result = adapter.fetch(board, known(board, start));
+
+        List<RawPosting> read = result.postings();
+        List<RawPosting> kept = read.size() > maxPostingsPerBoard ? read.subList(0, maxPostingsPerBoard) : read;
+        List<Job> stored = new ArrayList<>();
+        List<JobRawStore.Entry> payloads = new ArrayList<>();
+        for (RawPosting posting : kept) {
+            Optional<Job> job = normalizer.normalize(posting);
+            if (job.isPresent()) {
+                stored.add(job.get());
+                payloads.add(new JobRawStore.Entry(job.get().source(), job.get().sourceJobId(), posting.rawPayload()));
+            }
+        }
+        jobs.upsertAll(stored);
+        rawStore.upsertAll(payloads.stream().filter(e -> e.payload() != null && !e.payload().isEmpty()).toList(), start);
+
+        // Seen on the board without being stored this time: not closed by a later sweep.
+        Set<String> seen = new LinkedHashSet<>(result.unchangedSourceJobIds());
+        seen.addAll(result.failedSourceJobIds());
+        read.subList(kept.size(), read.size()).forEach(p -> seen.add(p.sourceJobId()));
+        if (!seen.isEmpty()) {
+            jobs.markSeen(board.source(), seen, start);
+        }
+
+        int withPay = (int) stored.stream().filter(j -> j.salary() != null).count();
+        int withCountry = (int) stored.stream().filter(j -> j.country() != null).count();
+        return new BoardQuality(board.source(), read.size(), stored.size(), read.size() - stored.size(), withPay,
+                withCountry, result.failedSourceJobIds().size());
+    }
+
+    /**
+     * What the store has for this board. A Workday posting has no change stamp, so it is known only
+     * while its stored payload is younger than the refresh period; an older one is read again.
+     */
+    private KnownPostings known(Board board, Instant start) {
+        Map<String, Instant> stamps = new HashMap<>(jobs.findSourceUpdatedAt(board.source()));
+        if ("workday".equals(board.provider())) {
+            stamps.keySet().removeAll(rawStore.findStale(board.source(), start.minus(workdayRefresh)));
+        }
+        return id -> stamps.containsKey(id) ? Optional.of(new KnownPosting(stamps.get(id))) : Optional.empty();
+    }
+
+    /** The message only where it is known to be free of source content; the class name otherwise. */
+    private static String describe(RuntimeException e) {
+        boolean safe = e instanceof SourceUnavailableException || e instanceof JobPersistenceException;
+        return safe ? e.getClass().getSimpleName() + ": " + e.getMessage() : e.getClass().getSimpleName();
+    }
+}
