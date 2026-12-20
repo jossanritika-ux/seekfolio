@@ -142,17 +142,18 @@ Both run **from the repo root**, `~/code/seekfolio`:
 
 ```bash
 cd ~/code/seekfolio
-make check     # unit tests only — fast, no Docker needed
+make check     # unit tests only — fast, no Docker needed, no secrets loaded
 make verify    # full build and all tests, including Testcontainers (Docker must be running)
 ```
 
-`make check` is what the pre-commit hook runs. `make verify` is the gate before
-calling a task done.
+`make check` is what the pre-commit hook runs, which is why it deliberately does
+**not** load `./.env` — see [section 5](#5-secrets). `make verify` is the gate
+before calling a task done.
 
 The targets change into `seekfolio-api/` themselves and invoke `./mvnw` there, so
-there is no need to `cd` into it. If you do run `./mvnw` directly from
-`~/code/seekfolio/seekfolio-api`, note that it will not load `./.env` — see
-[section 5](#5-secrets).
+there is no need to `cd` into it. Running `./mvnw` directly from
+`~/code/seekfolio/seekfolio-api` never loads `./.env` either; only `make run` and
+`make verify` do.
 
 After renaming or moving anything under `src/main/resources` or
 `src/test/resources`, run `make clean` first: a stale file left in
@@ -230,15 +231,38 @@ out because the two find it by different means:
 
 | Component | How it finds `.env` |
 | --- | --- |
-| Java API | the `Makefile` sources `./.env` and exports it before running Maven (see below) |
+| Java API | the `Makefile` sources `./.env` and exports it before running Maven, for `make run` and `make verify` (see [below](#how-env-reaches-the-application)) |
 | Python prototype | `seekfolio-prototype/server.py` reads `../.env` relative to its own location, which resolves to the repo root — the same file |
 
 The prototype checks the `HUNTER_API_KEY` environment variable first and falls
 back to reading that file, so either route works for it.
 
+> **Moving from an older checkout?** A `.env` that lived somewhere else before
+> this repository was moved to `~/code/seekfolio` is **not** picked up
+> automatically — nothing searches parent directories or previous locations. Copy
+> it to `~/code/seekfolio/.env`, or recreate it from `.env.example`. If the API
+> fails to authenticate against PostgreSQL, or Hunter lookups return `no_key`,
+> a missing or misplaced `.env` is the first thing to check.
+
+**`.env` is git-ignored and must never be committed.** `.gitignore` covers
+`.env` and `.env.*` (with `.env.example` deliberately re-included). Verify before
+any commit, from the repo root:
+
+```bash
+cd ~/code/seekfolio
+git status --porcelain | grep '\.env'     # only .env.example may appear
+```
+
+Variables that belong in `.env` (never in `application.yml`, never in a commit):
+
+| Variable | Purpose |
+| --- | --- |
+| `HUNTER_API_KEY` | Hunter.io verified-email lookup. Ships **disabled by configuration** — no credit is spent by the current slice. |
+| `SEEKFOLIO_DB_PASSWORD` | local database password |
+
 ### Single-quote every value
 
-**Write every value in single quotes.** The two readers above parse the same file
+**Write every value in single quotes.** The two readers parse this file
 differently: `make` **sources it as shell**, while `server.py` reads it
 **literally, line by line**, stripping one layer of surrounding quotes. Single
 quotes are the one form both agree on.
@@ -257,9 +281,10 @@ SEEKFOLIO_DB_PASSWORD=x#y           # everything from # is dropped as a comment
 SEEKFOLIO_DB_PASSWORD=secret(v)     # shell syntax error
 ```
 
-The dangerous case is the silent one: `pa$$w0rd` becomes `pa<pid>w0rd`, so the
-application authenticates with the wrong password and reports nothing more
-specific than an ordinary authentication failure.
+The dangerous case is the silent one. A `$` is the easiest way to hit it: an
+unquoted `pa$$w0rd` becomes `pa<pid>w0rd`, so the application authenticates with
+the wrong password and reports nothing more specific than an ordinary
+authentication failure.
 
 > **A malformed value can print your secret.** When the shell cannot parse a
 > line it echoes that whole line to stderr, value included:
@@ -288,37 +313,24 @@ Because `.env.example` ships placeholder lines such as `HUNTER_API_KEY=''`,
 appending your real value below one of them leaves the prototype reading the
 empty placeholder while the API reads your value — with no error from either.
 
-> **Moving from an older checkout?** A `.env` that lived somewhere else before
-> this repository was moved to `~/code/seekfolio` is **not** picked up
-> automatically — nothing searches parent directories or previous locations. Copy
-> it to `~/code/seekfolio/.env`, or recreate it from `.env.example`. If the API
-> fails to authenticate against PostgreSQL, or Hunter lookups return `no_key`,
-> a missing or misplaced `.env` is the first thing to check.
+### How `.env` reaches the application
 
-**`.env` is git-ignored and must never be committed.** `.gitignore` covers
-`.env` and `.env.*` (with `.env.example` deliberately re-included). Verify before
-any commit, from the repo root:
+Neither Spring Boot nor `make` reads a `.env` file by itself, and no dotenv
+dependency is used. Instead the `Makefile` sources `./.env` and exports it
+(`set -a; . ./.env; set +a`) before invoking Maven. That applies to **`make run`
+and `make verify`** — those see the variables as real environment variables, which
+is how `application.yml` resolves `${SEEKFOLIO_DB_PASSWORD}`.
 
-```bash
-cd ~/code/seekfolio
-git status --porcelain | grep '\.env'     # only .env.example may appear
-```
+**`make check` deliberately does not load `.env`.** Unit tests need no
+credentials, and the pre-commit hook runs `make check` on every commit — loading
+secrets there would put real credentials into the test JVM's environment every
+time you commit. They stay out of that path on purpose. If you add a test that
+needs a database, it belongs in `make verify` as an integration test (`*IT`),
+which gets its database from Testcontainers rather than from `.env`.
 
-Variables that belong in `.env` (never in `application.yml`, never in a commit):
+Two further consequences:
 
-| Variable | Purpose |
-| --- | --- |
-| `HUNTER_API_KEY` | Hunter.io verified-email lookup. Ships **disabled by configuration** — no credit is spent by the current slice. |
-| `SEEKFOLIO_DB_PASSWORD` | local database password |
-
-**How `.env` reaches the application:** neither Spring Boot nor `make` reads a
-`.env` file by itself, and no dotenv dependency is used. Instead the `Makefile`
-sources `./.env` and exports it (`set -a; . ./.env; set +a`) before invoking Maven,
-so `make check`, `make verify` and `make run` all see those variables as real
-environment variables, which is how `application.yml` resolves
-`${SEEKFOLIO_DB_PASSWORD}`. Two consequences:
-
-- A missing `.env` is fine — the targets fall back to the defaults in
+- A missing `.env` is fine — `run` and `verify` fall back to the defaults in
   [section 2](#2-database-setup).
 - Running `./mvnw` directly from `~/code/seekfolio/seekfolio-api`, bypassing
   `make`, does **not** load `.env`. Either go through `make` from the repo root,
