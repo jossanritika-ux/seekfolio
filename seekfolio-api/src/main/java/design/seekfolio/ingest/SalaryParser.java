@@ -23,9 +23,13 @@ import design.seekfolio.jobs.Salary;
  *
  * <p><b>Currency</b> comes only from tokens attached to the range: a symbol or code
  * directly before either amount, or a code directly after either amount (at most three
- * spaces between). A bare {@code $} is USD unless a code names another dollar currency;
+ * spaces between). Any ISO 4217 code counts, shown as stated and never converted: USD CAD AUD GBP
+ * EUR INR in any case, every other code in UPPER CASE only, and not the codes in {@link #WORD_CODES}
+ * that are also English words ("ALL levels"). Unambiguous signs ({@code S$ R$ MX$ NZ$ HK$ zł Kč ₩ ₪
+ * ₺ ₫ ฿ ₱ ₦ ₴}) name their currency; {@code ¥} and {@code kr} do so only with a country (JP, CN; SE,
+ * NO, DK), otherwise the range is skipped. A bare {@code $} is USD unless a code names another currency;
  * a symbol that is not a dollar ({@code £ € ₹}) beside a bare {@code $}, two different
- * currencies, an Indian unit beside a bare {@code $}, an unsupported currency marker, or no
+ * currencies, an Indian unit beside a bare {@code $}, or no
  * evidence at all, skip the range.
  *
  * <p><b>Period</b> comes only from a token after the second amount, on the same line, with
@@ -59,16 +63,41 @@ final class SalaryParser {
     private static final String GAP = WS + "{0,3}";
     /** Spaces within one line: evidence attached to a range never sits on the next line. */
     private static final String HGAP = "[ \\t\\x{00A0}]{0,3}";
+    /** The six currencies with a tuned plausibility row: these codes are matched in any case ("usd"). */
     private static final String SUPPORTED_CODE = "USD|CAD|AUD|GBP|EUR|INR";
-    private static final String ANY_CODE = SUPPORTED_CODE
-            + "|CHF|JPY|CNY|SEK|NOK|DKK|NZD|SGD|HKD|MXN|BRL|ZAR|AED|PLN|ILS|kr";
-    private static final String SYMBOL = "(?:US\\$|CA\\$|AU\\$|C\\$|A\\$|\\$|£|€|₹|¥|CHF|Rs\\.?)";
+
+    /**
+     * ISO 4217 codes that are also English words. They are never read as a currency in text:
+     * "$100,000 - $150,000 ALL levels" is dollars, and "TRY 50,000" is not a lira price.
+     * (Structured pay from a source may still name them; only free text is this cautious.)
+     */
+    static final Set<String> WORD_CODES = Set.of(
+            "ALL", "TRY", "TOP", "PEN", "SOS", "MAD", "LAK", "MOP", "GEL", "ANG", "BAM");
+
+    /**
+     * Every other ISO 4217 code, matched in UPPER CASE only ("chf" or "Sek" is a word, not a
+     * currency). Taken from the JDK so that supporting a currency is recognising and labelling it.
+     */
+    private static final String OTHER_CODES;
+
+    static {
+        java.util.TreeSet<String> others = new java.util.TreeSet<>(PayPlausibility.isoCodes());
+        others.removeAll(WORD_CODES);
+        others.removeAll(java.util.Arrays.asList(SUPPORTED_CODE.split("\\|")));
+        OTHER_CODES = "(?-i:" + String.join("|", others) + ")";
+    }
+
+    private static final String ANY_CODE = SUPPORTED_CODE + "|" + OTHER_CODES;
+    /** Currency signs. Longest first, so that "US$" is read before "$" and "NZ$" before "Z". */
+    private static final String SIGNS = "US\\$|CA\\$|AU\\$|MX\\$|NZ\\$|HK\\$|C\\$|A\\$|S\\$|R\\$|\\$|£|€|₹|¥|₩|₪|₺|₫|฿|₱|₦|₴|zł|Kč|kr\\.?|Rs\\.?";
+    /** Signs that may also follow the amount ("15,000 zł", "80,000 Kč", "55,000 kr"). */
+    private static final String SUFFIX_SIGNS = "zł|Kč|kr\\.?|€|¥|₩|₪|₺|₫|฿|₱|₦|₴";
     /** A currency code, optionally followed by a symbol ("AUD $100,000", "USD$100,000"), or a symbol alone. */
-    private static final String PREFIX = "(?:(?:" + SUPPORTED_CODE + ")(?:" + "[ \\t\\x{00A0}]{0,3}" + SYMBOL + ")?|" + SYMBOL + ")";
+    private static final String PREFIX = "(?:(?:" + ANY_CODE + ")(?:" + "[ \\t\\x{00A0}]{0,3}" + "(?:" + SIGNS + "))?|" + SIGNS + ")";
     private static final String NUMBER =
             "(?:\\d{1,3}(?:,\\d{2,3}){1,6}(?:\\.\\d{1,4})?|\\d{1,12}(?:\\.\\d{1,4})?)(?!\\d)";
     private static final String UNIT = "(?:" + WS + "{0,2}(?:lakhs?|lacs?|lpa|crores?|cr)\\b|(?:mm|[kKmM])\\b)";
-    private static final String AFTER_CODE = "(?:" + HGAP + "(?:" + ANY_CODE + ")(?![\\w/]))?";
+    private static final String AFTER_CODE = "(?:" + HGAP + "(?:" + ANY_CODE + "|" + SUFFIX_SIGNS + ")(?![\\w/]))?";
 
     private static final Pattern RANGE = Pattern.compile(
             "(?<![A-Za-z\\d.,])(?<p1>" + PREFIX + ")?" + HGAP + "(?<n1>" + NUMBER + ")(?<u1>" + UNIT + ")?"
@@ -79,13 +108,28 @@ final class SalaryParser {
 
     private static final Pattern INDIAN_UNIT = Pattern.compile("lakhs?|lacs?|lpa|crores?|cr", Pattern.CASE_INSENSITIVE);
     private static final Pattern CURRENCY_TOKEN = Pattern.compile(
-            "US\\$|CA\\$|AU\\$|C\\$|A\\$|\\$|£|€|₹|¥|CHF|Rs\\.?|" + ANY_CODE, Pattern.CASE_INSENSITIVE);
+            SIGNS + "|" + ANY_CODE, Pattern.CASE_INSENSITIVE);
     private static final Map<String, String> BARE_DOLLAR_BY_COUNTRY = Map.of("CA", "CAD", "AU", "AUD");
-    private static final Set<String> NON_DOLLAR_SYMBOLS = Set.of("£", "€", "₹", "RS", "RS.");
 
-    private static final Map<String, String> SYMBOLS = Map.of(
-            "US$", "USD", "CA$", "CAD", "C$", "CAD", "AU$", "AUD", "A$", "AUD",
-            "£", "GBP", "€", "EUR", "₹", "INR", "RS", "INR", "RS.", "INR");
+    /** Signs that name one currency whatever the country. Upper-case keys. */
+    private static final Map<String, String> SYMBOLS = Map.ofEntries(
+            Map.entry("US$", "USD"), Map.entry("CA$", "CAD"), Map.entry("C$", "CAD"),
+            Map.entry("AU$", "AUD"), Map.entry("A$", "AUD"), Map.entry("S$", "SGD"),
+            Map.entry("R$", "BRL"), Map.entry("MX$", "MXN"), Map.entry("NZ$", "NZD"), Map.entry("HK$", "HKD"),
+            Map.entry("£", "GBP"), Map.entry("€", "EUR"), Map.entry("₹", "INR"),
+            Map.entry("RS", "INR"), Map.entry("RS.", "INR"),
+            Map.entry("ZŁ", "PLN"), Map.entry("KČ", "CZK"), Map.entry("₩", "KRW"), Map.entry("₪", "ILS"),
+            Map.entry("₺", "TRY"), Map.entry("₫", "VND"), Map.entry("฿", "THB"), Map.entry("₱", "PHP"),
+            Map.entry("₦", "NGN"), Map.entry("₴", "UAH"));
+
+    /**
+     * Signs shared by several currencies. They name a currency only with a country: the yen sign is
+     * also the yuan sign, and kr is the Swedish, Norwegian and Danish krona. Anywhere else: no pay.
+     */
+    private static final Map<String, Map<String, String>> AMBIGUOUS = Map.of(
+            "¥", Map.of("JP", "JPY", "CN", "CNY"),
+            "KR", Map.of("SE", "SEK", "NO", "NOK", "DK", "DKK"),
+            "KR.", Map.of("SE", "SEK", "NO", "NOK", "DK", "DKK"));
 
     /** Explicit period tokens. */
     private static final Map<PayPeriod, Pattern> STRONG = new EnumMap<>(PayPeriod.class);
@@ -97,7 +141,7 @@ final class SalaryParser {
      * "each", "gross", "net". A comma, colon, bracket, dash or any other word ends the search,
      * so "$150,000 - $180,000, 3 days a week" is a schedule, not a pay period.
      */
-    private static final String FILLER = "^(?:" + WS + "{1,3}(?:" + SUPPORTED_CODE + "|each|gross|net)\\b)*" + WS + "{0,3}";
+    private static final String FILLER = "^(?:" + WS + "{1,3}(?:" + ANY_CODE + "|each|gross|net)\\b)*" + WS + "{0,3}";
 
     /** The word right after a range that makes it something other than pay. Only the next word counts. */
     private static final Pattern NOT_PAY = Pattern.compile(
@@ -162,9 +206,10 @@ final class SalaryParser {
             return Optional.empty();
         }
 
-        PayPeriod period = PayPeriod.YEAR;
+        PayPeriod period = null;
         boolean lpa = isLpa(u1) || isLpa(u2);
         Optional<PayPeriod> strong = lpa ? Optional.of(PayPeriod.YEAR) : strongPeriod(tail(text, m.end()));
+        boolean canBeYear = PayPlausibility.canBeYear(currency.get(), min, max);
         if (strong.isPresent()) {
             period = strong.get();
         } else {
@@ -172,10 +217,15 @@ final class SalaryParser {
             // An adjective usually modifies a noun ("monthly stipend"), so it counts only when the
             // amounts cannot be a year. Where they fit both (e.g. INR 200,000 - 300,000 "monthly")
             // the year wins: a known ambiguity, resolved toward what live.js showed.
-            if (weak.isPresent() && !PayPlausibility.plausible(currency.get(), PayPeriod.YEAR, min, max)
-                    && PayPlausibility.plausible(currency.get(), weak.get(), min, max)) {
+            if (weak.isPresent() && !canBeYear && PayPlausibility.plausible(currency.get(), weak.get(), min, max)) {
                 period = weak.get();
             }
+        }
+        if (period == null) {
+            if (!canBeYear) {
+                return Optional.empty(); // no period word and not a year's pay: never guess
+            }
+            period = PayPeriod.YEAR;
         }
         return PayPlausibility.plausible(currency.get(), period, min, max)
                 ? Optional.of(new Salary(min, max, currency.get(), period)) : Optional.empty();
@@ -208,6 +258,7 @@ final class SalaryParser {
         Set<String> strong = new LinkedHashSet<>();
         boolean bareDollar = false;
         boolean nonDollarSymbol = false;
+        String ambiguous = null;
         for (String group : new String[] {"p1", "c1", "p2", "c2"}) {
             String token = m.group(group);
             if (token == null || token.isBlank()) {
@@ -218,15 +269,30 @@ final class SalaryParser {
                 String t = parts.group().toUpperCase(Locale.ROOT);
                 if (t.equals("$")) {
                     bareDollar = true;
+                } else if (AMBIGUOUS.containsKey(t)) {
+                    ambiguous = t;
                 } else if (SYMBOLS.containsKey(t)) {
                     strong.add(SYMBOLS.get(t));
-                    nonDollarSymbol |= NON_DOLLAR_SYMBOLS.contains(t);
+                    nonDollarSymbol |= !t.endsWith("$");
                 } else if (PayPlausibility.supported(t)) {
                     strong.add(t);
                 } else {
-                    return Optional.empty(); // an unsupported currency marker: never a guess
+                    return Optional.empty(); // an unknown currency marker: never a guess
                 }
             }
+        }
+        if (ambiguous != null) {
+            Map<String, String> byCountry = AMBIGUOUS.get(ambiguous);
+            if (strong.isEmpty()) {
+                String resolved = country == null ? null : byCountry.get(country);
+                if (resolved == null) {
+                    return Optional.empty(); // the sign alone does not say which currency
+                }
+                strong.add(resolved);
+            } else if (!byCountry.values().containsAll(strong)) {
+                return Optional.empty(); // a sign and a code that is not one of its currencies
+            }
+            nonDollarSymbol = true;
         }
         if (indianUnit) {
             strong.add("INR");

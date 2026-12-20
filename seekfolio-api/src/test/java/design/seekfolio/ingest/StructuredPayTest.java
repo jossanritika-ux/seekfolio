@@ -37,7 +37,7 @@ class StructuredPayTest {
 
     @Test
     void anUnsupportedCurrencyIsEmpty() {
-        assertThat(StructuredPay.lever("CHF", "per-year-salary", d("120000"), d("150000"))).isEmpty();
+        assertThat(StructuredPay.lever("ZZZ", "per-year-salary", d("120000"), d("150000"))).isEmpty();
         assertThat(StructuredPay.lever(null, "per-year-salary", d("120000"), d("150000"))).isEmpty();
     }
 

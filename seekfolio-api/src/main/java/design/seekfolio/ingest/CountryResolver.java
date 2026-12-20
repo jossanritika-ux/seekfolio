@@ -147,7 +147,20 @@ final class CountryResolver {
         cities("NL", "amsterdam", "rotterdam");
         cities("SE", "stockholm", "gothenburg");
         cities("IL", "tel aviv", "jerusalem", "haifa");
-        cities("JP", "tokyo", "osaka");
+        cities("JP", "tokyo", "osaka", "kyoto", "yokohama", "fukuoka");
+        cities("BR", "sao paulo", "rio de janeiro", "brasilia", "curitiba", "belo horizonte", "porto alegre");
+        cities("MX", "mexico city", "cdmx", "guadalajara", "monterrey", "tijuana", "puebla");
+        cities("IN", "delhi ncr", "ncr", "greater noida", "ahmedabad", "jaipur", "kochi", "chandigarh", "indore", "coimbatore", "thiruvananthapuram");
+        cities("DE", "dusseldorf", "stuttgart", "leipzig");
+        cities("FR", "lyon", "marseille", "toulouse");
+        cities("NL", "the hague", "utrecht", "eindhoven");
+        cities("SE", "malmo");
+        cities("IL", "herzliya", "ramat gan", "petah tikva");
+        cities("GB", "belfast", "cardiff", "liverpool", "sheffield", "nottingham");
+        cities("CA", "saskatoon", "regina", "kitchener");
+        city("waterloo", "CA", "US");
+        cities("US", "orlando", "tampa", "charlotte", "columbus", "baltimore", "las vegas", "sacramento", "oakland",
+                "santa clara", "irvine", "boulder", "san mateo", "santa monica");
     }
 
     private CountryResolver() {

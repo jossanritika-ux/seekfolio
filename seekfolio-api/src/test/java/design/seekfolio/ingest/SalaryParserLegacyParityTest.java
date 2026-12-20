@@ -30,7 +30,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class SalaryParserLegacyParityTest {
 
     /** Text the extended parser reads differently on purpose, with the reason. */
-    private static final Map<String, String> DIFFERS = Map.of(
+    private static final Map<String, String> OLD_DIFFERS = Map.of(
             "$120,000 - $150,000 CAD", "an explicit CAD code adjacent to the range",
             "$45,000 - $60,000 per hour", "explicit hourly evidence the amounts fail",
             "$5,000 - $6,000 per month", "explicit monthly evidence, fails the year floor the JS used",
@@ -38,6 +38,37 @@ class SalaryParserLegacyParityTest {
             "$100,000 - $120,000 per week", "explicit weekly evidence the amounts fail",
             "$30,000 - $40,000 GBP", "an explicit GBP code beats the bare $ sign (round 3), so GBP not USD",
             "$100,000 - $200,000 bonus", "the next word says it is a bonus, not a salary");
+
+    /**
+     * A new currency beside a range the legacy regex read as USD per year. Each is an
+     * intentional difference: the posting names the currency, so the pay is shown in it.
+     * Row: text, currency now read.
+     */
+    private static final Map<String, String> NEW_CURRENCY = new java.util.LinkedHashMap<>();
+
+    static {
+        String[][] rows = {
+            {"NZD $100,000 - $130,000", "NZD"}, {"$100,000 - $130,000 NZD", "NZD"},
+            {"$90,000 - $110,000 CHF", "CHF"}, {"CHF $100,000 - $130,000", "CHF"},
+            {"$300,000 - $400,000 SEK", "SEK"}, {"$500,000 - $700,000 NOK", "NOK"},
+            {"$40,000 - $60,000 PLN", "PLN"}, {"$60,000 - $80,000 SGD", "SGD"},
+            {"SGD $90,000 - $120,000", "SGD"}, {"$60,000 - $90,000 AED", "AED"},
+            {"$50,000 - $70,000 BRL", "BRL"}, {"$800,000 - $900,000 MXN", "MXN"},
+            {"$200,000 - $300,000 HKD", "HKD"}, {"$600,000 - $900,000 JPY", "JPY"},
+            {"$50,000 - $70,000 ZAR", "ZAR"}, {"HKD $400,000 - $600,000", "HKD"},
+            {"$100,000 - $140,000 DKK", "DKK"}, {"$70,000 - $90,000 NZD per year", "NZD"}};
+        for (String[] row : rows) {
+            NEW_CURRENCY.put(row[0], row[1]);
+        }
+    }
+
+    private static final Map<String, String> DIFFERS = differs();
+
+    private static Map<String, String> differs() {
+        Map<String, String> all = new java.util.HashMap<>(OLD_DIFFERS);
+        NEW_CURRENCY.keySet().forEach(t -> all.put(t, "a new currency named next to the range"));
+        return Map.copyOf(all);
+    }
 
     private static final List<String> SYNTHETIC = List.of(
             "$150,000 - $180,000",
@@ -97,6 +128,7 @@ class SalaryParserLegacyParityTest {
 
     static Stream<String> corpus() {
         List<String> all = new ArrayList<>(SYNTHETIC);
+        all.addAll(NEW_CURRENCY.keySet());
         try (Stream<Path> files = Files.list(Path.of("src/test/resources/fixtures/golden"))) {
             for (Path p : files.sorted().toList()) {
                 for (JsonNode job : new ObjectMapper().readTree(Files.readString(p))) {
@@ -162,5 +194,27 @@ class SalaryParserLegacyParityTest {
     void anAdjacentMonthlyPhraseIsMonthlyPay() {
         assertThat(SalaryParser.fromText("$5,000 - $6,000 per month").orElseThrow().period()).isEqualTo(PayPeriod.MONTH);
         assertThat(SalaryParser.fromText("$12,000 - $15,000 a month").orElseThrow().period()).isEqualTo(PayPeriod.MONTH);
+    }
+
+    static Stream<org.junit.jupiter.params.provider.Arguments> newCurrencyCases() {
+        return NEW_CURRENCY.entrySet().stream()
+                .map(e -> org.junit.jupiter.params.provider.Arguments.of(e.getKey(), e.getValue()));
+    }
+
+    @ParameterizedTest(name = "{0} was USD in the legacy regex and is {1} now")
+    @MethodSource("newCurrencyCases")
+    void aNewCurrencyNextToTheRangeIsAnIntentionalDifference(String text, String currency) {
+        Optional<long[]> legacy = LegacySalaryOracle.fromText(text);
+        assertThat(legacy).as("the legacy regex read this as USD pay").isPresent();
+        Salary now = SalaryParser.fromText(text).orElseThrow();
+        assertThat(now.currency()).isEqualTo(currency);
+        assertThat(now.period()).isEqualTo(PayPeriod.YEAR);
+        assertThat(now.min()).isEqualByComparingTo(String.valueOf(legacy.get()[0]));
+        assertThat(now.max()).isEqualByComparingTo(String.valueOf(legacy.get()[1]));
+    }
+
+    @Test
+    void thereAreAtLeastFifteenNewCurrencyDifferences() {
+        assertThat(NEW_CURRENCY.size()).isGreaterThanOrEqualTo(15);
     }
 }

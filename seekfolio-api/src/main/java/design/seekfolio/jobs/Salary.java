@@ -18,7 +18,8 @@ import java.util.Objects;
  *
  * @param min      lower bound of the range
  * @param max      upper bound of the range, never below {@code min}
- * @param currency ISO 4217 code in upper case, e.g. {@code USD}
+ * @param currency ISO 4217 code in upper case, e.g. {@code USD}; any ISO currency, shown as the
+ *                 posting stated it and never converted
  * @param period   what one amount is paid per
  */
 public record Salary(BigDecimal min, BigDecimal max, String currency, PayPeriod period) {

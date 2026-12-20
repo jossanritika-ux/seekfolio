@@ -28,9 +28,33 @@ class PayPlausibilityTest {
 
     @Test
     void unsupportedCurrencyAndMaxBelowMinAreNotPlausible() {
-        assertThat(PayPlausibility.supported("CHF")).isFalse();
+        assertThat(PayPlausibility.supported("ZZZ")).isFalse();
+        assertThat(PayPlausibility.supported("XAU")).isFalse(); // gold is not a currency
         assertThat(PayPlausibility.supported("INR")).isTrue();
-        assertThat(PayPlausibility.plausible("CHF", PayPeriod.YEAR, BigDecimal.valueOf(100_000), BigDecimal.valueOf(120_000))).isFalse();
+        assertThat(PayPlausibility.plausible("ZZZ", PayPeriod.YEAR, BigDecimal.valueOf(100_000), BigDecimal.valueOf(120_000))).isFalse();
         assertThat(PayPlausibility.plausible("USD", PayPeriod.YEAR, BigDecimal.valueOf(120_000), BigDecimal.valueOf(100_000))).isFalse();
+    }
+
+    @Test
+    void anyOtherIsoCurrencyUsesTheGenericRule() {
+        assertThat(PayPlausibility.supported("CHF")).isTrue();
+        BigDecimal k100 = BigDecimal.valueOf(100_000);
+        assertThat(PayPlausibility.plausible("CHF", PayPeriod.YEAR, k100, BigDecimal.valueOf(120_000))).isTrue();
+        assertThat(PayPlausibility.plausible("CHF", PayPeriod.HOUR, BigDecimal.valueOf(50), BigDecimal.valueOf(70))).isTrue();
+        assertThat(PayPlausibility.plausible("CHF", PayPeriod.YEAR, BigDecimal.ZERO, k100)).isFalse();
+        assertThat(PayPlausibility.plausible("CHF", PayPeriod.YEAR, BigDecimal.valueOf(10_000), k100.multiply(BigDecimal.valueOf(5)))).isFalse();
+        BigDecimal ten = BigDecimal.valueOf(10_000);
+        assertThat(PayPlausibility.plausible("CHF", PayPeriod.YEAR, ten, ten.multiply(BigDecimal.valueOf(12)))).isTrue();
+        assertThat(PayPlausibility.plausible("CHF", PayPeriod.YEAR, ten, ten.multiply(BigDecimal.valueOf(12)).add(BigDecimal.ONE))).isFalse();
+        BigDecimal ceiling = BigDecimal.TEN.pow(12);
+        assertThat(PayPlausibility.plausible("VND", PayPeriod.YEAR, ceiling.subtract(BigDecimal.ONE), ceiling.subtract(BigDecimal.ONE))).isTrue();
+        assertThat(PayPlausibility.plausible("VND", PayPeriod.YEAR, ceiling, ceiling)).isFalse();
+    }
+
+    @Test
+    void withoutAPeriodWordAGenericCurrencyIsAYearOnlyFromTwentyThousand() {
+        assertThat(PayPlausibility.canBeYear("SGD", BigDecimal.valueOf(20_000), BigDecimal.valueOf(25_000))).isTrue();
+        assertThat(PayPlausibility.canBeYear("SGD", BigDecimal.valueOf(19_999), BigDecimal.valueOf(25_000))).isFalse();
+        assertThat(PayPlausibility.canBeYear("USD", BigDecimal.valueOf(20_000), BigDecimal.valueOf(25_000))).isFalse(); // tuned row: 30,000
     }
 }

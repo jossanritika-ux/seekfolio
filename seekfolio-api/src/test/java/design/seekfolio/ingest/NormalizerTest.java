@@ -200,7 +200,7 @@ class NormalizerTest {
                 new Salary(new java.math.BigDecimal("180000"), new java.math.BigDecimal("100000"), "USD", PayPeriod.YEAR),
                 new Salary(ok, new java.math.BigDecimal("1000000000000000"), "USD", PayPeriod.YEAR),
                 new Salary(new java.math.BigDecimal("-100000"), ok, "USD", PayPeriod.YEAR),
-                new Salary(ok, ok, "CHF", PayPeriod.YEAR),
+                new Salary(ok, ok, "ZZZ", PayPeriod.YEAR),
                 new Salary(ok, ok, "usd", PayPeriod.YEAR),
                 new Salary(ok, new java.math.BigDecimal("120000"), "USD", PayPeriod.HOUR));
     }

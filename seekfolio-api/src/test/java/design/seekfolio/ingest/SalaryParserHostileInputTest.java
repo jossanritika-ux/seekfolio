@@ -56,4 +56,13 @@ class SalaryParserHostileInputTest {
         String earlyRange = "$120,000 - $150,000 " + "x".repeat(SalaryParser.MAX_TEXT);
         assertThat(SalaryParser.fromText(earlyRange)).isPresent();
     }
+
+    @Test
+    void manyCurrencyCodesAndSignsAreLinear() {
+        finishesQuickly("CHF ".repeat(SIZE / 4 + 1));
+        finishesQuickly("CHF 1 - ".repeat(SIZE / 8 + 1));
+        finishesQuickly("NZ$ S$ R$ zł kr ¥ ".repeat(SIZE / 15 + 1));
+        finishesQuickly("SGD$ 1,000 - SGD".repeat(SIZE / 16 + 1));
+        finishesQuickly("A".repeat(SIZE));
+    }
 }

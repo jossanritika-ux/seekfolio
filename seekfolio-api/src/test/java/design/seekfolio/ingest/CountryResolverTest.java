@@ -69,6 +69,13 @@ class CountryResolverTest {
                 c("Tel Aviv", "IL"), c("Tel Aviv, IL", "IL"), c("Berlin, DE", "DE"), c("Amsterdam, NL", "NL"),
                 c("Stockholm", "SE"), c("Tokyo, Japan", "JP"), c("Singapore, SG", "SG"), c("Manchester, UK", "GB"),
                 c("Manchester, NH", "US"), c("Edinburgh, Scotland", "GB"), c("Brisbane, QLD", "AU"),
+                // round 5d: accent folding and added places
+                c("São Paulo", "BR"), c("Sao Paulo", "BR"), c("SÃO PAULO, Brazil", "BR"), c("Rio de Janeiro", "BR"),
+                c("Delhi NCR", "IN"), c("NCR", "IN"), c("Greater Noida", "IN"), c("Mexico City", "MX"),
+                c("Mexico City, Mexico", "MX"), c("CDMX", "MX"), c("Guadalajara", "MX"), c("Monterrey", "MX"),
+                c("Zürich, Switzerland", "CH"), c("Málaga, Spain", "ES"), c("Montréal", "CA"), c("Düsseldorf", "DE"),
+                c("Ahmedabad", "IN"), c("Kochi", "IN"), c("Lyon", "FR"), c("Utrecht", "NL"), c("Cardiff", "GB"),
+                c("Kyoto", "JP"), c("Curitiba", "BR"), c("Orlando, FL", "US"), c("Charlotte, NC", "US"),
                 // several locations
                 c("Seattle, WA; New York, NY", "US"), c("Seattle, WA | Austin, TX", "US"), c("Seattle, WA / Remote", "-"),
                 c("Seattle, WA or New York, NY", "US"), c("Toronto, ON; Vancouver, BC", "CA"),

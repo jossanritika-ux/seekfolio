@@ -404,7 +404,7 @@ class JdbcJobRepositoryIT {
                 new Salary(new java.math.BigDecimal("180000"), ok, "USD", PayPeriod.YEAR),
                 new Salary(ok, huge, "USD", PayPeriod.YEAR),
                 new Salary(new java.math.BigDecimal("-1"), ok, "USD", PayPeriod.YEAR),
-                new Salary(ok, ok, "CHF", PayPeriod.YEAR)};
+                new Salary(ok, ok, "ZZZ", PayPeriod.YEAR)};
         for (int i = 0; i < bad.length; i++) {
             design.seekfolio.ingest.RawPosting raw = new design.seekfolio.ingest.RawPosting("gh-lyft-b" + i, LYFT,
                     "b" + i, "Co", "Eng", "Remote", "remote", "2026-12-01T09:00:00+00:00", "https://example.com/b",

@@ -113,10 +113,9 @@ class SalaryParserTest {
     }
 
     @Test
-    void unsupportedCurrencyIsEmptyNeverAGuess() {
+    void anAmbiguousSignOrUnknownCodeIsEmptyNeverAGuess() {
         assertThat(parse("¥5,000,000 - ¥8,000,000")).isEmpty();
-        assertThat(parse("CHF 100,000 - 120,000")).isEmpty();
-        assertThat(parse("$100,000 - $120,000 CHF")).isEmpty();
+        assertThat(parse("ZZZ 100,000 - 120,000")).isEmpty();
     }
 
     @Test
