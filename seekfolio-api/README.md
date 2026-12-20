@@ -28,7 +28,7 @@ the wrong way. `contacts` may depend on exactly `ingest.PoliteHttpClient` and
 
 Everything below is `seekfolio.*` in `application.yml` unless noted; defaults
 shown are what ships. Secrets (`SEEKFOLIO_DB_PASSWORD`, `HUNTER_API_KEY`) are
-environment variables, loaded from `.env` by `make run`/`make verify` only —
+environment variables, loaded from `.env` by `make run`/`make crawl`/`make verify` only —
 see the root README's Secrets section.
 
 | Property | Default | Meaning |
@@ -45,8 +45,9 @@ see the root README's Secrets section.
 | `seekfolio.ingest.http.*` | see `application.yml` | every limit of the polite HTTP client: timeouts, response size cap, requests/second, retries, backoff, circuit breaker, redirect cap, robots.txt TTLs |
 | `seekfolio.ingest.closure.required-crawls` | `3` | a posting is closed after this many consecutive successful crawls of its board without seeing it |
 | `seekfolio.ingest.closure.empty-answer-min-open` | `1` | a board that lists zero postings while at least this many are stored open is treated as a failed read, not a real closure signal |
-| `seekfolio.ingest.schedule.enabled` | `false` | master switch for the crawler; **off means nothing ever reaches the network**, which is why tests and a fresh `make run` are silent by default |
-| `seekfolio.ingest.schedule.interval` / `.initial-delay` / `.stagger` | `PT30M` / `PT1M` / `PT2S` | crawl cadence and per-board stagger within one crawl |
+| `seekfolio.ingest.schedule.enabled` | `false` | master switch for the in-app timer; **off means nothing ever reaches the network**, which is why tests and a fresh `make run` are silent by default. The intended production use is the external scheduler with crawl mode (below), not this timer |
+| `seekfolio.ingest.schedule.interval` / `.initial-delay` / `.stagger` | `PT6H` / `PT1M` / `PT2S` | cadence and start delay of the in-app timer (only when `enabled`; it is 6 hours, the same cadence the external scheduler is meant to run crawl mode at) and per-board stagger within one crawl |
+| `seekfolio.mode` (env `SEEKFOLIO_MODE`) | `serve` | `serve` is the web API. `crawl` starts no web server and no in-app timer, runs one crawl and exits (`make crawl`); anything else refuses to start |
 | `seekfolio.ingest.boards` | 24 entries (22 non-Workday + 2 Workday) | the configured source boards; must equal `fixtures/boards.json`, generated from `live.js`'s `BOARDS` — `BoardConfigurationTest` enforces this so the two never drift apart |
 
 ## The `/api/jobs` contract
@@ -167,5 +168,47 @@ make run       # starts the API on :8081, loading ./.env
 
 `seekfolio.ingest.schedule.enabled` is `false` by default, so `make run`
 starts a server that answers `/api/jobs` with an empty list until either the
-schedule is turned on or a crawl is triggered manually — nothing reaches a
-real job board by accident.
+in-app timer is turned on or a crawl is run with `make crawl` — nothing
+reaches a real job board by accident.
+
+### Crawl mode and the crawl lock
+
+```bash
+make crawl     # loads ./.env, runs ONE crawl of every board, then exits
+```
+
+`make crawl` is `seekfolio.mode=crawl`: `ingest.CrawlRunner` runs one
+`CrawlService.crawlAll()` and the JVM exits. The web server is not started
+(the application is created web-free before the context exists) and
+`CrawlScheduler` does not exist, even if `schedule.enabled` is `true`. Exit code
+`0` means the crawl ran or was skipped as below; boards that failed are
+normal and already in `crawl_status`. A non-zero code means the crawl could
+not run at all (for example the database is unreachable). In `serve` mode
+nothing changes.
+
+Every crawl, from crawl mode or from the in-app `CrawlScheduler`, runs inside
+`ingest.LockedCrawl`, which takes a PostgreSQL **session advisory lock**
+(`pg_try_advisory_lock`, one fixed key, `jobs.JdbcCrawlLock`) on a connection
+held for the whole crawl and releases it in a `finally`. If the lock is not
+obtained the crawl is skipped, one line `crawl already running` is logged, and
+crawl mode exits `0`. A session lock dies with its connection, so a crash
+cannot leave it held. Lock errors follow the `JobPersistenceException`
+convention: SQLState only, no cause.
+
+### Scheduling the crawl
+
+The crawl is meant to be run by an external scheduler every 6 hours, not by an
+always-on app. One macOS example, a cron line (nothing here installs it, and
+none has been installed on this machine):
+
+```
+0 */6 * * * cd /Users/YOU/code/seekfolio && make crawl >> /tmp/seekfolio-crawl.log 2>&1
+```
+
+The root README, section 4, has a launchd version. A hosted deployment would
+use that platform's scheduled-job feature (a cron job, a scheduled container
+task, a scheduler-triggered function) to run the same command, one crawl in
+crawl mode every 6 hours: the application started with `SEEKFOLIO_MODE=crawl`
+and the `SEEKFOLIO_DB_*` variables set, a non-zero exit code counting as a
+failed run. Overlapping runs are harmless: the advisory lock skips the later
+one.

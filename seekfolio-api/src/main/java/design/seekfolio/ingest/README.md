@@ -9,9 +9,10 @@ for the module boundary that enforces it.
 ## How a crawl runs end to end
 
 ```
-CrawlScheduler (every 30 min, staggered per board, off unless
-seekfolio.ingest.schedule.enabled=true)
-  └─ CrawlService.crawlAll()
+CrawlRunner (every 6 hours by default, externally scheduled: `make crawl`;
+or CrawlScheduler, in-app and off unless seekfolio.ingest.schedule.enabled=true)
+  └─ LockedCrawl: one crawl at a time (PostgreSQL advisory lock)
+       └─ CrawlService.crawlAll()   (boards staggered per source)
        for each configured Board, independently (one board's failure
        never stops the others — its token:provider name lands in
        failedSources instead):
@@ -45,7 +46,7 @@ A **whole board** failing (the exception above, from its list call) is
 **not** retried within the same crawl — `CrawlService` records it in
 `failedSources` and moves on to the next board. There's no immediate
 second attempt, deliberately: the schedule itself is the retry. The next
-crawl, 30 minutes later (`seekfolio.ingest.schedule.interval`), tries that
+crawl, 6 hours later (the external scheduler's interval; `seekfolio.ingest.schedule.interval` for the in-app timer), tries that
 board again from scratch, and `ClosureSweep`'s "three successful crawls in
 a row" rule already tolerates one bad crawl without closing anything — a
 board that's down for one cycle doesn't look any different to the rest of

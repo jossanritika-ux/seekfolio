@@ -89,4 +89,15 @@ class ApplicationDefaultsTest {
     void serverPortIsFixedAt8081() {
         assertThat(resolver.getProperty("server.port")).isEqualTo("8081");
     }
+
+    @Test
+    void theApplicationServesByDefaultAndTheCrawlIntervalIsSixHours() {
+        assertThat(resolver.getProperty("seekfolio.mode"))
+                .as("crawl mode is opt-in: the default run is the web API")
+                .isEqualTo("serve");
+        assertThat(resolver.getProperty("seekfolio.ingest.schedule.enabled"))
+                .as("the in-app timer stays off; production uses an external scheduler")
+                .isEqualTo("false");
+        assertThat(resolver.getProperty("seekfolio.ingest.schedule.interval")).isEqualTo("PT6H");
+    }
 }

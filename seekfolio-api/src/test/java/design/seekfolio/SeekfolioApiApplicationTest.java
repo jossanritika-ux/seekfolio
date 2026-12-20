@@ -73,6 +73,15 @@ class SeekfolioApiApplicationTest {
     }
 
     @Test
+    void serveModeIsTheDefaultAndStaysAWebApplicationWithNoCrawlRunner() {
+        assertThat(environment.getProperty("seekfolio.mode")).isEqualTo("serve");
+        assertThat(context).isInstanceOf(org.springframework.web.context.WebApplicationContext.class);
+        assertThat(context.getBeansOfType(design.seekfolio.ingest.CrawlRunner.class)).isEmpty();
+        assertThat(context.getBean(design.seekfolio.jobs.CrawlLock.class))
+                .isInstanceOf(design.seekfolio.jobs.JdbcCrawlLock.class);
+    }
+
+    @Test
     void servesOnPort8081() {
         assertThat(environment.getProperty("server.port")).isEqualTo("8081");
     }
