@@ -14,7 +14,18 @@ import static org.assertj.core.api.Assertions.assertThat;
  * the assertions below are what stop someone breaking the real configuration
  * while {@code make check} stays green.
  */
-@SpringBootTest
+@SpringBootTest(properties = {
+        // Pin the SEEKFOLIO_DB_* inputs to values no default could produce. That is
+        // what makes the datasource assertions below prove each placeholder is
+        // spelled correctly and actually consumed: with the defaults alone a typo
+        // such as SEEKFOLIO_DB_HOS still yields a valid-looking URL. It also makes
+        // the test independent of whatever sits in the developer's .env.
+        "SEEKFOLIO_DB_HOST=dbhost.test",
+        "SEEKFOLIO_DB_PORT=6543",
+        "SEEKFOLIO_DB_NAME=testdb",
+        "SEEKFOLIO_DB_USER=testuser",
+        "SEEKFOLIO_DB_PASSWORD=testpassword"
+})
 @ActiveProfiles("test")
 class SeekfolioApiApplicationTest {
 
@@ -32,18 +43,15 @@ class SeekfolioApiApplicationTest {
 
     @Test
     void datasourcePlaceholdersResolveFromSeekfolioDbEnvVars() {
-        // Resolved, not literal: a placeholder with no default would either leave
-        // "${...}" in place or fail the context outright.
-        String url = environment.getProperty("spring.datasource.url");
-        assertThat(url).doesNotContain("${");
-        assertThat(url).startsWith("jdbc:postgresql://");
-
+        // Exact, not merely well-formed. Every one of the pinned values below has
+        // to appear, which fails if a placeholder in application.yml is misspelled
+        // and silently falls back to its default.
+        assertThat(environment.getProperty("spring.datasource.url"))
+                .isEqualTo("jdbc:postgresql://dbhost.test:6543/testdb");
         assertThat(environment.getProperty("spring.datasource.username"))
-                .isNotNull()
-                .doesNotContain("${");
+                .isEqualTo("testuser");
         assertThat(environment.getProperty("spring.datasource.password"))
-                .isNotNull()
-                .doesNotContain("${");
+                .isEqualTo("testpassword");
         assertThat(environment.getProperty("spring.datasource.driver-class-name"))
                 .isEqualTo("org.postgresql.Driver");
     }

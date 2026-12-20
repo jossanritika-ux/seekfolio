@@ -236,6 +236,58 @@ out because the two find it by different means:
 The prototype checks the `HUNTER_API_KEY` environment variable first and falls
 back to reading that file, so either route works for it.
 
+### Single-quote every value
+
+**Write every value in single quotes.** The two readers above parse the same file
+differently: `make` **sources it as shell**, while `server.py` reads it
+**literally, line by line**, stripping one layer of surrounding quotes. Single
+quotes are the one form both agree on.
+
+```bash
+# Correct — reaches both readers verbatim, special characters and all
+SEEKFOLIO_DB_PASSWORD='pa$$w0rd&x;y #z'
+HUNTER_API_KEY='abc123def456'
+```
+
+```bash
+# Wrong — the shell mangles or executes these
+SEEKFOLIO_DB_PASSWORD=pa$$w0rd      # $$ expands to a process ID
+SEEKFOLIO_DB_PASSWORD=a b           # tries to run `b` as a command
+SEEKFOLIO_DB_PASSWORD=x#y           # everything from # is dropped as a comment
+SEEKFOLIO_DB_PASSWORD=secret(v)     # shell syntax error
+```
+
+The dangerous case is the silent one: `pa$$w0rd` becomes `pa<pid>w0rd`, so the
+application authenticates with the wrong password and reports nothing more
+specific than an ordinary authentication failure.
+
+> **A malformed value can print your secret.** When the shell cannot parse a
+> line it echoes that whole line to stderr, value included:
+>
+> ```
+> .env: line 1: syntax error near unexpected token `('
+> .env: line 1: `SEEKFOLIO_DB_PASSWORD=secret(value)here'
+> ```
+>
+> That can land in a terminal, a scrollback buffer or a log. If it happens,
+> treat the secret as exposed and rotate it.
+
+### One line per variable
+
+**Edit the existing line in your `.env`; never append a second line for the same
+variable.** The two readers resolve duplicates in opposite directions — the shell
+keeps the **last** assignment, `server.py` returns the **first** it finds:
+
+```bash
+HUNTER_API_KEY='first'
+HUNTER_API_KEY='second'
+# make / the Java API see 'second'; server.py sees 'first'
+```
+
+Because `.env.example` ships placeholder lines such as `HUNTER_API_KEY=''`,
+appending your real value below one of them leaves the prototype reading the
+empty placeholder while the API reads your value — with no error from either.
+
 > **Moving from an older checkout?** A `.env` that lived somewhere else before
 > this repository was moved to `~/code/seekfolio` is **not** picked up
 > automatically — nothing searches parent directories or previous locations. Copy

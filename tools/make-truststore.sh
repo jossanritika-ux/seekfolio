@@ -42,6 +42,17 @@ USAGE
     exit 2
 }
 
+# Exactly one argument. A CN containing spaces has to arrive as a single
+# argument, so a second one means the caller did not quote it — and matching on
+# only the first word would silently widen what gets trusted. Refuse instead.
+if [[ $# -gt 1 ]]; then
+    echo "Expected exactly one argument, got $#: $*" >&2
+    echo "A CN containing spaces must be quoted, e.g." >&2
+    echo "  make trust PROXY_CA_CN=\"Acme Inc\"" >&2
+    echo >&2
+    usage
+fi
+
 CN_MATCH="${1:-}"
 [[ -n "$CN_MATCH" ]] || usage
 
