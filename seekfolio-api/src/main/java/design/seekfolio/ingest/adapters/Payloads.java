@@ -37,31 +37,38 @@ final class Payloads {
     private Payloads() {
     }
 
-    /** GET and parse a board-level document. Any failure is the board being unavailable. */
-    static JsonNode getBoardDocument(PoliteHttpClient http, String url) {
-        return readBoardDocument(() -> http.getBody(url), url);
+    /** A parsed board list and the size in bytes of the response it came from. */
+    record BoardDocument(JsonNode root, int bytes) {
+        JsonNode get(String field) {
+            return root.get(field);
+        }
     }
 
-    /** POST {@code jsonBody} and parse the answer. Any failure is the board being unavailable. */
-    static JsonNode postBoardDocument(PoliteHttpClient http, String url, String jsonBody) {
-        return readBoardDocument(() -> http.postJson(url, jsonBody), url);
+    /** GET and parse a board's list. Any failure is the board being unavailable. */
+    static BoardDocument getBoardDocument(PoliteHttpClient http, String url) {
+        return readBoardDocument(() -> http.get(url, PoliteHttpClient.ResponseKind.LIST), url);
     }
 
-    private static JsonNode readBoardDocument(Supplier<String> request, String url) {
+    /** POST {@code jsonBody} to a board's list and parse the answer. Any failure is the board being unavailable. */
+    static BoardDocument postBoardDocument(PoliteHttpClient http, String url, String jsonBody) {
+        return readBoardDocument(() -> http.post(url, jsonBody, PoliteHttpClient.ResponseKind.LIST), url);
+    }
+
+    private static BoardDocument readBoardDocument(Supplier<PoliteHttpClient.Reply> request, String url) {
         String host = host(url);
-        String body;
+        PoliteHttpClient.Reply reply;
         try {
-            body = request.get();
+            reply = request.get();
         } catch (SourceUnavailableException e) {
             throw e;
         } catch (RuntimeException e) {
             throw SourceUnavailableException.noAnswer(host);
         }
-        if (body == null) {
+        if (reply == null || reply.body() == null) {
             throw SourceUnavailableException.unreadable(host);
         }
         try {
-            return JSON.readTree(body);
+            return new BoardDocument(JSON.readTree(reply.body()), reply.bytes());
         } catch (JsonProcessingException e) {
             throw SourceUnavailableException.unreadable(host);
         }

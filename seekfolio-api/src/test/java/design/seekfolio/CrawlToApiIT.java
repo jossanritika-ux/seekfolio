@@ -262,13 +262,13 @@ class CrawlToApiIT {
         volatile StubHttp delegate = StubHttp.empty();
 
         @Override
-        public String getBody(String url) {
-            return delegate.getBody(url);
+        public Reply get(String url, ResponseKind kind) {
+            return delegate.get(url, kind);
         }
 
         @Override
-        public String postJson(String url, String jsonBody) {
-            return delegate.postJson(url, jsonBody);
+        public Reply post(String url, String jsonBody, ResponseKind kind) {
+            return delegate.post(url, jsonBody, kind);
         }
     }
 

@@ -25,6 +25,7 @@ import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
+import design.seekfolio.ingest.adapters.AshbyAdapter;
 import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.http.Fault;
 import com.github.tomakehurst.wiremock.stubbing.Scenario;
@@ -36,6 +37,8 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.slf4j.LoggerFactory;
 import org.springframework.util.unit.DataSize;
 
+import static design.seekfolio.ingest.PoliteHttpClient.ResponseKind.DETAIL;
+import static design.seekfolio.ingest.PoliteHttpClient.ResponseKind.LIST;
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
 import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.get;
@@ -151,11 +154,12 @@ class PoliteHttpClientTest {
         Duration openFor = Duration.ofMinutes(5);
         int redirects = 3;
         Duration total = Duration.ofSeconds(10);
-        DataSize maxResponse = DataSize.ofMegabytes(5);
+        DataSize maxList = DataSize.ofMegabytes(32);
+        DataSize maxDetail = DataSize.ofMegabytes(2);
         Duration retryAfterCap = Duration.ofSeconds(60);
 
         IngestProperties.Http build() {
-            return new IngestProperties.Http(Duration.ofSeconds(5), total, maxResponse, rps, burst, retries,
+            return new IngestProperties.Http(Duration.ofSeconds(5), total, maxList, maxDetail, 0.5, rps, burst, retries,
                     Duration.ofMillis(500), retryAfterCap, threshold, openFor, redirects, Duration.ofHours(24),
                     Duration.ofHours(1));
         }
@@ -259,7 +263,7 @@ class PoliteHttpClientTest {
     void sendsIdentifyingUserAgent() {
         ok("/v0/postings/acme", "[]");
 
-        assertThat(client().getBody(url(LEVER, "/v0/postings/acme"))).isEqualTo("[]");
+        assertThat(client().getBody(url(LEVER, "/v0/postings/acme"), LIST)).isEqualTo("[]");
 
         stub.verify(getRequestedFor(urlEqualTo("/v0/postings/acme"))
                 .withHeader("User-Agent", equalTo(UA))
@@ -272,7 +276,7 @@ class PoliteHttpClientTest {
     void postsJsonAndReturnsTheBody() {
         stub.stubFor(post(urlEqualTo("/search")).willReturn(aResponse().withStatus(200).withBody("{\"ok\":1}")));
 
-        assertThat(client().postJson(url(LEVER, "/search"), "{\"q\":\"design\"}")).isEqualTo("{\"ok\":1}");
+        assertThat(client().postJson(url(LEVER, "/search"), "{\"q\":\"design\"}", LIST)).isEqualTo("{\"ok\":1}");
 
         stub.verify(postRequestedFor(urlEqualTo("/search"))
                 .withHeader("Content-Type", equalTo("application/json"))
@@ -285,14 +289,14 @@ class PoliteHttpClientTest {
         stub.stubFor(get(urlEqualTo("/chunked")).willReturn(aResponse().withStatus(200)
                 .withBody("café – design " + "x".repeat(3000)).withChunkedDribbleDelay(5, 5)));
 
-        assertThat(client().getBody(url(LEVER, "/chunked"))).startsWith("café – design x");
+        assertThat(client().getBody(url(LEVER, "/chunked"), LIST)).startsWith("café – design x");
     }
 
     @Test
     void anErrorStatusIsReportedWithHostAndStatusOnly() {
         stub.stubFor(get(urlEqualTo("/gone")).willReturn(aResponse().withStatus(404).withBody("secret body")));
 
-        assertThatThrownBy(() -> client().getBody(url(LEVER, "/gone?token=SECRET")))
+        assertThatThrownBy(() -> client().getBody(url(LEVER, "/gone?token=SECRET"), LIST))
                 .isInstanceOfSatisfying(SourceUnavailableException.class, e -> {
                     assertThat(e.host()).isEqualTo(LEVER);
                     assertThat(e.status()).isEqualTo(404);
@@ -311,16 +315,16 @@ class PoliteHttpClientTest {
         limits.burst = 1;
         DefaultPoliteHttpClient client = client(limits);
 
-        client.getBody(url(LEVER, "/a"));
-        client.getBody(url(LEVER, "/a"));
-        client.getBody(url(LEVER, "/a"));
+        client.getBody(url(LEVER, "/a"), LIST);
+        client.getBody(url(LEVER, "/a"), LIST);
+        client.getBody(url(LEVER, "/a"), LIST);
 
         // robots.txt took the first token, then each of the three requests waits half a second.
         assertThat(sleeps).containsExactly(500L, 500L, 500L);
 
         sleeps.clear();
         clock.now += 10_000; // the bucket refills
-        client.getBody(url(LEVER, "/a"));
+        client.getBody(url(LEVER, "/a"), LIST);
         assertThat(sleeps).isEmpty();
     }
 
@@ -332,8 +336,8 @@ class PoliteHttpClientTest {
         limits.burst = 2;
         DefaultPoliteHttpClient client = client(limits);
 
-        client.getBody(url(LEVER, "/a"));   // robots + request: both fit the burst of 2
-        client.getBody(url(ASHBY, "/a"));   // another host has its own bucket
+        client.getBody(url(LEVER, "/a"), LIST);   // robots + request: both fit the burst of 2
+        client.getBody(url(ASHBY, "/a"), LIST);   // another host has its own bucket
         assertThat(sleeps).isEmpty();
     }
 
@@ -346,7 +350,7 @@ class PoliteHttpClientTest {
         stub.stubFor(get(urlEqualTo("/busy")).inScenario("busy").whenScenarioStateIs("third")
                 .willReturn(aResponse().withStatus(200).withBody("finally")));
 
-        assertThat(client().getBody(url(LEVER, "/busy"))).isEqualTo("finally");
+        assertThat(client().getBody(url(LEVER, "/busy"), LIST)).isEqualTo("finally");
 
         assertThat(sleeps).containsExactly(500L, 1000L);
         assertThat(requestsTo("/busy")).isEqualTo(3);
@@ -360,7 +364,7 @@ class PoliteHttpClientTest {
         stub.stubFor(get(urlEqualTo("/busy")).inScenario("j").whenScenarioStateIs("ok")
                 .willReturn(aResponse().withStatus(200).withBody("x")));
 
-        client().getBody(url(LEVER, "/busy"));
+        client().getBody(url(LEVER, "/busy"), LIST);
 
         assertThat(sleeps).containsExactly(750L);
     }
@@ -374,7 +378,7 @@ class PoliteHttpClientTest {
         stub.stubFor(get(urlEqualTo("/slow")).inScenario("ra").whenScenarioStateIs("three")
                 .willReturn(aResponse().withStatus(200).withBody("done")));
 
-        assertThat(client().getBody(url(LEVER, "/slow"))).isEqualTo("done");
+        assertThat(client().getBody(url(LEVER, "/slow"), LIST)).isEqualTo("done");
 
         assertThat(sleeps).containsExactly(3000L, 60_000L);
     }
@@ -385,7 +389,7 @@ class PoliteHttpClientTest {
         Limits limits = new Limits();
         limits.retries = 2;
 
-        assertThatThrownBy(() -> client(limits).getBody(url(LEVER, "/down")))
+        assertThatThrownBy(() -> client(limits).getBody(url(LEVER, "/down"), LIST))
                 .isInstanceOfSatisfying(SourceUnavailableException.class, e -> assertThat(e.status()).isEqualTo(503));
 
         assertThat(requestsTo("/down")).isEqualTo(3);
@@ -401,12 +405,12 @@ class PoliteHttpClientTest {
         DefaultPoliteHttpClient client = client(limits);
 
         for (int i = 0; i < 3; i++) {
-            assertThatThrownBy(() -> client.getBody(url(LEVER, "/flaky")))
+            assertThatThrownBy(() -> client.getBody(url(LEVER, "/flaky"), LIST))
                     .isInstanceOfSatisfying(SourceUnavailableException.class, e -> assertThat(e.status()).isEqualTo(500));
         }
         int before = stub.getAllServeEvents().size();
 
-        assertThatThrownBy(() -> client.getBody(url(LEVER, "/flaky")))
+        assertThatThrownBy(() -> client.getBody(url(LEVER, "/flaky"), LIST))
                 .isInstanceOfSatisfying(SourceUnavailableException.class, e -> {
                     assertThat(e.status()).isZero();
                     assertThat(e.getMessage()).isEqualTo("api.lever.co is suspended after repeated failures");
@@ -415,7 +419,7 @@ class PoliteHttpClientTest {
 
         // Another host is unaffected.
         ok("/fine", "fine");
-        assertThat(client.getBody(url(ASHBY, "/fine"))).isEqualTo("fine");
+        assertThat(client.getBody(url(ASHBY, "/fine"), LIST)).isEqualTo("fine");
     }
 
     @Test
@@ -427,15 +431,15 @@ class PoliteHttpClientTest {
         limits.threshold = 2;
         DefaultPoliteHttpClient client = client(limits);
         for (int i = 0; i < 2; i++) {
-            assertThatThrownBy(() -> client.getBody(url(LEVER, "/flaky"))).isInstanceOf(SourceUnavailableException.class);
+            assertThatThrownBy(() -> client.getBody(url(LEVER, "/flaky"), LIST)).isInstanceOf(SourceUnavailableException.class);
         }
         stub.resetAll();
         ok("/flaky", "back");
 
         clock.now += Duration.ofMinutes(5).toMillis();
 
-        assertThat(client.getBody(url(LEVER, "/flaky"))).isEqualTo("back");
-        assertThat(client.getBody(url(LEVER, "/flaky"))).isEqualTo("back"); // closed again
+        assertThat(client.getBody(url(LEVER, "/flaky"), LIST)).isEqualTo("back");
+        assertThat(client.getBody(url(LEVER, "/flaky"), LIST)).isEqualTo("back"); // closed again
     }
 
     @Test
@@ -446,14 +450,14 @@ class PoliteHttpClientTest {
         limits.threshold = 2;
         DefaultPoliteHttpClient client = client(limits);
         for (int i = 0; i < 2; i++) {
-            assertThatThrownBy(() -> client.getBody(url(LEVER, "/flaky"))).isInstanceOf(SourceUnavailableException.class);
+            assertThatThrownBy(() -> client.getBody(url(LEVER, "/flaky"), LIST)).isInstanceOf(SourceUnavailableException.class);
         }
         clock.now += Duration.ofMinutes(5).toMillis();
-        assertThatThrownBy(() -> client.getBody(url(LEVER, "/flaky")))
+        assertThatThrownBy(() -> client.getBody(url(LEVER, "/flaky"), LIST))
                 .isInstanceOfSatisfying(SourceUnavailableException.class, e -> assertThat(e.status()).isEqualTo(500));
         int sent = stub.getAllServeEvents().size();
 
-        assertThatThrownBy(() -> client.getBody(url(LEVER, "/flaky")))
+        assertThatThrownBy(() -> client.getBody(url(LEVER, "/flaky"), LIST))
                 .hasMessageContaining("suspended");
         assertThat(stub.getAllServeEvents()).hasSize(sent);
     }
@@ -465,11 +469,11 @@ class PoliteHttpClientTest {
         limits.threshold = 2;
         DefaultPoliteHttpClient client = client(limits);
         for (int i = 0; i < 5; i++) {
-            assertThatThrownBy(() -> client.getBody(url(LEVER, "/missing")))
+            assertThatThrownBy(() -> client.getBody(url(LEVER, "/missing"), LIST))
                     .isInstanceOfSatisfying(SourceUnavailableException.class, e -> assertThat(e.status()).isEqualTo(404));
         }
         ok("/here", "here");
-        assertThat(client.getBody(url(LEVER, "/here"))).isEqualTo("here");
+        assertThat(client.getBody(url(LEVER, "/here"), LIST)).isEqualTo("here");
     }
 
     @Test
@@ -485,10 +489,10 @@ class PoliteHttpClientTest {
         DefaultPoliteHttpClient client = new DefaultPoliteHttpClient(Set.of(LEVER), new Limits().build(), clock,
                 new DefaultPoliteHttpClient.Wiring(host -> new InetAddress[] {InetAddress.getByName(PUBLIC_IP)}, flaky,
                         trustAll(), millis -> clock.now += millis, () -> 0));
-        client.getBody(url(LEVER, "/x")); // robots.txt is now cached
+        client.getBody(url(LEVER, "/x"), LIST); // robots.txt is now cached
         down[0] = true;
 
-        assertThatThrownBy(() -> client.getBody(url(LEVER, "/x?key=SECRET")))
+        assertThatThrownBy(() -> client.getBody(url(LEVER, "/x?key=SECRET"), LIST))
                 .isInstanceOfSatisfying(SourceUnavailableException.class, e -> {
                     assertThat(e.getMessage()).isEqualTo("api.lever.co did not answer");
                     assertThat(e).hasNoCause();
@@ -499,7 +503,7 @@ class PoliteHttpClientTest {
     void aServerThatSendsGarbageIsUnreadable() {
         stub.stubFor(get(urlEqualTo("/junk")).willReturn(aResponse().withFault(Fault.RANDOM_DATA_THEN_CLOSE)));
 
-        assertThatThrownBy(() -> client().getBody(url(LEVER, "/junk")))
+        assertThatThrownBy(() -> client().getBody(url(LEVER, "/junk"), LIST))
                 .isInstanceOfSatisfying(SourceUnavailableException.class, e -> assertThat(e.status()).isZero());
     }
 
@@ -509,7 +513,7 @@ class PoliteHttpClientTest {
 
         // The handshake fails for robots.txt too, and a host whose robots.txt cannot be read is
         // treated as disallowed, so the request itself is never even attempted.
-        assertThatThrownBy(() -> client(new Limits(), SSLContext.getDefault()).getBody(url(LEVER, "/x")))
+        assertThatThrownBy(() -> client(new Limits(), SSLContext.getDefault()).getBody(url(LEVER, "/x"), LIST))
                 .isInstanceOf(SourceUnavailableException.class);
         assertThat(stub.getAllServeEvents()).isEmpty();
     }
@@ -523,8 +527,8 @@ class PoliteHttpClientTest {
         ok("/public/jobs", "yes");
         DefaultPoliteHttpClient client = client();
 
-        assertThat(client.getBody(url(LEVER, "/public/jobs"))).isEqualTo("yes");
-        assertThatThrownBy(() -> client.getBody(url(LEVER, "/private/jobs")))
+        assertThat(client.getBody(url(LEVER, "/public/jobs"), LIST)).isEqualTo("yes");
+        assertThatThrownBy(() -> client.getBody(url(LEVER, "/private/jobs"), LIST))
                 .isInstanceOfSatisfying(SourceUnavailableException.class, e -> {
                     assertThat(e.status()).isZero();
                     assertThat(e.getMessage()).isEqualTo("api.lever.co was refused by the client");
@@ -537,7 +541,7 @@ class PoliteHttpClientTest {
         robots("User-agent: *\nDisallow: /\n\nUser-agent: SeekFolio\nDisallow: /secret\n");
         ok("/open", "open");
 
-        assertThat(client().getBody(url(LEVER, "/open"))).isEqualTo("open");
+        assertThat(client().getBody(url(LEVER, "/open"), LIST)).isEqualTo("open");
     }
 
     @Test
@@ -546,19 +550,19 @@ class PoliteHttpClientTest {
         ok("/a", "a");
         DefaultPoliteHttpClient client = client();
 
-        client.getBody(url(LEVER, "/a"));
-        client.getBody(url(LEVER, "/a"));
+        client.getBody(url(LEVER, "/a"), LIST);
+        client.getBody(url(LEVER, "/a"), LIST);
         assertThat(requestsTo("/robots.txt")).isEqualTo(1);
 
         clock.now += Duration.ofHours(24).toMillis();
-        client.getBody(url(LEVER, "/a"));
+        client.getBody(url(LEVER, "/a"), LIST);
         assertThat(requestsTo("/robots.txt")).isEqualTo(2);
     }
 
     @Test
     void aMissingRobotsTxtAllowsEverything() {
         ok("/a", "a"); // /robots.txt itself is a 404
-        assertThat(client().getBody(url(LEVER, "/a"))).isEqualTo("a");
+        assertThat(client().getBody(url(LEVER, "/a"), LIST)).isEqualTo("a");
     }
 
     @Test
@@ -569,24 +573,24 @@ class PoliteHttpClientTest {
         limits.retries = 0;
         DefaultPoliteHttpClient client = client(limits);
 
-        assertThatThrownBy(() -> client.getBody(url(LEVER, "/a")))
+        assertThatThrownBy(() -> client.getBody(url(LEVER, "/a"), LIST))
                 .isInstanceOfSatisfying(SourceUnavailableException.class, e -> assertThat(e.status()).isZero());
         assertThat(requestsTo("/a")).isZero();
-        assertThatThrownBy(() -> client.getBody(url(LEVER, "/a"))).isInstanceOf(SourceUnavailableException.class);
+        assertThatThrownBy(() -> client.getBody(url(LEVER, "/a"), LIST)).isInstanceOf(SourceUnavailableException.class);
         assertThat(requestsTo("/robots.txt")).as("not asked again within the hour").isEqualTo(1);
 
         stub.resetAll();
         robots("");
         ok("/a", "a");
         clock.now += Duration.ofHours(1).toMillis();
-        assertThat(client.getBody(url(LEVER, "/a"))).isEqualTo("a");
+        assertThat(client.getBody(url(LEVER, "/a"), LIST)).isEqualTo("a");
     }
 
     // ---- allow-list, scheme, SSRF --------------------------------------------------------------
 
     @Test
     void refusesHostNotOnTheAllowList() {
-        assertThatThrownBy(() -> client().getBody(url("evil.example", "/v1/x?api_key=SECRET")))
+        assertThatThrownBy(() -> client().getBody(url("evil.example", "/v1/x?api_key=SECRET"), LIST))
                 .isInstanceOfSatisfying(SourceUnavailableException.class, e -> {
                     assertThat(e.getMessage()).isEqualTo("evil.example was refused by the client");
                     assertThat(e.status()).isZero();
@@ -602,7 +606,7 @@ class PoliteHttpClientTest {
             "https://localhost/", "https://api.lever.co.evil.example/", "https://evil.example@api.lever.co/",
             "https://api.lever.co:8443/", "https://API.LEVER.CO.:443/x", "https:///x", "https:api.lever.co/x"})
     void refusesAnyTargetOutsideTheAllowListBeforeResolvingIt(String target) {
-        assertThatThrownBy(() -> client().getBody(target)).isInstanceOf(SourceUnavailableException.class);
+        assertThatThrownBy(() -> client().getBody(target, LIST)).isInstanceOf(SourceUnavailableException.class);
 
         assertThat(resolved).isEmpty();
         assertNothingWasSent();
@@ -613,7 +617,7 @@ class PoliteHttpClientTest {
             "http://api.lever.co/v0/postings/x", "HTTP://api.lever.co/x", "ftp://api.lever.co/x", "file:///etc/passwd",
             "//api.lever.co/x", "api.lever.co/x", "", "not a url"})
     void refusesNonHttpsScheme(String target) {
-        assertThatThrownBy(() -> client().getBody(target)).isInstanceOf(SourceUnavailableException.class);
+        assertThatThrownBy(() -> client().getBody(target, LIST)).isInstanceOf(SourceUnavailableException.class);
 
         assertThat(resolved).isEmpty();
         assertNothingWasSent();
@@ -627,7 +631,7 @@ class PoliteHttpClientTest {
         // An allow-listed name whose DNS answer points inside: refused before any connection.
         dns.put(LEVER, new InetAddress[] {InetAddress.getByName(address)});
 
-        assertThatThrownBy(() -> client().getBody(url(LEVER, "/v0/postings/acme?key=SECRET")))
+        assertThatThrownBy(() -> client().getBody(url(LEVER, "/v0/postings/acme?key=SECRET"), LIST))
                 .isInstanceOfSatisfying(SourceUnavailableException.class, e -> {
                     assertThat(e.getMessage()).isEqualTo("api.lever.co was refused by the client");
                     assertThat(e.status()).isZero();
@@ -640,7 +644,7 @@ class PoliteHttpClientTest {
     void oneBadAddressAmongPublicOnesRefusesTheName() throws UnknownHostException {
         dns.put(LEVER, new InetAddress[] {InetAddress.getByName(PUBLIC_IP), InetAddress.getByName("10.0.0.9")});
 
-        assertThatThrownBy(() -> client().getBody(url(LEVER, "/x"))).isInstanceOf(SourceUnavailableException.class);
+        assertThatThrownBy(() -> client().getBody(url(LEVER, "/x"), LIST)).isInstanceOf(SourceUnavailableException.class);
 
         assertNothingWasSent();
     }
@@ -650,7 +654,7 @@ class PoliteHttpClientTest {
         ok("/a", "a");
         InetAddress checked = InetAddress.getByName(PUBLIC_IP);
 
-        client().getBody(url(LEVER, "/a"));
+        client().getBody(url(LEVER, "/a"), LIST);
 
         // robots.txt and the request: two connections, each resolved once and dialled at that answer.
         assertThat(resolved).containsExactly(LEVER, LEVER);
@@ -661,10 +665,10 @@ class PoliteHttpClientTest {
     void anUnknownHostIsNoAnswer() {
         ok("/x", "x");
         DefaultPoliteHttpClient client = client();
-        client.getBody(url(LEVER, "/x")); // robots.txt is now cached
+        client.getBody(url(LEVER, "/x"), LIST); // robots.txt is now cached
         dns.remove(LEVER);
 
-        assertThatThrownBy(() -> client.getBody(url(LEVER, "/x")))
+        assertThatThrownBy(() -> client.getBody(url(LEVER, "/x"), LIST))
                 .isInstanceOfSatisfying(SourceUnavailableException.class,
                         e -> assertThat(e.getMessage()).isEqualTo("api.lever.co did not answer"));
     }
@@ -676,7 +680,7 @@ class PoliteHttpClientTest {
         stub.stubFor(get(urlEqualTo("/old")).willReturn(aResponse().withStatus(302).withHeader("Location", "/new")));
         ok("/new", "moved");
 
-        assertThat(client().getBody(url(LEVER, "/old"))).isEqualTo("moved");
+        assertThat(client().getBody(url(LEVER, "/old"), LIST)).isEqualTo("moved");
     }
 
     @Test
@@ -685,7 +689,7 @@ class PoliteHttpClientTest {
                 .withHeader("Location", "https://api.ashbyhq.com/posting-api/job-board/x")));
         ok("/posting-api/job-board/x", "board");
 
-        assertThat(client().getBody(url(LEVER, "/old"))).isEqualTo("board");
+        assertThat(client().getBody(url(LEVER, "/old"), LIST)).isEqualTo("board");
         assertThat(resolved).contains(ASHBY);
     }
 
@@ -694,7 +698,7 @@ class PoliteHttpClientTest {
         stub.stubFor(get(urlEqualTo("/hop")).willReturn(aResponse().withStatus(302)
                 .withHeader("Location", "https://127.0.0.1/admin")));
 
-        assertThatThrownBy(() -> client().getBody(url(LEVER, "/hop")))
+        assertThatThrownBy(() -> client().getBody(url(LEVER, "/hop"), LIST))
                 .isInstanceOfSatisfying(SourceUnavailableException.class,
                         e -> assertThat(e.getMessage()).isEqualTo("127.0.0.1 was refused by the client"));
 
@@ -710,7 +714,7 @@ class PoliteHttpClientTest {
     void refusesRedirectsOutOfBounds(String location) {
         stub.stubFor(get(urlEqualTo("/hop")).willReturn(aResponse().withStatus(307).withHeader("Location", location)));
 
-        assertThatThrownBy(() -> client().getBody(url(LEVER, "/hop"))).isInstanceOf(SourceUnavailableException.class);
+        assertThatThrownBy(() -> client().getBody(url(LEVER, "/hop"), LIST)).isInstanceOf(SourceUnavailableException.class);
 
         assertThat(connected).as("robots.txt and the first request only").hasSize(2);
         assertThat(requestsTo("/hop")).isEqualTo(1);
@@ -722,7 +726,7 @@ class PoliteHttpClientTest {
         stub.stubFor(get(urlEqualTo("/hop")).willReturn(aResponse().withStatus(302)
                 .withHeader("Location", "http://api.lever.co/plain")));
 
-        assertThatThrownBy(() -> client().getBody(url(LEVER, "/hop"))).isInstanceOf(SourceUnavailableException.class);
+        assertThatThrownBy(() -> client().getBody(url(LEVER, "/hop"), LIST)).isInstanceOf(SourceUnavailableException.class);
 
         assertThat(connected).hasSize(2);
     }
@@ -733,7 +737,7 @@ class PoliteHttpClientTest {
         stub.stubFor(get(urlEqualTo("/hop")).willReturn(aResponse().withStatus(302)
                 .withHeader("Location", "https://api.ashbyhq.com/x")));
 
-        assertThatThrownBy(() -> client().getBody(url(LEVER, "/hop"))).isInstanceOf(SourceUnavailableException.class);
+        assertThatThrownBy(() -> client().getBody(url(LEVER, "/hop"), LIST)).isInstanceOf(SourceUnavailableException.class);
 
         assertThat(connected).as("nothing dialled for the second host").hasSize(2);
         assertThat(requestsTo("/x")).isZero();
@@ -746,7 +750,7 @@ class PoliteHttpClientTest {
                     .withHeader("Location", "/r" + (i + 1))));
         }
 
-        assertThatThrownBy(() -> client().getBody(url(LEVER, "/r0"))).isInstanceOf(SourceUnavailableException.class);
+        assertThatThrownBy(() -> client().getBody(url(LEVER, "/r0"), LIST)).isInstanceOf(SourceUnavailableException.class);
 
         assertThat(requestsTo("/r0") + requestsTo("/r1") + requestsTo("/r2") + requestsTo("/r3")).isEqualTo(4);
         assertThat(requestsTo("/r4")).isZero();
@@ -758,7 +762,7 @@ class PoliteHttpClientTest {
         stub.stubFor(get(urlEqualTo("/hop")).willReturn(aResponse().withStatus(302).withHeader("Location", "/private/x")));
         ok("/private/x", "no");
 
-        assertThatThrownBy(() -> client().getBody(url(LEVER, "/hop"))).isInstanceOf(SourceUnavailableException.class);
+        assertThatThrownBy(() -> client().getBody(url(LEVER, "/hop"), LIST)).isInstanceOf(SourceUnavailableException.class);
 
         assertThat(requestsTo("/private/x")).isZero();
     }
@@ -767,7 +771,7 @@ class PoliteHttpClientTest {
     void aRedirectWithoutALocationIsAnError() {
         stub.stubFor(get(urlEqualTo("/hop")).willReturn(aResponse().withStatus(302)));
 
-        assertThatThrownBy(() -> client().getBody(url(LEVER, "/hop")))
+        assertThatThrownBy(() -> client().getBody(url(LEVER, "/hop"), LIST))
                 .isInstanceOfSatisfying(SourceUnavailableException.class, e -> assertThat(e.status()).isEqualTo(302));
     }
 
@@ -779,9 +783,9 @@ class PoliteHttpClientTest {
         ok("/target", "fetched");
         DefaultPoliteHttpClient client = client();
 
-        assertThat(client.postJson(url(LEVER, "/p307"), "{\"a\":1}")).isEqualTo("posted");
+        assertThat(client.postJson(url(LEVER, "/p307"), "{\"a\":1}", LIST)).isEqualTo("posted");
         stub.verify(postRequestedFor(urlEqualTo("/target")).withRequestBody(equalTo("{\"a\":1}")));
-        assertThat(client.postJson(url(LEVER, "/p302"), "{\"a\":1}")).isEqualTo("fetched");
+        assertThat(client.postJson(url(LEVER, "/p302"), "{\"a\":1}", LIST)).isEqualTo("fetched");
     }
 
     // ---- limits --------------------------------------------------------------------------------
@@ -790,9 +794,9 @@ class PoliteHttpClientTest {
     void abandonsABodyLargerThanTheLimit() {
         stub.stubFor(get(urlEqualTo("/big")).willReturn(aResponse().withStatus(200).withBody("x".repeat(5000))));
         Limits limits = new Limits();
-        limits.maxResponse = DataSize.ofBytes(1000);
+        limits.maxList = DataSize.ofBytes(1000);
 
-        assertThatThrownBy(() -> client(limits).getBody(url(LEVER, "/big")))
+        assertThatThrownBy(() -> client(limits).getBody(url(LEVER, "/big"), LIST))
                 .isInstanceOfSatisfying(SourceUnavailableException.class, e -> {
                     assertThat(e.getMessage()).isEqualTo("api.lever.co sent a body over the size limit");
                     assertThat(e.status()).isZero();
@@ -804,9 +808,9 @@ class PoliteHttpClientTest {
         stub.stubFor(get(urlEqualTo("/big")).willReturn(aResponse().withStatus(200).withBody("x".repeat(5000))
                 .withChunkedDribbleDelay(10, 10)));
         Limits limits = new Limits();
-        limits.maxResponse = DataSize.ofBytes(1000);
+        limits.maxList = DataSize.ofBytes(1000);
 
-        assertThatThrownBy(() -> client(limits).getBody(url(LEVER, "/big")))
+        assertThatThrownBy(() -> client(limits).getBody(url(LEVER, "/big"), LIST))
                 .hasMessage("api.lever.co sent a body over the size limit");
     }
 
@@ -823,9 +827,9 @@ class PoliteHttpClientTest {
         stub.stubFor(get(urlEqualTo("/huge")).willReturn(aResponse().withStatus(200).withBody("x".repeat(bodySize))
                 .withChunkedDribbleDelay(1200, 1200)));
         Limits limits = new Limits();
-        limits.maxResponse = DataSize.ofKilobytes(100);
+        limits.maxList = DataSize.ofKilobytes(100);
 
-        assertThatThrownBy(() -> client(limits).getBody(url(LEVER, "/huge")))
+        assertThatThrownBy(() -> client(limits).getBody(url(LEVER, "/huge"), LIST))
                 .hasMessage("api.lever.co sent a body over the size limit");
 
         assertThat(totalBytesRead())
@@ -838,9 +842,9 @@ class PoliteHttpClientTest {
         int bodySize = 12 * 1024 * 1024;
         stub.stubFor(get(urlEqualTo("/huge")).willReturn(aResponse().withStatus(200).withBody("x".repeat(bodySize))));
         Limits limits = new Limits();
-        limits.maxResponse = DataSize.ofKilobytes(100);
+        limits.maxList = DataSize.ofKilobytes(100);
 
-        assertThatThrownBy(() -> client(limits).getBody(url(LEVER, "/huge")))
+        assertThatThrownBy(() -> client(limits).getBody(url(LEVER, "/huge"), LIST))
                 .hasMessage("api.lever.co sent a body over the size limit");
 
         assertThat(totalBytesRead()).isLessThan(512 * 1024);
@@ -850,9 +854,153 @@ class PoliteHttpClientTest {
     void aBodyJustUnderTheLimitIsRead() {
         stub.stubFor(get(urlEqualTo("/fit")).willReturn(aResponse().withStatus(200).withBody("x".repeat(1000))));
         Limits limits = new Limits();
-        limits.maxResponse = DataSize.ofBytes(1000);
+        limits.maxList = DataSize.ofBytes(1000);
 
-        assertThat(client(limits).getBody(url(LEVER, "/fit"))).hasSize(1000);
+        assertThat(client(limits).getBody(url(LEVER, "/fit"), LIST)).hasSize(1000);
+    }
+
+    // ---- the two response caps -----------------------------------------------------------------
+
+    @Test
+    void aListIsHeldToTheListCapAndEverythingElseToTheDetailCap() {
+        stub.stubFor(get(urlEqualTo("/body")).willReturn(aResponse().withStatus(200).withBody("x".repeat(5000))));
+        Limits limits = new Limits();
+        limits.maxList = DataSize.ofBytes(8000);
+        limits.maxDetail = DataSize.ofBytes(1000);
+
+        assertThat(client(limits).getBody(url(LEVER, "/body"), LIST)).hasSize(5000);
+        assertThatThrownBy(() -> client(limits).getBody(url(LEVER, "/body"), DETAIL))
+                .hasMessage("api.lever.co sent a body over the size limit");
+    }
+
+    @Test
+    void aDetailBodyJustUnderTheDetailCapIsRead() {
+        stub.stubFor(get(urlEqualTo("/fit")).willReturn(aResponse().withStatus(200).withBody("x".repeat(1000))));
+        Limits limits = new Limits();
+        limits.maxDetail = DataSize.ofBytes(1000);
+
+        assertThat(client(limits).getBody(url(LEVER, "/fit"), DETAIL)).hasSize(1000);
+    }
+
+    @Test
+    void aChunkedDetailBodyOverTheDetailCapIsAbandonedEvenThoughTheListCapWouldAllowIt() {
+        stub.stubFor(get(urlEqualTo("/big")).willReturn(aResponse().withStatus(200).withBody("x".repeat(5000))
+                .withChunkedDribbleDelay(10, 10)));
+        Limits limits = new Limits();
+        limits.maxDetail = DataSize.ofBytes(1000);
+
+        assertThatThrownBy(() -> client(limits).getBody(url(LEVER, "/big"), DETAIL))
+                .hasMessage("api.lever.co sent a body over the size limit");
+        assertThat(client(limits).getBody(url(LEVER, "/big"), LIST)).hasSize(5000);
+    }
+
+    @Test
+    void aPostIsHeldToTheCapOfItsKind() {
+        stub.stubFor(post(urlEqualTo("/search")).willReturn(aResponse().withStatus(200).withBody("x".repeat(5000))));
+        Limits limits = new Limits();
+        limits.maxDetail = DataSize.ofBytes(1000);
+
+        assertThat(client(limits).postJson(url(LEVER, "/search"), "{}", LIST)).hasSize(5000);
+        assertThatThrownBy(() -> client(limits).postJson(url(LEVER, "/search"), "{}", DETAIL))
+                .hasMessage("api.lever.co sent a body over the size limit");
+    }
+
+    @Test
+    void aListOverTheListCapIsRefusedEvenWhenTheDetailCapIsLarger() {
+        stub.stubFor(get(urlEqualTo("/big")).willReturn(aResponse().withStatus(200).withBody("x".repeat(5000))));
+        Limits limits = new Limits();
+        limits.maxList = DataSize.ofBytes(1000);
+        limits.maxDetail = DataSize.ofMegabytes(2);
+
+        assertThatThrownBy(() -> client(limits).getBody(url(LEVER, "/big"), LIST))
+                .hasMessage("api.lever.co sent a body over the size limit");
+    }
+
+    @Test
+    void robotsTxtIsHeldToTheDetailCap() {
+        robots("User-agent: *\nDisallow: /private/\n#" + "x".repeat(5000));
+        ok("/open", "open");
+        Limits limits = new Limits();
+        limits.maxDetail = DataSize.ofBytes(1000);
+
+        // An unreadable robots.txt means everything is disallowed.
+        assertThatThrownBy(() -> client(limits).getBody(url(LEVER, "/open"), LIST))
+                .isInstanceOf(SourceUnavailableException.class);
+    }
+
+    @Test
+    void theReplyCarriesTheNumberOfBytesRead() {
+        String body = "café".repeat(100); // 500 bytes, 400 characters
+        stub.stubFor(get(urlEqualTo("/sized")).willReturn(aResponse().withStatus(200).withBody(body)));
+        stub.stubFor(get(urlEqualTo("/chunked-sized")).willReturn(aResponse().withStatus(200).withBody(body)
+                .withChunkedDribbleDelay(5, 5)));
+
+        PoliteHttpClient.Reply fixed = client().get(url(LEVER, "/sized"), LIST);
+        PoliteHttpClient.Reply chunked = client().get(url(LEVER, "/chunked-sized"), LIST);
+
+        assertThat(fixed.body()).isEqualTo(body);
+        assertThat(fixed.bytes()).isEqualTo(500);
+        assertThat(chunked.bytes()).isEqualTo(500);
+    }
+
+    /** An Ashby board of {@code megabytes} of full-text postings, only one of which is a design role. */
+    private static String ashbyList(int megabytes) {
+        String filler = "x".repeat(500_000);
+        StringBuilder doc = new StringBuilder("{\"jobs\":[");
+        doc.append("{\"id\":\"d1\",\"title\":\"Product Designer\",\"jobUrl\":\"https://jobs.example/d1\","
+                + "\"publishedAt\":\"2026-01-01T00:00:00Z\",\"descriptionPlain\":\"small\"}");
+        for (int i = 0; doc.length() < megabytes * 1024 * 1024; i++) {
+            doc.append(",{\"id\":\"s").append(i).append("\",\"title\":\"Account Executive\",\"jobUrl\":\"https://jobs.example/s")
+                    .append(i).append("\",\"publishedAt\":\"2026-01-01T00:00:00Z\",\"descriptionPlain\":\"")
+                    .append(filler).append("\"}");
+        }
+        return doc.append("]}").toString();
+    }
+
+    @Test
+    void aFifteenMegabyteAshbyListIsReadWholeAndParsedThroughTheAdapter() {
+        String doc = ashbyList(15);
+        stub.stubFor(get(urlEqualTo("/posting-api/job-board/openai")).willReturn(aResponse().withStatus(200).withBody(doc)));
+        Limits limits = new Limits();
+        limits.total = Duration.ofSeconds(60);
+
+        BoardResult result = new AshbyAdapter(client(limits), clock).fetch(new Board("ashby", "openai", "OpenAI"),
+                id -> java.util.Optional.empty());
+
+        assertThat(doc.length()).isGreaterThan(15 * 1024 * 1024);
+        assertThat(result.postings()).extracting(RawPosting::sourceJobId).containsExactly("d1");
+        assertThat(result.listBytes()).isEqualTo(doc.length());
+    }
+
+    @Test
+    void anAshbyListJustOverTheListCapIsRefusedWithoutReadingIt() {
+        int bodySize = 32 * 1024 * 1024 + 1;
+        stub.stubFor(get(urlEqualTo("/posting-api/job-board/openai")).willReturn(aResponse().withStatus(200)
+                .withHeader("Content-Length", Integer.toString(bodySize)).withBody("x".repeat(bodySize))));
+        Limits limits = new Limits();
+        limits.total = Duration.ofSeconds(60);
+
+        assertThatThrownBy(() -> new AshbyAdapter(client(limits), clock).fetch(new Board("ashby", "openai", "OpenAI"),
+                id -> java.util.Optional.empty()))
+                .isInstanceOfSatisfying(SourceUnavailableException.class,
+                        e -> assertThat(e.getMessage()).isEqualTo("api.ashbyhq.com sent a body over the size limit"));
+
+        assertThat(totalBytesRead()).as("an announced length over the cap is refused before the body").isLessThan(512 * 1024);
+    }
+
+    @Test
+    void aChunkedAshbyListOverTheListCapIsAbandonedBeforeTheEnd() {
+        int bodySize = 40 * 1024 * 1024;
+        stub.stubFor(get(urlEqualTo("/posting-api/job-board/openai")).willReturn(aResponse().withStatus(200)
+                .withBody("x".repeat(bodySize)).withChunkedDribbleDelay(1000, 1000)));
+        Limits limits = new Limits();
+        limits.total = Duration.ofSeconds(60);
+
+        assertThatThrownBy(() -> new AshbyAdapter(client(limits), clock).fetch(new Board("ashby", "openai", "OpenAI"),
+                id -> java.util.Optional.empty()))
+                .hasMessage("api.ashbyhq.com sent a body over the size limit");
+
+        assertThat(totalBytesRead()).as("the rest of the body is never read").isLessThan(bodySize);
     }
 
     @Test
@@ -862,7 +1010,7 @@ class PoliteHttpClientTest {
         limits.total = Duration.ofMillis(400);
         limits.retries = 0;
 
-        assertThatThrownBy(() -> client(limits).getBody(url(LEVER, "/slow")))
+        assertThatThrownBy(() -> client(limits).getBody(url(LEVER, "/slow"), LIST))
                 .isInstanceOfSatisfying(SourceUnavailableException.class,
                         e -> assertThat(e.getMessage()).isEqualTo("api.lever.co did not answer"));
     }
@@ -887,14 +1035,14 @@ class PoliteHttpClientTest {
             List<String> messages = new ArrayList<>();
             for (int i = 0; i < 2; i++) { // a 500, then the open circuit
                 try {
-                    client.getBody(target);
+                    client.getBody(target, LIST);
                 } catch (SourceUnavailableException e) {
                     messages.add(e.getMessage());
                 }
             }
             for (String bad : List.of("http://api.lever.co/secret-board?api_key=SECRET", "https://evil.example/secret-board?api_key=SECRET")) {
                 try {
-                    client.getBody(bad);
+                    client.getBody(bad, LIST);
                 } catch (SourceUnavailableException e) {
                     messages.add(e.getMessage());
                 }
@@ -926,8 +1074,8 @@ class PoliteHttpClientTest {
             limits.retries = 0;
             DefaultPoliteHttpClient client = client(limits);
 
-            client.getBody(url(LEVER, "/fine"));
-            assertThatThrownBy(() -> client.getBody(url(LEVER, "/broken"))).isInstanceOf(SourceUnavailableException.class)
+            client.getBody(url(LEVER, "/fine"), LIST);
+            assertThatThrownBy(() -> client.getBody(url(LEVER, "/broken"), LIST)).isInstanceOf(SourceUnavailableException.class)
                     .satisfies(e -> assertThat(e.getMessage()).doesNotContain("CANARY"));
 
             assertThat(appender.list).allSatisfy(event ->
@@ -969,9 +1117,9 @@ class PoliteHttpClientTest {
         DefaultPoliteHttpClient plain = new DefaultPoliteHttpClient(properties, clock, false);
 
         // A host outside the list is refused before any lookup, so no network is touched here.
-        assertThatThrownBy(() -> plain.getBody("https://api.hunter.io/v2/domain-search?api_key=SECRET"))
+        assertThatThrownBy(() -> plain.getBody("https://api.hunter.io/v2/domain-search?api_key=SECRET", LIST))
                 .hasMessage("api.hunter.io was refused by the client");
-        assertThatThrownBy(() -> plain.getBody("https://boards-api.greenhouse.io/v1/boards/x/jobs"))
+        assertThatThrownBy(() -> plain.getBody("https://boards-api.greenhouse.io/v1/boards/x/jobs", LIST))
                 .hasMessage("boards-api.greenhouse.io was refused by the client");
     }
 }

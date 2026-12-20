@@ -54,13 +54,13 @@ class CrawlModeIT {
         PoliteHttpClient politeHttpClient() {
             return new PoliteHttpClient() {
                 @Override
-                public String getBody(String url) {
-                    return HTTP[0].getBody(url);
+                public Reply get(String url, ResponseKind kind) {
+                    return HTTP[0].get(url, kind);
                 }
 
                 @Override
-                public String postJson(String url, String jsonBody) {
-                    return HTTP[0].postJson(url, jsonBody);
+                public Reply post(String url, String jsonBody, ResponseKind kind) {
+                    return HTTP[0].post(url, jsonBody, kind);
                 }
             };
         }

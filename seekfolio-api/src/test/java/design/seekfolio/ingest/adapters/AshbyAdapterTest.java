@@ -1,5 +1,6 @@
 package design.seekfolio.ingest.adapters;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.List;
 
@@ -7,6 +8,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import design.seekfolio.ingest.Board;
 import design.seekfolio.ingest.BoardResult;
+import design.seekfolio.ingest.PoliteHttpClient;
 import design.seekfolio.ingest.RawPosting;
 import design.seekfolio.ingest.SourceUnavailableException;
 import org.junit.jupiter.api.Test;
@@ -40,6 +42,17 @@ class AshbyAdapterTest {
 
     private static BoardResult fetch(StubHttp http) {
         return new AshbyAdapter(http, RawFixtures.CLOCK).fetch(ACME, RawFixtures.NOTHING_KNOWN);
+    }
+
+    @Test
+    void theListIsRequestedUnderTheListCapAndItsSizeIsReported() {
+        String doc = board(design("a"));
+        StubHttp http = StubHttp.empty().serve(URL, doc);
+
+        BoardResult result = fetch(http);
+
+        assertThat(http.kinds()).containsEntry(URL, PoliteHttpClient.ResponseKind.LIST);
+        assertThat(result.listBytes()).isEqualTo(doc.getBytes(StandardCharsets.UTF_8).length);
     }
 
     @Test

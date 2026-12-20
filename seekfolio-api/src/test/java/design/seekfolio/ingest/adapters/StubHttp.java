@@ -34,6 +34,7 @@ public final class StubHttp implements PoliteHttpClient {
     private final Map<String, Function<String, String>> overrides = new HashMap<>();
     private final Map<String, Function<String, String>> postOverrides = new HashMap<>();
     private final List<String> requests = new ArrayList<>();
+    private final Map<String, ResponseKind> kinds = new HashMap<>();
     private final List<String> postBodies = new ArrayList<>();
     private final boolean fixtures;
 
@@ -96,14 +97,24 @@ public final class StubHttp implements PoliteHttpClient {
         return List.copyOf(requests);
     }
 
+    /** The size limit each URL was last requested under. */
+    public Map<String, ResponseKind> kinds() {
+        return Map.copyOf(kinds);
+    }
+
+    private static Reply reply(String body) {
+        return new Reply(body, body == null ? 0 : body.getBytes(java.nio.charset.StandardCharsets.UTF_8).length);
+    }
+
     @Override
-    public String getBody(String url) {
+    public Reply get(String url, ResponseKind kind) {
         requests.add(url);
+        kinds.put(url, kind);
         Function<String, String> over = overrides.get(url);
         if (over != null) {
-            return over.apply(url);
+            return reply(over.apply(url));
         }
-        return read(url, fixtures ? fixtureFor(URI.create(url)) : null);
+        return reply(read(url, fixtures ? fixtureFor(URI.create(url)) : null));
     }
 
     private static String read(String url, String file) {
@@ -119,14 +130,15 @@ public final class StubHttp implements PoliteHttpClient {
     }
 
     @Override
-    public String postJson(String url, String jsonBody) {
+    public Reply post(String url, String jsonBody, ResponseKind kind) {
         requests.add(url);
+        kinds.put(url, kind);
         postBodies.add(jsonBody);
         Function<String, String> over = postOverrides.get(url);
         if (over != null) {
-            return over.apply(jsonBody);
+            return reply(over.apply(jsonBody));
         }
-        return read(url, fixtures ? fixtureFor(URI.create(url)) : null);
+        return reply(read(url, fixtures ? fixtureFor(URI.create(url)) : null));
     }
 
     private static String fixtureFor(URI uri) {

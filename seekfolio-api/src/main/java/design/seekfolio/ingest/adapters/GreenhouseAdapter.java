@@ -52,7 +52,7 @@ public final class GreenhouseAdapter implements SourceAdapter {
             throw new IllegalArgumentException("not a greenhouse board");
         }
         String root = "https://boards-api.greenhouse.io/v1/boards/" + board.token() + "/jobs";
-        JsonNode doc = getBoardDocument(http, root);
+        BoardDocument doc = getBoardDocument(http, root);
         List<JsonNode> all = postingArray(doc.get("jobs"), root);
         Instant now = clock.instant();
 
@@ -82,13 +82,14 @@ public final class GreenhouseAdapter implements SourceAdapter {
             }
             readDetail(board, id, entry, detail.get(), listUpdated).ifPresent(postings::add);
         }
-        return new BoardResult(board, postings, unchanged, failed);
+        return new BoardResult(board, postings, unchanged, failed, doc.bytes());
     }
 
     /** The detail document, or empty when the request failed or the body is not JSON. A closed job answers 404; live.js skips it too. */
     private Optional<JsonNode> fetchDetail(String root, String id) {
         try {
-            return Optional.ofNullable(parse(http.getBody(root + "/" + id + "?pay_transparency=true")));
+            return Optional.ofNullable(parse(http.getBody(root + "/" + id + "?pay_transparency=true",
+                    PoliteHttpClient.ResponseKind.DETAIL)));
         } catch (RuntimeException e) {
             return Optional.empty();
         }

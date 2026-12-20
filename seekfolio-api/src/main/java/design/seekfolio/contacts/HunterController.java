@@ -84,7 +84,7 @@ public class HunterController {
             // PoliteHttpClient carries no headers, so the key goes in the query string (Hunter accepts it
             // there). SourceUnavailableException never includes the URL, so it cannot leak into a log.
             body = client.getBody(SEARCH + "domain=" + enc(domain) + "&department=" + enc("design,hr")
-                    + "&verification_status=valid&limit=10&api_key=" + enc(key));
+                    + "&verification_status=valid&limit=10&api_key=" + enc(key), PoliteHttpClient.ResponseKind.DETAIL);
         } catch (SourceUnavailableException e) {
             int code = e.status();
             if (code == 0) {

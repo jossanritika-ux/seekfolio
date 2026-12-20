@@ -38,7 +38,7 @@ import org.springframework.stereotype.Service;
  * the boards that crawled successfully, and only those, to {@link ClosureSweep}; a failed board is
  * unknown, not gone.
  *
- * <p>Logging: board names, counts and, for the two exception types whose messages are written to
+ * <p>Logging: board names, counts, a near-cap board's list size and limit in bytes and, for the two exception types whose messages are written to
  * carry none, the message. Never a URL, a payload or any posting text.
  */
 @Service
@@ -58,6 +58,8 @@ public class CrawlService {
     private final int maxPostingsPerBoard;
     private final Duration workdayRefresh;
     private final Duration stagger;
+    private final long maxListBytes;
+    private final double sizeWarningRatio;
 
     @Autowired
     public CrawlService(IngestProperties properties, List<SourceAdapter> adapters, Normalizer normalizer,
@@ -81,6 +83,8 @@ public class CrawlService {
         this.maxPostingsPerBoard = properties.maxPostingsPerBoard();
         this.workdayRefresh = Duration.ofDays(properties.workdayRefreshDays());
         this.stagger = properties.schedule().stagger();
+        this.maxListBytes = properties.http().maxListResponseSize().toBytes();
+        this.sizeWarningRatio = properties.http().sizeWarningRatio();
     }
 
     /** Crawls every board in turn, one after another with a short pause between them, and records the outcome. */
@@ -102,6 +106,9 @@ public class CrawlService {
                 LOG.info("crawled {}: read={} normalized={} skipped={} withPay={} withCountry={} detailFailed={}",
                         q.source(), q.read(), q.normalized(), q.skipped(), q.withPay(), q.withCountry(),
                         q.detailFailed());
+                if (q.nearCap()) {
+                    LOG.warn("board {} list response is {} bytes, limit {}", q.source(), q.listBytes(), maxListBytes);
+                }
             } catch (RuntimeException e) {
                 failed.add(board.source());
                 LOG.warn("board {} failed: {}", board.source(), describe(e));
@@ -156,8 +163,10 @@ public class CrawlService {
 
         int withPay = (int) stored.stream().filter(j -> j.salary() != null).count();
         int withCountry = (int) stored.stream().filter(j -> j.country() != null).count();
+        boolean nearCap = result.listBytes() > maxListBytes * sizeWarningRatio;
         return new BoardQuality(board.source(), read.size(), stored.size(), read.size() - stored.size(), withPay,
-                withCountry, result.failedSourceJobIds().size(), read.isEmpty() && seen.isEmpty(), false);
+                withCountry, result.failedSourceJobIds().size(), read.isEmpty() && seen.isEmpty(), false,
+                result.listBytes(), nearCap);
     }
 
     /**

@@ -66,8 +66,9 @@ BoardResult fetch(Board board, KnownPostings known);
 Look at `adapters/GreenhouseAdapter.java` first — it is the simplest of the
 four and shows every rule below in practice. Then:
 
-1. **Every request goes through `PoliteHttpClient`** (`getBody`/`postJson`),
-   never `java.net.http` or any other HTTP class directly — an ArchUnit rule
+1. **Every request goes through `PoliteHttpClient`** (`get`/`post`, or the `getBody`/`postJson`
+   shortcuts), and every call names a `ResponseKind`: `LIST` for the board's own
+   list (the 32 MB cap), `DETAIL` for anything else (the 2 MB cap). Never `java.net.http` or any other HTTP class directly — an ArchUnit rule
    fails the build if an adapter bypasses it.
 2. **Never fetch a URL the payload supplies.** A source's own response may
    contain a URL (Greenhouse's `absolute_url`, a Workday `externalPath`);

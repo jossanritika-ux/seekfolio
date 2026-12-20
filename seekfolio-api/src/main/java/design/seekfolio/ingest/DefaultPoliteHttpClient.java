@@ -49,8 +49,10 @@ import org.springframework.stereotype.Component;
  *       {@code Host}. There is no second lookup.</li>
  *   <li><strong>Redirects are followed by hand</strong>, at most {@code maxRedirects}, each hop
  *       through the same checks.</li>
- *   <li><strong>Bounded.</strong> Connect and total timeouts, a response size limit enforced while
- *       reading.</li>
+ *   <li><strong>Bounded.</strong> Connect and total timeouts, and a response size limit enforced while
+ *       reading. There are two limits and the caller names which applies
+ *       ({@link ResponseKind}): the big one only for the list of a board, the small one for
+ *       everything else.</li>
  *   <li><strong>Polite.</strong> A token bucket per host, exponential back-off with jitter on
  *       429 and 5xx (honouring a capped {@code Retry-After}), a circuit breaker per host, and
  *       robots.txt per host, cached.</li>
@@ -95,7 +97,7 @@ public class DefaultPoliteHttpClient implements PoliteHttpClient {
         }
     }
 
-    private record Response(int status, String location, Long retryAfterSeconds, String body) {
+    private record Response(int status, String location, Long retryAfterSeconds, String body, int bytes) {
     }
 
     /** The server's answer broke the protocol, as opposed to not arriving. */
@@ -123,7 +125,8 @@ public class DefaultPoliteHttpClient implements PoliteHttpClient {
     private final IngestProperties.Http limits;
     private final Clock clock;
     private final Wiring wiring;
-    private final int maxBody;
+    private final int maxListBody;
+    private final int maxDetailBody;
     private final Map<String, Bucket> buckets = new HashMap<>();
     private final Map<String, Circuit> circuits = new HashMap<>();
     private final Map<String, Robots> robots = new HashMap<>();
@@ -139,7 +142,12 @@ public class DefaultPoliteHttpClient implements PoliteHttpClient {
         this.limits = limits;
         this.clock = clock;
         this.wiring = wiring;
-        this.maxBody = (int) Math.min(limits.maxResponseSize().toBytes(), Integer.MAX_VALUE - 8);
+        this.maxListBody = capBytes(limits.maxListResponseSize());
+        this.maxDetailBody = capBytes(limits.maxDetailResponseSize());
+    }
+
+    private static int capBytes(org.springframework.util.unit.DataSize size) {
+        return (int) Math.min(size.toBytes(), Integer.MAX_VALUE - 8);
     }
 
     /**
@@ -165,22 +173,24 @@ public class DefaultPoliteHttpClient implements PoliteHttpClient {
     }
 
     @Override
-    public String getBody(String url) {
-        return request("GET", url, null);
+    public Reply get(String url, ResponseKind kind) {
+        return request("GET", url, null, kind);
     }
 
     @Override
-    public String postJson(String url, String jsonBody) {
-        return request("POST", url, jsonBody);
+    public Reply post(String url, String jsonBody, ResponseKind kind) {
+        return request("POST", url, jsonBody, kind);
     }
 
     // ---- request flow -------------------------------------------------------------------------
 
-    private String request(String method, String url, String body) {
-        return follow(method, parse(url), body, true).body();
+    private Reply request(String method, String url, String body, ResponseKind kind) {
+        int cap = kind == ResponseKind.LIST ? maxListBody : maxDetailBody;
+        Response response = follow(method, parse(url), body, true, cap);
+        return new Reply(response.body(), response.bytes());
     }
 
-    private Response follow(String firstMethod, URI first, String firstBody, boolean honourRobots) {
+    private Response follow(String firstMethod, URI first, String firstBody, boolean honourRobots, int cap) {
         String method = firstMethod;
         String body = firstBody;
         URI uri = first;
@@ -189,7 +199,7 @@ public class DefaultPoliteHttpClient implements PoliteHttpClient {
             if (honourRobots && !robotsFor(host).allows(pathAndQuery(uri))) {
                 throw SourceUnavailableException.refused(host);
             }
-            Response response = attempts(method, uri, body, host);
+            Response response = attempts(method, uri, body, host, cap);
             int status = response.status();
             if (status >= 200 && status < 300) {
                 return response;
@@ -213,13 +223,13 @@ public class DefaultPoliteHttpClient implements PoliteHttpClient {
     }
 
     /** One logical request: rate limit, circuit, and retries with back-off on 429 and 5xx. */
-    private Response attempts(String method, URI uri, String body, String host) {
+    private Response attempts(String method, URI uri, String body, String host, int cap) {
         for (int attempt = 0;; attempt++) {
             circuitBeforeAttempt(host);
             Response response;
             try {
                 acquireToken(host);
-                response = exchange(method, uri, body, host);
+                response = exchange(method, uri, body, host, cap);
             } catch (MalformedResponse e) {
                 circuitFailure(host);
                 throw SourceUnavailableException.unreadable(host);
@@ -321,7 +331,7 @@ public class DefaultPoliteHttpClient implements PoliteHttpClient {
      */
     private Robots fetchRobots(String host, long now) {
         try {
-            Response response = follow("GET", parse("https://" + host + "/robots.txt"), null, false);
+            Response response = follow("GET", parse("https://" + host + "/robots.txt"), null, false, maxDetailBody);
             return new Robots(RobotsRules.parse(response.body()), now + limits.robotsTtl().toMillis());
         } catch (SourceUnavailableException e) {
             if (e.status() >= 400 && e.status() < 500 && e.status() != 429) {
@@ -403,7 +413,7 @@ public class DefaultPoliteHttpClient implements PoliteHttpClient {
 
     // ---- the exchange -------------------------------------------------------------------------
 
-    private Response exchange(String method, URI uri, String body, String host) throws IOException {
+    private Response exchange(String method, URI uri, String body, String host, int cap) throws IOException {
         long deadline = System.nanoTime() + limits.totalTimeout().toNanos();
         InetAddress[] addresses = resolve(host);
         Socket plain = connect(addresses);
@@ -418,7 +428,7 @@ public class DefaultPoliteHttpClient implements PoliteHttpClient {
             OutputStream out = tls.getOutputStream();
             out.write(requestBytes(method, uri, body, host));
             out.flush();
-            return readResponse(new BufferedInputStream(new DeadlineStream(tls, deadline), 8192), host);
+            return readResponse(new BufferedInputStream(new DeadlineStream(tls, deadline), 8192), host, cap);
         } catch (IOException | RuntimeException e) {
             closeQuietly(plain);
             throw e;
@@ -525,7 +535,7 @@ public class DefaultPoliteHttpClient implements PoliteHttpClient {
 
     // ---- reading the answer -------------------------------------------------------------------
 
-    private Response readResponse(InputStream in, String host) throws IOException {
+    private Response readResponse(InputStream in, String host, int cap) throws IOException {
         int status;
         Map<String, String> headers;
         do {
@@ -536,25 +546,25 @@ public class DefaultPoliteHttpClient implements PoliteHttpClient {
         String location = headers.get("location");
         Long retryAfter = retryAfterSeconds(headers.get("retry-after"));
         if (status < 200 || status >= 300) {
-            return new Response(status, location, retryAfter, ""); // the body of an error is never needed
+            return new Response(status, location, retryAfter, "", 0); // the body of an error is never needed
         }
         String encoding = headers.get("content-encoding");
         if (encoding != null && !encoding.isBlank() && !"identity".equalsIgnoreCase(encoding.strip())) {
             throw new MalformedResponse();
         }
         if (status == 204) {
-            return new Response(status, location, retryAfter, "");
+            return new Response(status, location, retryAfter, "", 0);
         }
         byte[] body;
         String transfer = headers.get("transfer-encoding");
         if (transfer != null && transfer.toLowerCase(Locale.ROOT).contains("chunked")) {
-            body = readChunked(in, host);
+            body = readChunked(in, host, cap);
         } else if (headers.containsKey("content-length")) {
-            body = readFixed(in, host, contentLength(headers.get("content-length")));
+            body = readFixed(in, host, contentLength(headers.get("content-length")), cap);
         } else {
-            body = readToEnd(in, host);
+            body = readToEnd(in, host, cap);
         }
-        return new Response(status, location, retryAfter, new String(body, StandardCharsets.UTF_8));
+        return new Response(status, location, retryAfter, new String(body, StandardCharsets.UTF_8), body.length);
     }
 
     private static int statusOf(String statusLine) throws IOException {
@@ -628,8 +638,8 @@ public class DefaultPoliteHttpClient implements PoliteHttpClient {
         }
     }
 
-    private byte[] readFixed(InputStream in, String host, long length) throws IOException {
-        if (length > maxBody) {
+    private static byte[] readFixed(InputStream in, String host, long length, int cap) throws IOException {
+        if (length > cap) {
             throw SourceUnavailableException.tooLarge(host);
         }
         byte[] body = in.readNBytes((int) length);
@@ -639,11 +649,11 @@ public class DefaultPoliteHttpClient implements PoliteHttpClient {
         return body;
     }
 
-    private byte[] readToEnd(InputStream in, String host) throws IOException {
+    private static byte[] readToEnd(InputStream in, String host, int cap) throws IOException {
         ByteArrayOutputStream body = new ByteArrayOutputStream();
         byte[] buffer = new byte[8192];
         for (int n; (n = in.read(buffer)) >= 0; ) {
-            if (body.size() + n > maxBody) {
+            if (body.size() + n > cap) {
                 throw SourceUnavailableException.tooLarge(host);
             }
             body.write(buffer, 0, n);
@@ -651,7 +661,7 @@ public class DefaultPoliteHttpClient implements PoliteHttpClient {
         return body.toByteArray();
     }
 
-    private byte[] readChunked(InputStream in, String host) throws IOException {
+    private static byte[] readChunked(InputStream in, String host, int cap) throws IOException {
         ByteArrayOutputStream body = new ByteArrayOutputStream();
         while (true) {
             String sizeLine = readLine(in);
@@ -671,7 +681,7 @@ public class DefaultPoliteHttpClient implements PoliteHttpClient {
                 }
                 return body.toByteArray();
             }
-            if (body.size() + size > maxBody) {
+            if (body.size() + size > cap) {
                 throw SourceUnavailableException.tooLarge(host);
             }
             byte[] chunk = in.readNBytes((int) size);

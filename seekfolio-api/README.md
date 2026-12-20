@@ -42,13 +42,16 @@ see the root README's Secrets section.
 | `seekfolio.contacts.hunter-api-key` | *(empty, from `HUNTER_API_KEY`)* | never logged, never returned |
 | `seekfolio.ingest.max-postings-per-board` | `2000` | per-board cap per crawl; the rest are counted as skipped, not fetched |
 | `seekfolio.ingest.workday-refresh-days` | `7` | a Workday posting (no change stamp from its source) is re-fetched once its stored raw payload is this old |
-| `seekfolio.ingest.http.*` | see `application.yml` | every limit of the polite HTTP client: timeouts, response size cap, requests/second, retries, backoff, circuit breaker, redirect cap, robots.txt TTLs |
+| `seekfolio.ingest.http.*` | see `application.yml` | every limit of the polite HTTP client: timeouts, the two response size caps below, requests/second, retries, backoff, circuit breaker, redirect cap, robots.txt TTLs |
+| `seekfolio.ingest.http.max-list-response-size` | `32MB` | longest answer to a board's **list** request (Greenhouse/Ashby/Lever GET, Workday list POST). Ashby and Lever lists carry every posting's full text: on 2026-12-20 OpenAI measured 14.9 MB, Airwallex 8.4 MB, Palantir 6.2 MB. The adapter states `ResponseKind.LIST` at the call site |
+| `seekfolio.ingest.http.max-detail-response-size` | `2MB` | longest answer to every other request (a posting's detail, robots.txt, Hunter); `ResponseKind.DETAIL`. There is no request without a kind, so no adapter can silently get the big cap |
+| `seekfolio.ingest.http.size-warning-ratio` | `0.5` | a board whose list response is larger than this share of the list cap is flagged `nearCap` in its `BoardQuality` and logged once (board, bytes, limit; nothing else), so the cap is raised before the board starts failing |
 | `seekfolio.ingest.closure.required-crawls` | `3` | a posting is closed after this many consecutive successful crawls of its board without seeing it |
 | `seekfolio.ingest.closure.empty-answer-min-open` | `1` | a board that lists zero postings while at least this many are stored open is treated as a failed read, not a real closure signal |
 | `seekfolio.ingest.schedule.enabled` | `false` | master switch for the in-app timer; **off means nothing ever reaches the network**, which is why tests and a fresh `make run` are silent by default. The intended production use is the external scheduler with crawl mode (below), not this timer |
 | `seekfolio.ingest.schedule.interval` / `.initial-delay` / `.stagger` | `PT6H` / `PT1M` / `PT2S` | cadence and start delay of the in-app timer (only when `enabled`; it is 6 hours, the same cadence the external scheduler is meant to run crawl mode at) and per-board stagger within one crawl |
 | `seekfolio.mode` (env `SEEKFOLIO_MODE`) | `serve` | `serve` is the web API. `crawl` starts no web server and no in-app timer, runs one crawl and exits (`make crawl`); anything else refuses to start |
-| `seekfolio.ingest.boards` | 24 entries (22 non-Workday + 2 Workday) | the configured source boards; must equal `fixtures/boards.json`, generated from `live.js`'s `BOARDS` — `BoardConfigurationTest` enforces this so the two never drift apart |
+| `seekfolio.ingest.boards` | 56 entries (22 from `live.js` + 32 more verified by `make probe-boards` on 2026-12-20 + 2 Workday) | the configured source boards. Every board of `fixtures/boards.json` (generated from `live.js`'s `BOARDS`) must be present with the same provider, token and company, no board may appear twice, and the extras are pinned by name: `BoardConfigurationTest` enforces all three. The extra companies have no entry in `live.js` `DOMAINS`, so the frontend shows their initials |
 
 ## The `/api/jobs` contract
 
@@ -118,15 +121,19 @@ An empty database answers `200` with `"jobs": []` and `"fetchedAt": null`
   and robots.txt honoured per host (cached; an unreachable robots.txt is
   treated as disallow for an hour, not as allow).
 - **CORS.** `/api/jobs` allows exactly one configured origin, GET only.
-- **Response size.** `DefaultPoliteHttpClient` cuts a body off at
-  `seekfolio.ingest.http.max-response-size` (5 MB) while reading it, or refuses
-  it at once when it announces a larger length; a multi-megabyte stream is not
-  buffered (`PoliteHttpClientTest`).
+- **Response size.** `DefaultPoliteHttpClient` holds every response to one of
+  two caps, chosen by the caller: `seekfolio.ingest.http.max-list-response-size`
+  (32 MB) for a board's list, `max-detail-response-size` (2 MB) for everything
+  else. A body over its cap is cut off while it is being read, or refused at
+  once when it announces a larger length; an oversized stream is not buffered
+  (`PoliteHttpClientTest`, which also reads a 15 MB Ashby list through the real
+  adapter and refuses one just over 32 MB). The message names the host only.
 - **Untrusted JSON.** Every mapper in the application comes from
   `shared.JacksonConfig`: default typing off and unsafe polymorphic base types
   blocked (a document cannot name a class), unknown properties skipped and never
   bound, and explicit limits on nesting depth (100), string length (5 MB), name
-  and number length and document length (`JacksonHardeningTest`; an ArchUnit rule
+  and number length and document length (40 MB, above the 32 MB list cap so a
+  legitimate list is read whole; `JacksonHardeningTest`; an ArchUnit rule
   forbids any other `new ObjectMapper`).
 - **Error responses.** `shared.ApiErrorAdvice` answers an unhandled failure with
   `{"error":"internal_error"}` and logs only the exception class: no stack
@@ -212,3 +219,17 @@ crawl mode every 6 hours: the application started with `SEEKFOLIO_MODE=crawl`
 and the `SEEKFOLIO_DB_*` variables set, a non-zero exit code counting as a
 failed run. Overlapping runs are harmless: the advisory lock skips the later
 one.
+
+## Backlog / Future
+
+- **Streaming parse.** A list is read whole into memory (the bytes, the text,
+  then the JSON tree), which is why the list cap needs headroom in the heap: a
+  14.9 MB list is several times that while it is parsed. Parsing the list as a
+  stream, one posting at a time, would keep memory flat and make the list cap a
+  politeness limit rather than a memory one.
+- **Adaptive per-board caps via the future board registry.** Today two global
+  caps apply and `nearCap` tells the owner when a board is outgrowing the list
+  cap. Once boards live in a registry (not `application.yml`), each board can
+  carry its own cap, learned from the sizes `BoardQuality.listBytes` records
+  (for example the largest recent size plus headroom), so one huge board no
+  longer raises the limit for all of them.

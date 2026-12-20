@@ -41,7 +41,8 @@ public final class AshbyAdapter implements SourceAdapter {
             throw new IllegalArgumentException("not an ashby board");
         }
         String url = "https://api.ashbyhq.com/posting-api/job-board/" + board.token();
-        List<JsonNode> jobs = postingArray(getBoardDocument(http, url).get("jobs"), url);
+        BoardDocument document = getBoardDocument(http, url);
+        List<JsonNode> jobs = postingArray(document.get("jobs"), url);
         Instant now = clock.instant();
         List<RawPosting> postings = new ArrayList<>();
         for (JsonNode j : jobs) {
@@ -69,6 +70,6 @@ public final class AshbyAdapter implements SourceAdapter {
                     CountryResolver.resolve(text(j.path("address").path("postalAddress"), "addressCountry")).orElse(null),
                     rawPayload(j)));
         }
-        return new BoardResult(board, postings, List.of(), List.of());
+        return new BoardResult(board, postings, List.of(), List.of(), document.bytes());
     }
 }

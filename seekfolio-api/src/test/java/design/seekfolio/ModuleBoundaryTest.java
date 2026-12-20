@@ -51,13 +51,14 @@ class ModuleBoundaryTest {
                 .check(PRODUCTION_CLASSES);
     }
 
-    /** Contacts reaches the network through the {@code PoliteHttpClient} interface and no other ingest class but its exception. */
+    /** Contacts reaches the network through the {@code PoliteHttpClient} interface and no other ingest class but its exception and the size-limit kind it names. */
     @Test
     void contactsMayOnlyUseTheIngestHttpInterface() {
         noClasses()
                 .that().resideInAPackage("design.seekfolio.contacts..")
                 .should().dependOnClassesThat(resideInAPackage("design.seekfolio.ingest..")
                         .and(not(equivalentTo(PoliteHttpClient.class)))
+                        .and(not(equivalentTo(PoliteHttpClient.ResponseKind.class)))
                         .and(not(equivalentTo(SourceUnavailableException.class))))
                 .orShould().dependOnClassesThat().resideInAnyPackage("design.seekfolio.jobs..", "java.net.http..",
                         "org.springframework.web.client..", "org.apache.hc..", "okhttp3..")
