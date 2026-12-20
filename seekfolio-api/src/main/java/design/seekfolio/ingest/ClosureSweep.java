@@ -29,7 +29,8 @@ import org.springframework.stereotype.Component;
  * empty answer is more likely a broken source than a company that closed every role. A held crawl
  * does not count towards the {@code requiredCrawls}.
  *
- * <p>Closed postings are never deleted; a later sighting reopens them (see
+ * <p>Closed postings are deleted only by {@link RetentionService}, 60 days after closing by default;
+ * until then a later sighting reopens them (see
  * {@link JobRepository#upsertAll}). Logging: board names and counts only.
  */
 @Component

@@ -86,6 +86,11 @@ seekfolio:
       required-crawls: 3
       # A board that lists nothing while this many open postings are stored is not swept (suspect source).
       empty-answer-min-open: 1
+    retention:
+      # A posting closed more than this many days ago is deleted, with its raw payload, at the end of
+      # each crawl (ingest.RetentionService). Open postings are never deleted. 0 keeps closed postings
+      # for ever; a negative number stops the start-up. Env: SEEKFOLIO_INGEST_RETENTION_CLOSED_DAYS.
+      closed-days: 60
     # Which postings are kept, decided by title. A posting is kept when it fits ANY enabled family: one of
     # the family's `include` regular expressions finds a match in the title and none of its `exclude` ones
     # does. Expressions are Java regexes, matched case-insensitively and unanchored (so `sales` fits

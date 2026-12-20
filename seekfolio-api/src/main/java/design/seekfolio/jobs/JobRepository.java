@@ -96,4 +96,13 @@ public interface JobRepository {
      *               every later sweep.
      */
     void closeNotSeenSince(String source, Instant cutoff);
+
+    /**
+     * Deletes postings closed before {@code cutoff}, with their raw payloads ({@code job_raw} rows go
+     * with the posting), {@code batchSize} postings per statement. An open posting
+     * ({@code closed_at IS NULL}) is never deleted, whatever its age.
+     *
+     * @return how many postings were deleted
+     */
+    int deleteClosedBefore(Instant cutoff, int batchSize);
 }

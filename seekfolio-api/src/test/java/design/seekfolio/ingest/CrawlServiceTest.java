@@ -94,6 +94,11 @@ class CrawlServiceTest {
         public void closeNotSeenSince(String source, Instant cutoff) {
             closedBefore.put(source, cutoff);
         }
+
+        @Override
+        public int deleteClosedBefore(Instant cutoff, int batchSize) {
+            return 0;
+        }
     }
 
     private static final class MemoryRaw implements JobRawStore {
