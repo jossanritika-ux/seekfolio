@@ -1,6 +1,8 @@
 // Company logos for the monogram box. Initials stay underneath as the fallback.
 // Sample companies are fictional, so their marks are simple original shapes drawn here.
 // Live companies use the site's public icon from Google's favicon service (only the company domain is requested).
+import { plainHostname } from "./job-fields.js";
+
 const MARKS = {
   "Tidepool Labs": ["#0E7C86", '<path d="M8 20q6-8 12 0t12 0M8 28q6-8 12 0t12 0" fill="none" stroke="#fff" stroke-width="3.5" stroke-linecap="round"/>'],
   "Kestrel Works": ["#B4532A", '<path d="M7 15l13 6 13-6-9 13-4-4-4 4z" fill="#fff"/>'],
@@ -19,8 +21,9 @@ const MARKS = {
 };
 const DOMAINS = { Figma: "figma.com", Airbnb: "airbnb.com", Duolingo: "duolingo.com", Asana: "asana.com", Pinterest: "pinterest.com", Reddit: "reddit.com", Linear: "linear.app", Ramp: "ramp.com", Notion: "notion.so", Spotify: "spotify.com", Salesforce: "salesforce.com", Stripe: "stripe.com", Databricks: "databricks.com", Cloudflare: "cloudflare.com", Discord: "discord.com", Instacart: "instacart.com", Lyft: "lyft.com", Dropbox: "dropbox.com", GitLab: "gitlab.com", Coinbase: "coinbase.com", Anthropic: "anthropic.com", Datadog: "datadoghq.com", MongoDB: "mongodb.com", Expedia: "expedia.com" };
 
-export function logoImg(company) {
-  const m = MARKS[company], d = DOMAINS[company];
+// `domain` is the API's logoDomain for the job (optional); the DOMAINS table is the fallback.
+export function logoImg(company, domain) {
+  const m = MARKS[company], d = plainHostname(domain) || DOMAINS[company];
   if (m) return `<img src="data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40"><rect width="40" height="40" fill="${m[0]}"/>${m[1]}</svg>`)}" alt="">`;
   if (d) return `<img class="remote" src="https://www.google.com/s2/favicons?domain=${d}&sz=128" alt="" referrerpolicy="no-referrer">`;
   return "";
