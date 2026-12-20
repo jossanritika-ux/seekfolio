@@ -190,8 +190,12 @@ function build(companies) {
   state.queue = companies.map((_, i) => i);
 
   // Reset lands here too, so it returns to the seeded state rather than an empty tank.
-  if (still.matches) renderDiagram();
-  else seedTank();
+  if (still.matches) {
+    renderDiagram();
+  } else {
+    seedTank();
+    seedOffers();
+  }
 }
 
 // Admits one job into the tank. With no argument it enters from below the floor, which is
@@ -270,18 +274,12 @@ function seedTank(count = 15) {
 
 // ---- absorption and emission -----------------------------------------------------------------
 
-function emitOffer(row) {
-  const { width, roofHeight } = measure();
-  const kind = pickKind();
-  const title = row.titles && row.titles.length ? row.titles[Math.floor(Math.random() * row.titles.length)] : "";
-  const offer = createOffer({
-    id: `offer-${state.seq++}`,
-    kind,
-    title,
-    company: row.company,
-    x: width / 2 + (Math.random() - 0.5) * 90,
-    y: roofHeight,
-  });
+// Builds an offer and its card. `age` lets a seeded offer start part-way through its life,
+// so it keeps rising and fades out on the same clock as an emitted one.
+function addOffer({ kind, title, company, x, y, age = 0 }) {
+  const offer = createOffer({ id: `offer-${state.seq++}`, kind, title, company, x, y });
+  offer.age = age;
+  offer.opacity = Math.max(0, 1 - age / OFFER_LIFE);
   state.offers.push(offer);
 
   const card = document.createElement("div");
@@ -290,13 +288,51 @@ function emitOffer(row) {
   k.className = "kind t-label-mono";
   k.textContent = kind; // text, never markup
   const rest = document.createElement("span");
-  rest.textContent = [title, row.company].filter(Boolean).join(" · ");
+  rest.textContent = [title, company].filter(Boolean).join(" · ");
   card.append(k, rest);
   roof.append(card);
   state.offerNodes.set(offer.id, card);
+  return offer;
+}
 
+const titleFor = (row) =>
+  row.titles && row.titles.length ? row.titles[Math.floor(Math.random() * row.titles.length)] : "";
+
+function emitOffer(row) {
+  const { width, roofHeight } = measure();
+  const offer = addOffer({
+    kind: pickKind(),
+    title: titleFor(row),
+    company: row.company,
+    x: width / 2 + (Math.random() - 0.5) * 90,
+    y: roofHeight,
+  });
+  // absorbedCount is incremented by absorbReached, where the absorption actually happens —
+  // counting it here too would double every transit.
   // Announce it, so the output is not visual-only.
   liveEl.textContent = offerLabel(offer);
+}
+
+// The "out" half of the metaphor has to be legible on first paint too, so a couple of offers
+// have already risen above the portal before anything has completed a transit. Their age is
+// derived from how far they have travelled, so they expire on the normal clock and are
+// replaced by emitted ones instead of lingering. They are not announced (nothing just
+// happened) and deliberately do not touch absorbedCount — nothing was actually absorbed.
+function seedOffers() {
+  const { width, roofHeight } = measure();
+  const picks = state.companies.slice(0, 2);
+  picks.forEach((row, i) => {
+    const y = roofHeight * (i === 0 ? 0.34 : 0.62);
+    addOffer({
+      kind: i === 0 ? "Offer" : "Interview",
+      title: titleFor(row),
+      company: row.company,
+      x: width / 2 + (i === 0 ? -64 : 58),
+      y,
+      age: (roofHeight - y) / 54, // the same rise speed stepOffers uses
+    });
+  });
+  draw();
 }
 
 function absorbReached() {
@@ -375,8 +411,26 @@ function setRunning(on) {
   state.running = on;
   if (on) start();
   else stop();
-  const btn = document.querySelector('[data-lab="start"]');
-  if (btn) btn.textContent = on ? "Pause" : "Start";
+  const btn = document.querySelector('[data-lab="run"]');
+  if (!btn) return;
+  if (still.matches) {
+    // Nothing to pause or resume: the loop never starts under reduced motion, so a live
+    // control here would be a lie.
+    btn.textContent = "Animation off";
+    btn.disabled = true;
+    btn.setAttribute("aria-pressed", "true");
+    return;
+  }
+  btn.disabled = false;
+  btn.textContent = on ? "Pause" : "Resume";
+  // "pressed" reads as the pause being engaged, so it is true while the sim is halted.
+  btn.setAttribute("aria-pressed", String(!on));
+}
+
+// The page runs on load, so this is the one place that decides it. Gated on reduced motion
+// rather than bolted in front of it: with motion reduced nothing starts at all.
+function autoRun() {
+  setRunning(!still.matches);
 }
 
 // ---- reduced motion: a static, legible diagram --------------------------------------------
@@ -445,6 +499,7 @@ async function setSource(source) {
     state.source = "fake";
     build(fakeCompanies());
     say(`Fake data: ${state.companies.length} sample companies feeding the portal.`);
+    autoRun();
     return;
   }
   say("Loading /api/jobs…");
@@ -457,11 +512,13 @@ async function setSource(source) {
     state.source = "real";
     build(rows);
     say(`Real data: ${rows.length} companies with postings in the last 7 days.`);
+    autoRun();
   } catch (err) {
     // Never leave a blank stage: fall back to fake data and say so out loud.
     state.source = "fake";
     build(fakeCompanies());
     say(`Could not load real jobs (${err.message}). Showing fake data instead.`);
+    autoRun();
   }
 }
 
@@ -471,7 +528,7 @@ document.addEventListener("click", (e) => {
   const control = e.target.closest("[data-lab]");
   if (control) {
     const action = control.dataset.lab;
-    if (action === "start") setRunning(!state.running);
+    if (action === "run") setRunning(!state.running);
     else if (action === "reset") setSource(state.source);
     else if (action === "goo") {
       state.goo = !state.goo;
