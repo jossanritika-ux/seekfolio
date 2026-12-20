@@ -236,8 +236,21 @@ direct port of the corresponding function in `live.js:SOURCES`, including its
 discipline of treating all posting content as untrusted text.
 
 Greenhouse's list→detail N+1 is forced by their API. Server-side it is mitigated
-by only fetching detail for postings that are new or whose `content_hash`
-changed, so steady-state crawls are nearly free.
+by only fetching detail for postings that are new or whose `source_updated_at`
+— the source's own last-modified stamp, read from the list response — is newer
+than the stored one. Steady-state crawls then cost one list request per board.
+
+**This gate cannot be `content_hash`.** An earlier draft of this section said it
+was, which is circular and unimplementable: `content_hash` covers
+`description_text`, and `description_text` exists only in the *detail*
+response, so computing the hash would require the very fetch the hash was meant
+to skip. The two columns do different jobs — `source_updated_at` decides
+whether to **fetch**, `content_hash` decides whether to **write**.
+
+Greenhouse already supplies `updated_at` in its list payload (`live.js:83`
+reads it today as a fallback for `posted`), so the gate needs no extra request.
+Where a source supplies no such stamp, `source_updated_at` is null and that
+source degrades to fetching detail every crawl — correct, just not cheap.
 
 ### 5.2 Schema
 
@@ -245,7 +258,7 @@ changed, so steady-state crawls are nearly free.
 
 | Column | Notes |
 |---|---|
-| `id` | surrogate PK |
+| `id` | PK — the site's own `gh-`/`as-`/`lv-` identifier, **not** a generated surrogate; see below |
 | `source`, `source_job_id` | unique together |
 | `company`, `title`, `location`, `workplace` | normalized text |
 | `foreign_only` | boolean; role listed only outside the US |
@@ -254,8 +267,18 @@ changed, so steady-state crawls are nearly free.
 | `url` | https only, else empty |
 | `description_text` | plain text, HTML stripped |
 | `salary_min`, `salary_max`, `salary_currency` | nullable |
+| `source_updated_at` | nullable; the source's own last-modified stamp, gates the detail fetch (§5.1) |
 | `content_hash` | skips no-op writes |
 | `first_seen_at`, `last_seen_at`, `closed_at` | lifecycle |
+
+**`id` is data, not a surrogate.** An earlier draft of this table called it a
+surrogate PK. It cannot be one: `id` is the exact string `live.js` produces
+today, and users' `localStorage` (`S.liveSaved`, `S.jobState`, `S.opened`,
+`S.apps`) is keyed on it, so it must stay byte-identical or every existing
+user's saved jobs and application history silently detach. Ingestion supplies
+it; the database never generates it. A surrogate would not replace this column,
+only add a join beside it — and later tables reference the same identifier the
+frontend already holds.
 
 **`posted_precision` is not optional.** Some sources give a date with no time.
 `recent()` at `live.js:313` already handles this correctly — date-only postings
