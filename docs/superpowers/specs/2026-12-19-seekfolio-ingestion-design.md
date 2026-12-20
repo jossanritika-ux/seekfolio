@@ -527,8 +527,14 @@ because it decides whether the alternatives below are in scope at all:
   genuine free tiers that scale to zero, cheaper than Aurora at low traffic, at
   the cost of a third-party dependency rather than one AWS account.
 
-**Open question for the owner.** Until answered, this section assumes AWS and
-treats Neon/Supabase as noted-but-not-selected.
+**Answered (2026-12-20).** AWS is not required to start: launch scale is
+~1,000 users/day, budget is tight, and the owner is fine with a cloud-hosted
+managed Postgres (Neon or Supabase) rather than AWS. AWS remains the
+anticipated path if/when traffic or scale require migrating later — this
+section's topology is kept for that point, not discarded. Until that
+migration, treat Neon/Supabase (real PostgreSQL, free tier scaling to zero)
+as the selected database, and everything in §8a that assumes AWS-only
+services (Secrets Manager, RDS/Aurora specifics) is deferred, not built.
 
 **Aurora DSQL is deliberately excluded.** It is PostgreSQL-*compatible* rather
 than PostgreSQL: no extensions, a reduced SQL surface, optimistic concurrency,
