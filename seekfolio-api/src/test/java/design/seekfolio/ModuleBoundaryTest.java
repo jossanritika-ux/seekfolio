@@ -9,8 +9,12 @@ import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 
 /**
  * Spec §3: the {@code ingest} -> {@code jobs} dependency is one-way, and that
- * is enforced mechanically rather than by convention. This passes trivially
- * today and fails the moment someone reverses the dependency.
+ * is enforced mechanically rather than by convention. It fails the moment
+ * someone reverses the dependency.
+ *
+ * <p>No {@code allowEmptyShould(true)}: {@code design.seekfolio.jobs} now holds
+ * real classes, so the rule has something to check and an empty match would mean
+ * the package had vanished — which is worth failing on, not tolerating.
  */
 class ModuleBoundaryTest {
 
@@ -24,7 +28,6 @@ class ModuleBoundaryTest {
                 .that().resideInAPackage("design.seekfolio.jobs..")
                 .should().dependOnClassesThat().resideInAPackage("design.seekfolio.ingest..")
                 .because("ingest depends on jobs, never the reverse")
-                .allowEmptyShould(true)
                 .check(PRODUCTION_CLASSES);
     }
 }

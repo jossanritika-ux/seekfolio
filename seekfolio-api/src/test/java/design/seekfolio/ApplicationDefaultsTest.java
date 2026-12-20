@@ -58,6 +58,14 @@ class ApplicationDefaultsTest {
     }
 
     @Test
+    void flywayRunsAtStartupInProduction() {
+        assertThat(resolver.getProperty("spring.flyway.enabled"))
+                .as("spec §8a: migrations run at startup — the test profile disables this, "
+                        + "so nothing else covers the production value")
+                .isEqualTo("true");
+    }
+
+    @Test
     void serverPortIsFixedAt8081() {
         assertThat(resolver.getProperty("server.port")).isEqualTo("8081");
     }

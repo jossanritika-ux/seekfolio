@@ -1,0 +1,138 @@
+package design.seekfolio.jobs;
+
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.time.Instant;
+import java.util.HexFormat;
+
+/**
+ * The canonical representation of one job posting.
+ *
+ * <p>{@code id} is the string the site already uses — {@code gh-<token>-<id>},
+ * {@code as-<token>-<id>}, {@code lv-<token>-<id>}. Users' {@code localStorage}
+ * keys off it, so it is data, not a generated surrogate, and must stay
+ * byte-identical to what {@code live.js} produces today.
+ *
+ * <p>{@code descriptionText} is untrusted source text with HTML stripped. It is
+ * plain text everywhere, never markup, and never reaches a log.
+ *
+ * @param source          board identifier, unique together with {@code sourceJobId}
+ * @param workplace       on-site / hybrid / remote, as normalized from the source
+ * @param foreignOnly     role listed only outside the US
+ * @param postedPrecision how much of {@code postedAt} the source actually gave
+ * @param url             {@code https://...} or the empty string, never another scheme
+ * @param salary          {@code null} when the posting stated no range
+ * @param contentHash     see {@link #contentHashOf}; excludes {@code lastSeenAt}
+ * @param closedAt        {@code null} while the posting is still open
+ */
+public record Job(
+        String id,
+        String source,
+        String sourceJobId,
+        String company,
+        String title,
+        String location,
+        String workplace,
+        boolean foreignOnly,
+        Instant postedAt,
+        PostedPrecision postedPrecision,
+        String url,
+        String descriptionText,
+        Salary salary,
+        String contentHash,
+        Instant firstSeenAt,
+        Instant lastSeenAt,
+        Instant closedAt) {
+
+    /**
+     * Separates fields in the hashed form. {@code US} (unit separator) cannot
+     * occur in normalized posting text, so no field can be mistaken for part of
+     * its neighbour — {@code ("Acme", "Staff Engineer")} and
+     * {@code ("Acme Staff", "Engineer")} must not collide.
+     */
+    private static final char FIELD_SEPARATOR = '\u001f';
+
+    /** Distinguishes an absent field from one that is present and empty. */
+    private static final String NULL_MARKER = "\u0000null";
+
+    /**
+     * Builds a job with its {@code contentHash} computed from its content. This
+     * is the only way ingestion should construct one: the hash is derived, not
+     * supplied.
+     */
+    public static Job of(
+            String id,
+            String source,
+            String sourceJobId,
+            String company,
+            String title,
+            String location,
+            String workplace,
+            boolean foreignOnly,
+            Instant postedAt,
+            PostedPrecision postedPrecision,
+            String url,
+            String descriptionText,
+            Salary salary,
+            Instant firstSeenAt,
+            Instant lastSeenAt,
+            Instant closedAt) {
+        return new Job(
+                id, source, sourceJobId, company, title, location, workplace, foreignOnly,
+                postedAt, postedPrecision, url, descriptionText, salary,
+                contentHashOf(company, title, location, workplace, url, descriptionText, salary),
+                firstSeenAt, lastSeenAt, closedAt);
+    }
+
+    /**
+     * SHA-256 hex digest over the fields whose change means the posting genuinely
+     * changed.
+     *
+     * <p>It deliberately excludes {@code lastSeenAt}, and every other lifecycle
+     * timestamp. Every crawl re-sees every open posting and stamps it; if that
+     * stamp fed the hash, the hash would differ on every crawl and the upsert
+     * would rewrite every row instead of skipping the unchanged ones. The
+     * no-op-write optimization is the reason this column exists.
+     */
+    public static String contentHashOf(
+            String company,
+            String title,
+            String location,
+            String workplace,
+            String url,
+            String descriptionText,
+            Salary salary) {
+        StringBuilder canonical = new StringBuilder();
+        append(canonical, company);
+        append(canonical, title);
+        append(canonical, location);
+        append(canonical, workplace);
+        append(canonical, url);
+        append(canonical, descriptionText);
+        if (salary == null) {
+            append(canonical, null);
+        } else {
+            append(canonical, Long.toString(salary.min()));
+            append(canonical, Long.toString(salary.max()));
+            append(canonical, salary.currency());
+        }
+
+        return sha256Hex(canonical.toString());
+    }
+
+    private static void append(StringBuilder canonical, String value) {
+        canonical.append(value == null ? NULL_MARKER : value).append(FIELD_SEPARATOR);
+    }
+
+    private static String sha256Hex(String canonical) {
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256")
+                    .digest(canonical.getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(digest);
+        } catch (NoSuchAlgorithmException e) {
+            // SHA-256 is mandated by the platform; its absence is not recoverable.
+            throw new IllegalStateException("SHA-256 unavailable", e);
+        }
+    }
+}
