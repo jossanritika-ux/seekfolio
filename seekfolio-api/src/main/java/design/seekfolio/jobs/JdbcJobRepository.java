@@ -164,6 +164,16 @@ public class JdbcJobRepository implements JobRepository {
     }
 
     @Override
+    public int countOpen(String source) {
+        try {
+            return jdbc.queryForObject("SELECT count(*) FROM job WHERE source = :source AND closed_at IS NULL",
+                    new MapSqlParameterSource("source", source), Integer.class);
+        } catch (DataAccessException e) {
+            throw new JobPersistenceException("count failed: source=" + source + sqlStateOf(e));
+        }
+    }
+
+    @Override
     @Transactional
     public void closeNotSeenSince(String source, Instant cutoff) {
         try {

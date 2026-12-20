@@ -51,6 +51,7 @@ class CrawlServiceTest {
         final List<String> markSeenCalls = new ArrayList<>();
         final Map<String, Set<String>> seenBySource = new HashMap<>();
         final Map<String, Instant> seenAt = new HashMap<>();
+        final Map<String, Instant> closedBefore = new HashMap<>();
         RuntimeException upsertFailure;
 
         @Override
@@ -82,8 +83,13 @@ class CrawlServiceTest {
         }
 
         @Override
+        public int countOpen(String source) {
+            return findSourceUpdatedAt(source).size();
+        }
+
+        @Override
         public void closeNotSeenSince(String source, Instant cutoff) {
-            throw new AssertionError("a crawl must never close a posting");
+            closedBefore.put(source, cutoff);
         }
     }
 
@@ -138,11 +144,12 @@ class CrawlServiceTest {
     private final MemoryJobs jobs = new MemoryJobs();
     private final MemoryRaw raw = new MemoryRaw();
     private final MemoryStatus status = new MemoryStatus();
+    private final MemoryCrawlSuccesses successes = new MemoryCrawlSuccesses();
     private final List<Long> pauses = new ArrayList<>();
 
     private CrawlService service(IngestProperties properties, SourceAdapter... adapters) {
-        return new CrawlService(properties, List.of(adapters), new Normalizer(CLOCK), jobs, raw, status, CLOCK,
-                pauses::add);
+        return new CrawlService(properties, List.of(adapters), new Normalizer(CLOCK), jobs, raw, status,
+                new ClosureSweep(properties, jobs, successes), CLOCK, pauses::add);
     }
 
     private static IngestProperties props(List<Board> boards) {
@@ -275,7 +282,7 @@ class CrawlServiceTest {
         SourceAdapter greenhouse = new Adapter("greenhouse", b -> new BoardResult(b, List.of(posting(b, "1", "")),
                 List.of("unchanged-1", "unchanged-2"), List.of("failed-1")));
 
-        service(props(List.of(GH_A)), greenhouse).crawlAll(); // MemoryJobs.closeNotSeenSince throws if called
+        service(props(List.of(GH_A)), greenhouse).crawlAll();
 
         assertThat(jobs.seenBySource.get("greenhouse:alpha"))
                 .containsExactlyInAnyOrder("unchanged-1", "unchanged-2", "failed-1");
@@ -413,6 +420,52 @@ class CrawlServiceTest {
         assertThat(service(props(List.of(GH_A)), greenhouse).crawlAll().quality()).isEmpty();
     }
 
+    // ---- closure -------------------------------------------------------------------------------
+
+    private static final Instant EARLIEST = NOW.minus(Duration.ofDays(2));
+    private static final Instant EARLIER = NOW.minus(Duration.ofDays(1));
+
+    @Test
+    void theSweepRunsForABoardThatCrawledAndNeverForOneThatFailed() {
+        successes.record("greenhouse:alpha", EARLIEST, 3);
+        successes.record("greenhouse:alpha", EARLIER, 3);
+        successes.record("greenhouse:bravo", EARLIEST, 3);
+        successes.record("greenhouse:bravo", EARLIER, 3);
+        SourceAdapter greenhouse = new Adapter("greenhouse", b -> {
+            if (b.equals(GH_B)) {
+                throw new SourceUnavailableException("boards-api.greenhouse.io", 500);
+            }
+            return read(b, posting(b, "1", ""));
+        });
+
+        CrawlResult result = service(props(List.of(GH_A, GH_B)), greenhouse).crawlAll();
+
+        assertThat(result.failedSources()).containsExactly("greenhouse:bravo");
+        assertThat(jobs.closedBefore).containsOnlyKeys("greenhouse:alpha");
+        assertThat(jobs.closedBefore.get("greenhouse:alpha")).isEqualTo(EARLIEST);
+        assertThat(successes.latest("greenhouse:bravo", 3)).containsExactly(EARLIER, EARLIEST);
+    }
+
+    @Test
+    void aBoardThatListedNothingWhileOpenPostingsAreStoredIsHeldAndCounted() {
+        successes.record("greenhouse:alpha", EARLIEST, 3);
+        successes.record("greenhouse:alpha", EARLIER, 3);
+        SourceAdapter greenhouse = new Adapter("greenhouse", b -> read(b, posting(b, "1", "")));
+        service(props(List.of(GH_A)), greenhouse).crawlAll();
+        jobs.closedBefore.clear();
+        successes.bySource.get("greenhouse:alpha").remove(NOW);
+        SourceAdapter empty = new Adapter("greenhouse", b -> new BoardResult(b, List.of(), List.of(), List.of()));
+
+        CrawlResult result = service(props(List.of(GH_A)), empty).crawlAll();
+
+        assertThat(jobs.closedBefore).isEmpty();
+        assertThat(result.quality()).singleElement().satisfies(q -> {
+            assertThat(q.answeredEmpty()).isTrue();
+            assertThat(q.closureHeld()).isTrue();
+        });
+        assertThat(successes.latest("greenhouse:alpha", 3)).containsExactly(EARLIER, EARLIEST);
+    }
+
     // ---- status, pacing, logging ---------------------------------------------------------------
 
     @Test
@@ -440,7 +493,8 @@ class CrawlServiceTest {
     void anInterruptedCrawlMarksTheBoardsNotReachedAsFailed() {
         SourceAdapter greenhouse = new Adapter("greenhouse", b -> read(b));
         CrawlService crawl = new CrawlService(props(List.of(GH_A, GH_B, LEVER_C)), List.of(greenhouse),
-                new Normalizer(CLOCK), jobs, raw, status, CLOCK, millis -> {
+                new Normalizer(CLOCK), jobs, raw, status,
+                new ClosureSweep(props(List.of(GH_A, GH_B, LEVER_C)), jobs, successes), CLOCK, millis -> {
                     throw new InterruptedException();
                 });
 

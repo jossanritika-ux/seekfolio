@@ -41,6 +41,11 @@ seekfolio:
       max-redirects: 3
       robots-ttl: PT24H
       robots-failure-ttl: PT1H
+    closure:
+      # A posting is closed once absent from this many successful crawls of its board in a row.
+      required-crawls: 3
+      # A board that lists nothing while this many open postings are stored is not swept (suspect source).
+      empty-answer-min-open: 1
     schedule:
       # Off: nothing crawls unless the owner turns it on. Tests and local runs never reach the network.
       enabled: false

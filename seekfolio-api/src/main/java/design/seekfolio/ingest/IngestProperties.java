@@ -16,10 +16,11 @@ import org.springframework.util.unit.DataSize;
  * @param workdayRefreshDays  a Workday posting is read again once its stored payload is older than this
  * @param http                limits of the polite HTTP client
  * @param schedule            the scheduled crawl
+ * @param closure             when a vanished posting is closed
  */
 @ConfigurationProperties("seekfolio.ingest")
 public record IngestProperties(List<Board> boards, Integer maxPostingsPerBoard, Integer workdayRefreshDays,
-        Http http, Schedule schedule) {
+        Http http, Schedule schedule, Closure closure) {
 
     @ConstructorBinding
     public IngestProperties {
@@ -28,11 +29,18 @@ public record IngestProperties(List<Board> boards, Integer maxPostingsPerBoard, 
         workdayRefreshDays = positive(workdayRefreshDays, 7);
         http = http == null ? new Http(null, null, null, null, null, null, null, null, null, null, null, null, null) : http;
         schedule = schedule == null ? new Schedule(null, null, null, null) : schedule;
+        closure = closure == null ? new Closure(null, null) : closure;
+    }
+
+    /** Every closure limit takes its default. */
+    public IngestProperties(List<Board> boards, Integer maxPostingsPerBoard, Integer workdayRefreshDays, Http http,
+            Schedule schedule) {
+        this(boards, maxPostingsPerBoard, workdayRefreshDays, http, schedule, null);
     }
 
     /** Only the boards; every limit takes its default. */
     public IngestProperties(List<Board> boards) {
-        this(boards, null, null, null, null);
+        this(boards, null, null, null, null, null);
     }
 
     /**
@@ -90,6 +98,22 @@ public record IngestProperties(List<Board> boards, Integer maxPostingsPerBoard, 
             interval = orDefault(interval, Duration.ofMinutes(30));
             initialDelay = orDefault(initialDelay, Duration.ofMinutes(1));
             stagger = stagger == null || stagger.isNegative() ? Duration.ofSeconds(2) : stagger;
+        }
+    }
+
+    /**
+     * When {@code ClosureSweep} closes a posting.
+     *
+     * @param requiredCrawls     a posting is closed once absent from this many successful crawls of its
+     *                           board in a row; nothing is closed before the board has that many on record
+     * @param emptyAnswerMinOpen a board that lists nothing while the store holds at least this many open
+     *                           postings for it is not swept: an empty answer is suspicious, not proof
+     */
+    public record Closure(Integer requiredCrawls, Integer emptyAnswerMinOpen) {
+
+        public Closure {
+            requiredCrawls = positive(requiredCrawls, 3);
+            emptyAnswerMinOpen = positive(emptyAnswerMinOpen, 1);
         }
     }
 

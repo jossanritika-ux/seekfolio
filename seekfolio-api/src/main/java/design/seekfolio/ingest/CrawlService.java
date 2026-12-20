@@ -34,8 +34,9 @@ import org.springframework.stereotype.Service;
  * failed) are marked seen so that nothing present on the board looks gone; and the raw payloads
  * are kept.
  *
- * <p>This class <strong>never closes</strong> a posting. Closure is a separate sweep, run only
- * for boards that crawled successfully.
+ * <p>This class <strong>never closes</strong> a posting itself. At the end of the crawl it hands
+ * the boards that crawled successfully, and only those, to {@link ClosureSweep}; a failed board is
+ * unknown, not gone.
  *
  * <p>Logging: board names, counts and, for the two exception types whose messages are written to
  * carry none, the message. Never a URL, a payload or any posting text.
@@ -51,6 +52,7 @@ public class CrawlService {
     private final JobRepository jobs;
     private final JobRawStore rawStore;
     private final CrawlStatusRepository statusRepository;
+    private final ClosureSweep closureSweep;
     private final Clock clock;
     private final Sleeper sleeper;
     private final int maxPostingsPerBoard;
@@ -59,19 +61,21 @@ public class CrawlService {
 
     @Autowired
     public CrawlService(IngestProperties properties, List<SourceAdapter> adapters, Normalizer normalizer,
-            JobRepository jobs, JobRawStore rawStore, CrawlStatusRepository statusRepository, Clock clock) {
-        this(properties, adapters, normalizer, jobs, rawStore, statusRepository, clock, Sleeper.THREAD);
+            JobRepository jobs, JobRawStore rawStore, CrawlStatusRepository statusRepository, ClosureSweep closureSweep,
+            Clock clock) {
+        this(properties, adapters, normalizer, jobs, rawStore, statusRepository, closureSweep, clock, Sleeper.THREAD);
     }
 
     CrawlService(IngestProperties properties, List<SourceAdapter> adapters, Normalizer normalizer,
-            JobRepository jobs, JobRawStore rawStore, CrawlStatusRepository statusRepository, Clock clock,
-            Sleeper sleeper) {
+            JobRepository jobs, JobRawStore rawStore, CrawlStatusRepository statusRepository, ClosureSweep closureSweep,
+            Clock clock, Sleeper sleeper) {
         this.boards = properties.boards();
         this.adapters = adapters.stream().collect(Collectors.toMap(SourceAdapter::provider, Function.identity()));
         this.normalizer = normalizer;
         this.jobs = jobs;
         this.rawStore = rawStore;
         this.statusRepository = statusRepository;
+        this.closureSweep = closureSweep;
         this.clock = clock;
         this.sleeper = sleeper;
         this.maxPostingsPerBoard = properties.maxPostingsPerBoard();
@@ -103,8 +107,9 @@ public class CrawlService {
                 LOG.warn("board {} failed: {}", board.source(), describe(e));
             }
         }
+        List<BoardQuality> swept = closureSweep.run(start, quality);
         statusRepository.save(new CrawlStatus(start, failed));
-        return new CrawlResult(start, failed, upserted, quality);
+        return new CrawlResult(start, failed, upserted, swept);
     }
 
     private boolean pauseBetweenBoards() {
@@ -152,7 +157,7 @@ public class CrawlService {
         int withPay = (int) stored.stream().filter(j -> j.salary() != null).count();
         int withCountry = (int) stored.stream().filter(j -> j.country() != null).count();
         return new BoardQuality(board.source(), read.size(), stored.size(), read.size() - stored.size(), withPay,
-                withCountry, result.failedSourceJobIds().size());
+                withCountry, result.failedSourceJobIds().size(), read.isEmpty() && seen.isEmpty(), false);
     }
 
     /**

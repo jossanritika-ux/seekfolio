@@ -11,7 +11,21 @@ package design.seekfolio.ingest;
  * @param withPay      stored jobs with a salary
  * @param withCountry  stored jobs with a country
  * @param detailFailed postings whose detail request failed; retried on the next crawl
+ * @param answeredEmpty the board listed nothing at all: no postings read, none unchanged, none failed
+ * @param closureHeld  the board answered empty while the store holds open postings for it, so the
+ *                     closure sweep skipped it: an empty answer is suspicious, not proof they are gone
  */
 public record BoardQuality(String source, int read, int normalized, int skipped, int withPay, int withCountry,
-        int detailFailed) {
+        int detailFailed, boolean answeredEmpty, boolean closureHeld) {
+
+    /** A board that listed something, and whose closure has not been held. */
+    public BoardQuality(String source, int read, int normalized, int skipped, int withPay, int withCountry,
+            int detailFailed) {
+        this(source, read, normalized, skipped, withPay, withCountry, detailFailed, false, false);
+    }
+
+    BoardQuality withClosureHeld() {
+        return new BoardQuality(source, read, normalized, skipped, withPay, withCountry, detailFailed,
+                answeredEmpty, true);
+    }
 }
