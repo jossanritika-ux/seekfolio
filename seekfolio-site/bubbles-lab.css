@@ -69,20 +69,28 @@
   display: grid;
   place-items: center;
   padding: 0;
-  border: 1px solid var(--border-default);
+  border: 0;
   border-radius: 50%;
-  background: var(--surface-card);
+  /* Backstop for logos with a transparent background: without it the tank would show
+     through and the bubble would stop reading as a bubble. Brand-coloured on purpose —
+     a white fill is what made the logo look like an icon sitting on a disc. An opaque
+     logo covers this completely, so no boundary is left anywhere. */
+  background: var(--brand-default);
   color: var(--text-primary);
   cursor: pointer;
+  /* Deliberately NOT overflow: hidden. The badge sits outside the circle, and both the
+     .crawling pulse and :focus-visible are rings drawn beyond its edge; clipping would
+     swallow all three. The circular crop comes from rounding the <img> itself instead. */
   overflow: visible;
   will-change: transform;
 }
 
+/* The logo IS the bubble: edge to edge, clipped to the circle by its own radius. */
 .bubble-body img {
-  width: 62%;
-  height: 62%;
-  border-radius: var(--radius-xs);
-  object-fit: contain;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  object-fit: cover;
   pointer-events: none;
 }
 
