@@ -28,6 +28,9 @@ endif
 LOAD_ENV = set -a; [ -f "$(ENV_FILE)" ] && . "$(ENV_FILE)"; set +a;
 
 MVN := MAVEN_OPTS="$(MAVEN_TLS) $$MAVEN_OPTS" ./mvnw
+# spring-boot:run forks the app in a second JVM that MAVEN_OPTS does not reach; hand it the same truststore
+# (empty on a normal network, where no truststore exists).
+RUN_TLS := $(if $(MAVEN_TLS),-Dspring-boot.run.jvmArguments="$(MAVEN_TLS)")
 
 .PHONY: check verify audit run crawl trust hooks hooks-test goldens record-fixtures probe-boards clean
 
@@ -49,11 +52,11 @@ audit:
 
 ## run: start the API on port 8081
 run:
-	@$(LOAD_ENV) cd $(API_DIR) && $(MVN) spring-boot:run
+	@$(LOAD_ENV) cd $(API_DIR) && $(MVN) $(RUN_TLS) spring-boot:run
 
 ## crawl: run ONE crawl against the configured database, then exit (0 unless the crawl could not run). Loads .env. Reaches the real job boards; this is what an external scheduler runs every 6 hours (README, "Scheduling the crawl")
 crawl:
-	@$(LOAD_ENV) cd $(API_DIR) && SEEKFOLIO_MODE=crawl $(MVN) -q spring-boot:run
+	@$(LOAD_ENV) cd $(API_DIR) && SEEKFOLIO_MODE=crawl $(MVN) -q $(RUN_TLS) spring-boot:run
 
 ## trust: build the local Java truststore for TLS-intercepting networks
 trust:
