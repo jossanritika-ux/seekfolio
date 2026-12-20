@@ -46,6 +46,56 @@ const toText = (html) => parse(String(html || "").replace(/<(\/p|\/li|br\s*\/?|\
 const safeUrl = (u) => (/^https:\/\//i.test(u || "") ? u : "");
 const money = (n) => "$" + Math.round(n / 1000) + "k";
 
+// Pay formatting for the API's additive `pay` field: {min, max, currency, period}. Falls back to
+// the legacy USD-yearly `salary` field, then to "Salary not stated". Exported for unit tests.
+const CURRENCY_PREFIX = { USD: "$", CAD: "C$", AUD: "A$", GBP: "£", EUR: "€", INR: "₹" };
+const currencyPrefix = (currency) => CURRENCY_PREFIX[currency] || `${currency} `;
+const PERIOD_SUFFIX = { HOUR: "/hr", DAY: "/day", WEEK: "/wk", MONTH: "/mo", YEAR: "", UNSPECIFIED: "" };
+const RAW_PERIODS = new Set(["HOUR", "DAY", "WEEK"]);
+
+// Thousands-separated, 2 decimals only when the amount has a fractional part.
+const rawAmount = (n) => {
+  const hasFraction = Math.round(n * 100) % 100 !== 0;
+  return new Intl.NumberFormat("en-US", hasFraction ? { minimumFractionDigits: 2, maximumFractionDigits: 2 } : {}).format(n);
+};
+
+// 1-2 significant decimals, trailing ".0"/zeros dropped: 1.2, 1.5, 1 (not 1.0).
+const trimDecimals = (n) => n.toFixed(2).replace(/0+$/, "").replace(/\.$/, "");
+// Integers, or 1 decimal if not a whole number: 18, 18.5.
+const lakhDecimal = (n) => (Number.isInteger(n) ? String(n) : n.toFixed(1));
+
+// INR lakh/crore: the unit is picked from the larger amount (max) and applied to both.
+function inrScaled(min, max, period) {
+  const CRORE = 1e7, LAKH = 1e5;
+  if (max >= CRORE) {
+    const range = `${trimDecimals(min / CRORE)}–${trimDecimals(max / CRORE)}`;
+    return period === "YEAR" ? `₹${range} Cr` : `₹${range}Cr`;
+  }
+  const range = `${lakhDecimal(min / LAKH)}–${lakhDecimal(max / LAKH)}`;
+  return period === "YEAR" ? `₹${range} LPA` : `₹${range}L`;
+}
+
+function formatPay({ min, max, currency, period }) {
+  const suffix = PERIOD_SUFFIX[period] || "";
+  if (currency === "INR") {
+    if (period === "YEAR" || period === "UNSPECIFIED") return inrScaled(min, max, period);
+    // A monthly/weekly/daily/hourly rupee figure is stated and read in plain rupees, no
+    // lakh/crore scaling. One ₹ for the whole range, as R3's own worked example shows.
+    return `₹${rawAmount(min)}–${rawAmount(max)}${suffix}`;
+  }
+  const prefix = currencyPrefix(currency);
+  if (RAW_PERIODS.has(period)) return `${prefix}${rawAmount(min)}–${prefix}${rawAmount(max)}${suffix}`;
+  const kMin = Math.round(min / 1000), kMax = Math.round(max / 1000);
+  if (kMin === 0 || kMax === 0) return `${prefix}${rawAmount(min)}–${prefix}${rawAmount(max)}${suffix}`; // a small amount under an UNSPECIFIED period with no plausibility floor
+  return `${prefix}${kMin}k–${prefix}${kMax}k${suffix}`;
+}
+
+export function pay(j) {
+  if (j.pay) return formatPay(j.pay);
+  if (j.salary) return `${money(j.salary.min)}–${money(j.salary.max)}`;
+  return "Salary not stated";
+}
+
 // Salary only when the posting states a yearly USD range.
 function salaryFromText(text) {
   const m = text.match(/\$\s?(\d{2,3}),?(\d{3})\s*(?:USD)?\s*(?:-|–|—|to)\s*\$?\s?(\d{2,3}),?(\d{3})/);
@@ -61,46 +111,6 @@ async function getJson(url) {
   try { const r = await fetch(url, { signal: ctl.signal, credentials: "omit", referrerPolicy: "no-referrer" }); if (!r.ok) throw new Error(r.status); return await r.json(); }
   finally { clearTimeout(t); }
 }
-
-export const SOURCES = {
-  // Workday sites don't allow direct browser requests, so these come through server.py.
-  async workday(token, company) {
-    const r = { ok: false }; // public demo: no server, Workday boards are skipped
-    if (!r.ok) throw new Error(r.status);
-    return (await r.json()).jobs.filter((j) => loadable(j.title || "")).map((j) => {
-      const abroad = j.country && !/united states/i.test(j.country) ? j.country : "";
-      return base({ id: `wd-${token}-${String(j.jobReqId).replace(/[^\w-]/g, "")}`, company, title: j.title,
-        location: [j.location, ...(j.additionalLocations || []), abroad].filter(Boolean).join("; "), workplace: "", foreign: !!abroad, posted: j.startDate, url: j.externalUrl, text: toText(j.jobDescription) });
-    });
-  },
-  async greenhouse(token, company) {
-    const root = `https://boards-api.greenhouse.io/v1/boards/${token}/jobs`;
-    const all = (await getJson(root)).jobs;
-    const list = [...all.filter((j) => isDesign(j.title)), ...all.filter((j) => !isDesign(j.title) && fresh(j.first_published)).slice(0, 15)];
-    const full = await Promise.allSettled(list.map((j) => getJson(`${root}/${j.id}?pay_transparency=true`)));
-    return full.filter((r) => r.status === "fulfilled").map(({ value: j }) => {
-      const pay = (j.pay_input_ranges || []).find((p) => p.currency_type === "USD" && p.min_cents >= 3000000);
-      return base({ id: `gh-${token}-${j.id}`, company, title: j.title, location: j.location?.name || "", workplace: "", posted: j.first_published || j.updated_at, url: j.absolute_url,
-        text: toText(parse(j.content).body.textContent), salary: pay ? { min: pay.min_cents / 100, max: pay.max_cents / 100 } : null });
-    });
-  },
-  async ashby(token, company) {
-    const d = await getJson(`https://api.ashbyhq.com/posting-api/job-board/${token}`);
-    return d.jobs.filter((j) => (isDesign(j.title) || fresh(j.publishedAt)) && j.isListed !== false).map((j) => base({ id: `as-${token}-${j.id}`, company, title: j.title,
-      location: [j.location, ...(j.secondaryLocations || []).map((s) => s.location)].filter(Boolean).join("; "),
-      workplace: j.workplaceType || (j.isRemote ? "Remote" : ""), posted: j.publishedAt, url: j.jobUrl, text: j.descriptionPlain || toText(j.descriptionHtml) }));
-  },
-  async lever(token, company) {
-    const d = await getJson(`https://api.lever.co/v0/postings/${token}?mode=json`);
-    return d.filter((j) => isDesign(j.text) || fresh(j.createdAt)).map((j) => {
-      const r = j.salaryRange;
-      return base({ id: `lv-${token}-${j.id}`, company, title: j.text, location: j.categories?.location || "", workplace: j.workplaceType === "unspecified" ? "" : j.workplaceType || "",
-        posted: j.createdAt, url: j.hostedUrl,
-        text: [j.descriptionPlain, ...(j.lists || []).map((l) => `${l.text}\n${toText(l.content)}`), j.additionalPlain].filter(Boolean).join("\n\n"),
-        salary: r && r.currency === "USD" && r.min >= 30000 ? { min: r.min, max: r.max } : null });
-    });
-  },
-};
 
 // The sample profile is based in Seattle, so a role listed only outside the US does not fit.
 const ABROAD = /london|vancouver|toronto|montreal|canada|tel aviv|israel|stockholm|sweden|dublin|ireland|paris|france|berlin|germany|amsterdam|tokyo|japan|singapore|sydney|australia|india|bangalore|bengaluru|mexico|brazil|s[aã]o paulo|united kingdom|\bUK\b|europe|emea|apac/i;
@@ -183,17 +193,18 @@ export function createLive(h) {
   async function load() {
     if (L.status === "loading") return;
     L.status = "loading"; L.failed = []; h.render();
-    const res = await Promise.allSettled(BOARDS.map(([src, token, name]) => SOURCES[src](token, name)));
-    L.jobs = res.flatMap((r) => (r.status === "fulfilled" ? r.value : []));
-    L.failed = res.map((r, i) => (r.status === "rejected" ? BOARDS[i][2] : null)).filter(Boolean);
-    L.at = new Date(); L.status = L.jobs.length ? "ready" : "error"; h.render();
+    try {
+      const { jobs, failedSources, fetchedAt } = await getJson("/api/jobs");
+      L.jobs = jobs; L.failed = failedSources; L.at = fetchedAt ? new Date(fetchedAt) : null;
+      L.status = L.jobs.length ? "ready" : "error";
+    } catch { L.status = "error"; }
+    h.render();
   }
   const ensure = () => { if (L.status === "idle") setTimeout(load, 0); };
 
   const find = (id) => L.jobs.find((j) => j.id === id) || h.S().liveSaved[id];
   const initials = (s) => s.slice(0, 2).toUpperCase();
   const ago = (d) => { const a = age(d); return a ? `Posted ${a === "Today" ? "today" : a}` : "Date not stated"; };
-  const pay = (j) => (j.salary ? `${money(j.salary.min)}–${money(j.salary.max)}` : "Salary not stated");
   const summary = (f) => [`<span class="ok">✓ ${f.fit} of ${f.rules.length} rules fit</span>`, f.miss ? `<span class="bad">✕ ${f.miss} ${f.miss === 1 ? "doesn’t" : "don’t"}</span>` : "", f.unknown ? `<span class="muted">${f.unknown} not stated</span>` : ""].filter(Boolean).join(" · ");
 
   function filtered() {
