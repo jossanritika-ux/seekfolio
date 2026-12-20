@@ -1,83 +1,168 @@
 package design.seekfolio.jobs;
 
 import java.time.Instant;
+import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * Spec §5.2: {@code content_hash} is what lets a crawl skip no-op writes, so the
- * two properties that matter are both pinned here — equal content hashes equal,
- * and changed content hashes differently. The exclusion of {@code lastSeenAt} is
- * the whole point: every crawl re-sees every open posting, and if the timestamp
- * fed the hash, every crawl would rewrite every row.
+ * properties that matter are which fields it covers, which it must not cover, and
+ * that no two different postings can canonicalize to the same string.
+ *
+ * <p>The exclusions are the subtle half. {@code lastSeenAt} is stamped on every
+ * crawl, and {@code sourceUpdatedAt} moves whenever a board touches its own
+ * record; if either fed the hash, every crawl would rewrite every row — the exact
+ * cost the column exists to avoid.
  */
 class JobTest {
 
     private static final Instant POSTED = Instant.parse("2026-12-01T09:00:00Z");
     private static final Instant FIRST_SEEN = Instant.parse("2026-12-01T09:05:00Z");
+    private static final Instant SOURCE_UPDATED = Instant.parse("2026-12-01T08:55:00Z");
+    private static final Salary SALARY = new Salary(180_000, 220_000, "USD");
 
-    private static Job job(String descriptionText, Salary salary, Instant lastSeenAt) {
+    /**
+     * A posting differing only in its content fields. Everything a hash must
+     * ignore is pinned, so any hash difference is attributable to the one field
+     * the caller varied.
+     */
+    private static Job jobWith(
+            String company,
+            String title,
+            String location,
+            String workplace,
+            String url,
+            String descriptionText,
+            Salary salary) {
         return Job.of(
                 "gh-figma-4512003",
-                "greenhouse",
+                // One board, not one provider: "<provider>:<boardToken>".
+                "greenhouse:figma",
                 "4512003",
-                "Figma",
-                "Senior Backend Engineer",
-                "San Francisco, CA",
-                "hybrid",
+                company,
+                title,
+                location,
+                workplace,
                 false,
                 POSTED,
                 PostedPrecision.TIMESTAMP,
-                "https://boards.greenhouse.io/figma/jobs/4512003",
+                url,
                 descriptionText,
                 salary,
+                SOURCE_UPDATED,
                 FIRST_SEEN,
-                lastSeenAt,
+                FIRST_SEEN,
                 null);
+    }
+
+    private static Job baseline() {
+        return jobWith("Figma", "Senior Backend Engineer", "San Francisco, CA", "hybrid",
+                "https://boards.greenhouse.io/figma/jobs/4512003", "Build the thing.", SALARY);
+    }
+
+    /** One case per hashed field, each changing that field and nothing else. */
+    private static Stream<Arguments> postingsDifferingInOneHashedField() {
+        return Stream.of(
+                Arguments.of("company", jobWith("Globex", "Senior Backend Engineer",
+                        "San Francisco, CA", "hybrid",
+                        "https://boards.greenhouse.io/figma/jobs/4512003", "Build the thing.", SALARY)),
+                Arguments.of("title", jobWith("Figma", "Staff Backend Engineer",
+                        "San Francisco, CA", "hybrid",
+                        "https://boards.greenhouse.io/figma/jobs/4512003", "Build the thing.", SALARY)),
+                Arguments.of("location", jobWith("Figma", "Senior Backend Engineer",
+                        "New York, NY", "hybrid",
+                        "https://boards.greenhouse.io/figma/jobs/4512003", "Build the thing.", SALARY)),
+                Arguments.of("workplace", jobWith("Figma", "Senior Backend Engineer",
+                        "San Francisco, CA", "remote",
+                        "https://boards.greenhouse.io/figma/jobs/4512003", "Build the thing.", SALARY)),
+                Arguments.of("url", jobWith("Figma", "Senior Backend Engineer",
+                        "San Francisco, CA", "hybrid",
+                        "https://boards.greenhouse.io/figma/jobs/9999999", "Build the thing.", SALARY)),
+                Arguments.of("descriptionText", jobWith("Figma", "Senior Backend Engineer",
+                        "San Francisco, CA", "hybrid",
+                        "https://boards.greenhouse.io/figma/jobs/4512003",
+                        "Build the thing. Now with on-call.", SALARY)),
+                Arguments.of("salary.min", jobWith("Figma", "Senior Backend Engineer",
+                        "San Francisco, CA", "hybrid",
+                        "https://boards.greenhouse.io/figma/jobs/4512003", "Build the thing.",
+                        new Salary(190_000, 220_000, "USD"))),
+                Arguments.of("salary.max", jobWith("Figma", "Senior Backend Engineer",
+                        "San Francisco, CA", "hybrid",
+                        "https://boards.greenhouse.io/figma/jobs/4512003", "Build the thing.",
+                        new Salary(180_000, 260_000, "USD"))),
+                Arguments.of("salary.currency", jobWith("Figma", "Senior Backend Engineer",
+                        "San Francisco, CA", "hybrid",
+                        "https://boards.greenhouse.io/figma/jobs/4512003", "Build the thing.",
+                        new Salary(180_000, 220_000, "CAD"))),
+                Arguments.of("salary (absent)", jobWith("Figma", "Senior Backend Engineer",
+                        "San Francisco, CA", "hybrid",
+                        "https://boards.greenhouse.io/figma/jobs/4512003", "Build the thing.", null)));
+    }
+
+    /**
+     * One case per field the hash must ignore. Dropping any of these into the
+     * hash means a crawl rewrites rows nothing has changed about.
+     */
+    private static Stream<Arguments> postingsDifferingInOneExcludedField() {
+        Job b = baseline();
+        return Stream.of(
+                Arguments.of("lastSeenAt", new Job(b.id(), b.source(), b.sourceJobId(), b.company(),
+                        b.title(), b.location(), b.workplace(), b.foreignOnly(), b.postedAt(),
+                        b.postedPrecision(), b.url(), b.descriptionText(), b.salary(),
+                        b.sourceUpdatedAt(), b.contentHash(), b.firstSeenAt(),
+                        FIRST_SEEN.plusSeconds(86_400), b.closedAt())),
+                Arguments.of("sourceUpdatedAt", Job.of(b.id(), b.source(), b.sourceJobId(), b.company(),
+                        b.title(), b.location(), b.workplace(), b.foreignOnly(), b.postedAt(),
+                        b.postedPrecision(), b.url(), b.descriptionText(), b.salary(),
+                        SOURCE_UPDATED.plusSeconds(3600), b.firstSeenAt(), b.lastSeenAt(), b.closedAt())),
+                Arguments.of("firstSeenAt", Job.of(b.id(), b.source(), b.sourceJobId(), b.company(),
+                        b.title(), b.location(), b.workplace(), b.foreignOnly(), b.postedAt(),
+                        b.postedPrecision(), b.url(), b.descriptionText(), b.salary(),
+                        b.sourceUpdatedAt(), FIRST_SEEN.minusSeconds(3600), b.lastSeenAt(), b.closedAt())),
+                Arguments.of("closedAt", Job.of(b.id(), b.source(), b.sourceJobId(), b.company(),
+                        b.title(), b.location(), b.workplace(), b.foreignOnly(), b.postedAt(),
+                        b.postedPrecision(), b.url(), b.descriptionText(), b.salary(),
+                        b.sourceUpdatedAt(), b.firstSeenAt(), b.lastSeenAt(),
+                        FIRST_SEEN.plusSeconds(172_800))),
+                Arguments.of("postedPrecision", Job.of(b.id(), b.source(), b.sourceJobId(), b.company(),
+                        b.title(), b.location(), b.workplace(), b.foreignOnly(), b.postedAt(),
+                        PostedPrecision.DATE, b.url(), b.descriptionText(), b.salary(),
+                        b.sourceUpdatedAt(), b.firstSeenAt(), b.lastSeenAt(), b.closedAt())));
     }
 
     @Test
     void contentHashIsStableAcrossEqualContent() {
-        Job first = job("Build the thing.", new Salary(180_000, 220_000, "USD"), FIRST_SEEN);
-        Job second = job("Build the thing.", new Salary(180_000, 220_000, "USD"), FIRST_SEEN);
-
-        assertThat(first.contentHash()).isEqualTo(second.contentHash());
+        assertThat(baseline().contentHash()).isEqualTo(baseline().contentHash());
     }
 
-    @Test
-    void contentHashIgnoresLastSeenAt() {
-        Job crawledOnce = job("Build the thing.", null, FIRST_SEEN);
-        Job crawledAgainADayLater = job("Build the thing.", null, FIRST_SEEN.plusSeconds(86_400));
-
-        assertThat(crawledAgainADayLater.contentHash())
-                .as("re-seeing an unchanged posting must be a no-op write")
-                .isEqualTo(crawledOnce.contentHash());
+    @ParameterizedTest(name = "{0} changed")
+    @MethodSource("postingsDifferingInOneHashedField")
+    void contentHashChangesWhenAnyHashedFieldChanges(String field, Job changed) {
+        assertThat(changed.contentHash())
+                .as("a changed %s must be written, so it must change the hash", field)
+                .isNotEqualTo(baseline().contentHash());
     }
 
-    @Test
-    void contentHashChangesWhenDescriptionChanges() {
-        Job before = job("Build the thing.", null, FIRST_SEEN);
-        Job after = job("Build the thing. Now with on-call.", null, FIRST_SEEN);
-
-        assertThat(after.contentHash()).isNotEqualTo(before.contentHash());
-    }
-
-    @Test
-    void contentHashChangesWhenSalaryChanges() {
-        Job unpaid = job("Build the thing.", null, FIRST_SEEN);
-        Job paid = job("Build the thing.", new Salary(180_000, 220_000, "USD"), FIRST_SEEN);
-
-        assertThat(paid.contentHash()).isNotEqualTo(unpaid.contentHash());
+    @ParameterizedTest(name = "{0} changed")
+    @MethodSource("postingsDifferingInOneExcludedField")
+    void contentHashIgnoresFieldsOutsideTheContent(String field, Job changed) {
+        assertThat(changed.contentHash())
+                .as("%s must not force a write — re-seeing an unchanged posting is a no-op", field)
+                .isEqualTo(baseline().contentHash());
     }
 
     @Test
     void contentHashIsNotAmbiguousAcrossFieldBoundaries() {
-        Job splitOneWay = Job.of("id", "greenhouse", "1", "Acme", "Staff Engineer", "Remote",
-                "remote", false, POSTED, PostedPrecision.DATE, "", "d", null, FIRST_SEEN, FIRST_SEEN, null);
-        Job splitAnother = Job.of("id", "greenhouse", "1", "Acme Staff", "Engineer", "Remote",
-                "remote", false, POSTED, PostedPrecision.DATE, "", "d", null, FIRST_SEEN, FIRST_SEEN, null);
+        // Both canonicalize to "AcmeStaff" if the fields are concatenated without
+        // a separator, so this is the pair that forces FIELD_SEPARATOR to exist.
+        Job splitOneWay = jobWith("Acme", "Staff", "Remote", "remote", "", "d", null);
+        Job splitAnother = jobWith("AcmeStaff", "", "Remote", "remote", "", "d", null);
 
         assertThat(splitAnother.contentHash())
                 .as("field boundaries must survive concatenation")
@@ -85,8 +170,26 @@ class JobTest {
     }
 
     @Test
+    void contentHashDistinguishesAnAbsentFieldFromAnEmptyOne() {
+        Job unstated = jobWith("Acme", "Staff Engineer", null, "remote", "", "d", null);
+        Job statedEmpty = jobWith("Acme", "Staff Engineer", "", "remote", "", "d", null);
+
+        assertThat(statedEmpty.contentHash())
+                .as("null and the empty string are different content")
+                .isNotEqualTo(unstated.contentHash());
+    }
+
+    @Test
+    void contentHashIsASha256HexDigest() {
+        assertThat(baseline().contentHash())
+                .as("a swapped digest algorithm must not pass unnoticed")
+                .matches("[0-9a-f]{64}");
+    }
+
+    @Test
     void salaryIsNullWhenNotStated() {
-        Job job = job("Build the thing.", null, FIRST_SEEN);
+        Job job = jobWith("Figma", "Senior Backend Engineer", "San Francisco, CA", "hybrid",
+                "https://boards.greenhouse.io/figma/jobs/4512003", "Build the thing.", null);
 
         assertThat(job.salary()).isNull();
         assertThat(job.contentHash()).isNotBlank();

@@ -17,14 +17,19 @@ import java.util.HexFormat;
  * <p>{@code descriptionText} is untrusted source text with HTML stripped. It is
  * plain text everywhere, never markup, and never reaches a log.
  *
- * @param source          board identifier, unique together with {@code sourceJobId}
- * @param workplace       on-site / hybrid / remote, as normalized from the source
- * @param foreignOnly     role listed only outside the US
- * @param postedPrecision how much of {@code postedAt} the source actually gave
- * @param url             {@code https://...} or the empty string, never another scheme
- * @param salary          {@code null} when the posting stated no range
- * @param contentHash     see {@link #contentHashOf}; excludes {@code lastSeenAt}
- * @param closedAt        {@code null} while the posting is still open
+ * @param source           one board, formatted {@code "<provider>:<boardToken>"},
+ *                         e.g. {@code "greenhouse:lyft"} — see {@link JobRepository}
+ * @param workplace        on-site / hybrid / remote, as normalized from the source
+ * @param foreignOnly      role listed only outside the US
+ * @param postedPrecision  how much of {@code postedAt} the source actually gave
+ * @param url              {@code https://...} or the empty string, never another scheme
+ * @param salary           {@code null} when the posting stated no range
+ * @param sourceUpdatedAt  the source's own last-modified stamp, read from the list
+ *                         response; gates the detail <em>fetch</em> (spec §5.1).
+ *                         {@code null} where a source supplies no such stamp, which
+ *                         degrades that source to fetching detail every crawl
+ * @param contentHash      see {@link #contentHashOf}; gates the <em>write</em>
+ * @param closedAt         {@code null} while the posting is still open
  */
 public record Job(
         String id,
@@ -40,6 +45,7 @@ public record Job(
         String url,
         String descriptionText,
         Salary salary,
+        Instant sourceUpdatedAt,
         String contentHash,
         Instant firstSeenAt,
         Instant lastSeenAt,
@@ -48,8 +54,9 @@ public record Job(
     /**
      * Separates fields in the hashed form. {@code US} (unit separator) cannot
      * occur in normalized posting text, so no field can be mistaken for part of
-     * its neighbour — {@code ("Acme", "Staff Engineer")} and
-     * {@code ("Acme Staff", "Engineer")} must not collide.
+     * its neighbour — company {@code "Acme"} with title {@code "Staff"} and
+     * company {@code "AcmeStaff"} with an empty title both concatenate to
+     * {@code "AcmeStaff"} and would collide without it.
      */
     private static final char FIELD_SEPARATOR = '\u001f';
 
@@ -75,12 +82,13 @@ public record Job(
             String url,
             String descriptionText,
             Salary salary,
+            Instant sourceUpdatedAt,
             Instant firstSeenAt,
             Instant lastSeenAt,
             Instant closedAt) {
         return new Job(
                 id, source, sourceJobId, company, title, location, workplace, foreignOnly,
-                postedAt, postedPrecision, url, descriptionText, salary,
+                postedAt, postedPrecision, url, descriptionText, salary, sourceUpdatedAt,
                 contentHashOf(company, title, location, workplace, url, descriptionText, salary),
                 firstSeenAt, lastSeenAt, closedAt);
     }
@@ -94,6 +102,12 @@ public record Job(
      * stamp fed the hash, the hash would differ on every crawl and the upsert
      * would rewrite every row instead of skipping the unchanged ones. The
      * no-op-write optimization is the reason this column exists.
+     *
+     * <p>It also excludes {@code sourceUpdatedAt}, which is a different gate on a
+     * different decision: {@code sourceUpdatedAt} decides whether to <em>fetch</em>
+     * a posting's detail, this hash decides whether to <em>write</em> the row. A
+     * source that touches its own stamp without changing anything users see must
+     * still produce no write.
      */
     public static String contentHashOf(
             String company,

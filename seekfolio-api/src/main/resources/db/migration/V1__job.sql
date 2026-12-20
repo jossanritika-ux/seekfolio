@@ -25,8 +25,14 @@ CREATE TABLE job (
     salary_min       bigint,
     salary_max       bigint,
     salary_currency  text,
-    -- SHA-256 over the content fields only, excluding last_seen_at, so that
-    -- re-seeing an unchanged posting is a no-op write.
+    -- The source's own last-modified stamp, read from the list response. Gates
+    -- the detail FETCH (spec §5.1) — content_hash gates the WRITE, and cannot
+    -- gate the fetch because it covers description_text, which only the detail
+    -- response carries. Null where a source supplies no such stamp; that source
+    -- then fetches detail every crawl.
+    source_updated_at timestamptz,
+    -- SHA-256 over the content fields only, excluding last_seen_at and
+    -- source_updated_at, so that re-seeing an unchanged posting is a no-op write.
     content_hash     text        NOT NULL,
     first_seen_at    timestamptz NOT NULL,
     last_seen_at     timestamptz NOT NULL,

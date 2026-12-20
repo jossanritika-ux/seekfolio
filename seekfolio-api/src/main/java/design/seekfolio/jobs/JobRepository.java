@@ -7,6 +7,14 @@ import java.util.List;
  * Persistence for {@link Job}, keyed on the natural key
  * {@code (source, source_job_id)}.
  *
+ * <p><strong>{@code source} is one board, not one provider.</strong> It is
+ * formatted {@code "<provider>:<boardToken>"} — {@code "greenhouse:lyft"}, not
+ * {@code "greenhouse"}. The granularity is load-bearing rather than cosmetic:
+ * {@link #closeNotSeenSince} is called once per board that crawled successfully,
+ * so a provider-level key would let one failing board close every posting from
+ * every company on that provider. Spec §6 requires the opposite — stale beats
+ * absent.
+ *
  * <p>Spec §5.3: dedupe is within a source only. In this slice every company
  * appears on exactly one board, so the natural key is sufficient and
  * cross-source duplicates cannot occur. Normalized
@@ -17,8 +25,24 @@ public interface JobRepository {
 
     /**
      * Inserts new postings and updates changed ones, matching on
-     * {@code (source, source_job_id)}. A posting whose {@code contentHash} is
-     * unchanged is a no-op apart from its {@code last_seen_at} stamp.
+     * {@code (source, source_job_id)}.
+     *
+     * <p>The no-op-write optimization applies to the <strong>content columns
+     * only</strong>: when a posting's {@link Job#contentHash()} matches the
+     * stored one, the content columns are left untouched. The lifecycle columns
+     * are always maintained, whether or not the content changed:
+     *
+     * <ul>
+     *   <li>{@code last_seen_at} is always advanced to this sighting.</li>
+     *   <li>{@code closed_at} is always cleared back to {@code null}. A sighting
+     *       means the posting is on its board, so it is open by definition.</li>
+     * </ul>
+     *
+     * <p>Clearing {@code closed_at} is not optional. Boards transiently drop and
+     * restore postings, and the sweep closes anything missed for long enough. A
+     * restored posting returns with identical content, so without this it would
+     * stay closed permanently and vanish from {@link #findAllOpen} for good —
+     * silent loss of a real, open job that no later crawl could heal.
      */
     void upsertAll(List<Job> jobs);
 
@@ -26,8 +50,19 @@ public interface JobRepository {
     List<Job> findAllOpen();
 
     /**
-     * Closes postings from {@code source} that the crawl has not seen since
+     * Closes postings from one board that the crawl has not seen since
      * {@code cutoff} — a posting that has vanished from its board is gone.
+     *
+     * @param source one board, {@code "<provider>:<boardToken>"} as above, e.g.
+     *               {@code "greenhouse:lyft"}. Call this <strong>only</strong> for
+     *               a board whose crawl actually succeeded: a board that errored
+     *               saw none of its postings, and closing on that basis would
+     *               delete a healthy company's whole listing.
+     * @param cutoff postings whose {@code last_seen_at} is older than this are
+     *               closed. Only rows that are still open ({@code closed_at IS
+     *               NULL}) are affected, so an already-closed posting keeps its
+     *               original closure time instead of having it re-stamped by
+     *               every later sweep.
      */
     void closeNotSeenSince(String source, Instant cutoff);
 }
