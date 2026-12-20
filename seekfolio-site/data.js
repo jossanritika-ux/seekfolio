@@ -3,7 +3,7 @@ export const TITLES = ["Product Designer", "UX Designer", "UX/UI Designer", "Des
 export const SKILLS = ["Figma", "Design systems", "Prototyping", "Accessibility (WCAG)", "Usability testing"];
 export const LEVELS = ["Entry", "Mid", "Senior", "Staff"];
 export const EXPERIENCE = ["1 year", "3 years", "5 years", "8 years"];
-export const LOCATIONS = ["Remote only", "Remote or hybrid", "Seattle / Hybrid", "On-site"];
+export const LOCATIONS = ["Remote only", "Remote or hybrid", "Hybrid", "On-site"];
 export const SALARY = ["$120,000", "$150,000", "$180,000", "$200,000"];
 export const AUTH = ["I don’t need sponsorship", "Needs H-1B sponsorship"];
 

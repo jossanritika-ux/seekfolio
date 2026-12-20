@@ -11,7 +11,7 @@ import { parseConnections, knownAt } from "./connections.js";
 const KEY = "seekfolio-prototype-v2";
 const fresh = () => ({
   titles: { "Product Designer": true, "UX Designer": true, "UX/UI Designer": false, "Design Consultant": false },
-  level: "Senior", exp: "5 years", loc: "Remote or hybrid", country: "", salary: "$150,000", auth: D.AUTH[0], h1b: false,
+  level: "Senior", exp: "5 years", loc: "Remote or hybrid", country: "", region: "", city: "", salary: "$150,000", auth: D.AUTH[0], h1b: false,
   skills: { Figma: true, "Design systems": false, Prototyping: false, "Accessibility (WCAG)": false, "Usability testing": false },
   more: false, moreRules: { onsite: false, nosalary: false, agency: false },
   jobState: {}, tab: "New", sort: "Newest", query: "", filters: { "Work setup": "", Posted: "" }, openFilter: null,
@@ -28,6 +28,7 @@ const fresh = () => ({
 let S;
 const renamed = (text) => [["maya.chen@gmail.com", "ritika.jossan@example.com"], ["mayachen.design", "ritikajossan.design"], ["Maya_Chen", "Ritika_Jossan"], ["Maya Chen", "Ritika Jossan"], ["Thanks, Maya", "Thanks, Ritika"], ["Thanks,\\nMaya", "Thanks,\\nRitika"], ["Sincerely,\\nMaya", "Sincerely,\\nRitika"]].reduce((t, [from, to]) => t.split(from).join(to), text);
 try { const { conn, ...rest } = JSON.parse(localStorage.getItem(KEY) || "{}"); S = { ...fresh(), ...JSON.parse(renamed(JSON.stringify(rest))), ...(conn ? { conn } : {}) }; } catch { S = fresh(); }
+if (S.loc === "Seattle / Hybrid") S.loc = "Hybrid"; // saved before the Location option lost its city
 let ui = { modal: null, sheet: null, toast: null, demo: false, prog: 0, findTimer: null };
 const save = () => localStorage.setItem(KEY, JSON.stringify(S));
 
@@ -39,15 +40,19 @@ const mono = (t, company = "", domain = "") => { const img = logoImg(company, do
 const match = ([k, t]) => `<span class="match ${k}">${esc(t)}</span>`;
 const check = (on, label, a, v) => `<button class="check-row" role="checkbox" aria-checked="${!!on}" data-a="${a}" data-v="${esc(v)}"><span class="check ${on ? "on" : ""}"></span><span class="t-body-14">${esc(label)}</span></button>`;
 const select = (opts, val, a, label) => `<div class="dd"><button type="button" class="select dd-btn" data-a="ddtoggle" data-v="${a}" aria-haspopup="listbox" aria-expanded="${ui.dd === a}" aria-label="${esc(label)}: ${esc(val)}">${esc(val)}</button>${ui.dd === a ? `<div class="dd-list" role="listbox" aria-label="${esc(label)}">${opts.map((o) => `<button type="button" class="dd-opt" role="option" aria-selected="${o === val}" data-a="ddpick" data-for="${a}" data-v="${esc(o)}">${esc(o)}</button>`).join("")}</div>` : ""}</div>`;
-// Country filter: looks like `select`, but when open the button becomes a text box that filters the list as you type.
-// Options are the countries of the loaded jobs. Focus stays in the box; the arrow keys move the highlighted option.
-const countrySelect = () => {
-  const all = [{ code: "", name: "All countries" }, ...live.countries()], val = S.country ? countryName(S.country) : all[0].name;
-  if (ui.dd !== "country") return `<div class="dd"><button type="button" class="select dd-btn" data-a="ddtoggle" data-v="country" aria-haspopup="listbox" aria-expanded="false" aria-label="Country: ${esc(val)}">${esc(val)}</button></div>`;
+// Country, State and City filters: look like `select`, but when open the button becomes a text box that filters the list as you type.
+// Options come from the loaded jobs. Focus stays in the box; the arrow keys move the highlighted option.
+// `off` greys the button out (State and City need a country first).
+const combo = (key, label, noun, all, cur, off = false) => {
+  const val = cur ? (key === "country" ? countryName(cur) : cur) : all[0].name;
+  if (off || ui.dd !== key) return `<div class="dd"><button type="button" class="select dd-btn" data-a="ddtoggle" data-v="${key}" aria-haspopup="listbox" aria-expanded="false" aria-label="${label}: ${esc(val)}" ${off ? "disabled" : ""}>${esc(val)}</button></div>`;
   const shown = filterCountries(all, ui.ddq), at = Math.min(ui.ddi || 0, shown.length - 1);
-  return `<div class="dd"><input type="text" class="select" role="combobox" aria-expanded="true" aria-controls="dd-country" aria-autocomplete="list" aria-label="Country" ${shown.length ? `aria-activedescendant="dd-country-${at}"` : ""} autocomplete="off" spellcheck="false" placeholder="${esc(val)}" value="${esc(ui.ddq || "")}" data-a="ddsearch" data-input>
-    <div class="dd-list" role="listbox" id="dd-country" aria-label="Country">${shown.length ? shown.map((o, i) => `<button type="button" tabindex="-1" id="dd-country-${i}" class="dd-opt" role="option" aria-selected="${o.code === (S.country || "")}" data-active="${i === at}" data-a="ddpick" data-for="country" data-v="${esc(o.code)}">${esc(o.name)}</button>`).join("") : `<div class="dd-opt" role="presentation">No matching country</div>`}</div></div>`;
+  return `<div class="dd"><input type="text" class="select" role="combobox" aria-expanded="true" aria-controls="dd-${key}" aria-autocomplete="list" aria-label="${label}" ${shown.length ? `aria-activedescendant="dd-${key}-${at}"` : ""} autocomplete="off" spellcheck="false" placeholder="${esc(val)}" value="${esc(ui.ddq || "")}" data-a="ddsearch" data-input>
+    <div class="dd-list" role="listbox" id="dd-${key}" aria-label="${label}">${shown.length ? shown.map((o, i) => `<button type="button" tabindex="-1" id="dd-${key}-${i}" class="dd-opt" role="option" aria-selected="${o.code === (cur || "")}" data-active="${i === at}" data-a="ddpick" data-for="${key}" data-v="${esc(o.code)}">${esc(o.name)}</button>`).join("") : `<div class="dd-opt" role="presentation">No matching ${noun}</div>`}</div></div>`;
 };
+const countrySelect = () => combo("country", "Country", "country", [{ code: "", name: "All countries" }, ...live.countries()], S.country);
+const regionSelect = () => combo("region", "State", "state", [{ code: "", name: "All states" }, ...live.regions(S.country)], S.region, !S.country);
+const citySelect = () => combo("city", "City", "city", [{ code: "", name: "All cities" }, ...live.cities(S.country, S.region)], S.city, !S.country);
 const ev = (text, k) => `<span class="evidence ${{ s: "strong", r: "reworded", m: "missing" }[k]}">${esc(text)}<span class="mk">${D.MK[k]}</span></span>`;
 const jobById = (id) => D.JOBS.find((j) => j.id === id);
 
@@ -267,6 +272,8 @@ const fitFields = () => {
   <label class="field-label t-body-14">Experience</label>${select(D.EXPERIENCE, S.exp, "exp", "Experience")}
   <label class="field-label t-body-14">Location</label>${select(D.LOCATIONS, S.loc, "loc", "Location")}
   <label class="field-label t-body-14">Country</label>${countrySelect()}
+  <label class="field-label t-body-14">State</label>${regionSelect()}
+  <label class="field-label t-body-14">City</label>${citySelect()}
   <label class="field-label t-body-14">Salary floor</label>${select(D.SALARY, S.salary, "salary", "Salary floor")}
   <label class="field-label t-body-14">Work authorization</label>${select(D.AUTH, S.auth, "auth", "Work authorization")}
   ${S.auth !== D.AUTH[0] ? `<div style="margin-top:8px">${check(S.h1b, "Also show companies with past H-1B filings (public records)", "h1b", "")}</div>` : ""}
@@ -684,7 +691,7 @@ function render() {
 const A = {
   nav: (el) => go(el.dataset.v === "tailor" || el.dataset.v === "cover" ? el.dataset.v : el.dataset.v),
   bubblepause: (el) => { el.textContent = togglePause() ? "Play" : "Pause"; },
-  ddtoggle: (el) => { const key = el.dataset.v; ui.dd = ui.dd === key ? null : key; ui.ddq = ""; ui.ddi = 0; render(); document.querySelector(ui.dd ? (key === "country" ? '[data-a="ddsearch"]' : '.dd-opt[aria-selected="true"], .dd-opt') :`[data-a="ddtoggle"][data-v="${key}"]`)?.focus(); },
+  ddtoggle: (el) => { const key = el.dataset.v; ui.dd = ui.dd === key ? null : key; ui.ddq = ""; ui.ddi = 0; render(); document.querySelector(ui.dd ? (["country", "region", "city"].includes(key) ? '[data-a="ddsearch"]' : '.dd-opt[aria-selected="true"], .dd-opt') :`[data-a="ddtoggle"][data-v="${key}"]`)?.focus(); },
   ddpick: (el) => { const key = el.dataset.for; ui.dd = null; A[key]?.({ value: el.dataset.v, dataset: { a: key } }); render(); document.querySelector(`[data-a="ddtoggle"][data-v="${key}"]`)?.focus(); },
   fitopen: () => { ui.fitOpen = !ui.fitOpen; render(); },
   readsopen: () => { ui.readsOpen = !ui.readsOpen; render(); },
@@ -699,7 +706,9 @@ const A = {
   moreRule: (el) => { S.moreRules[el.dataset.v] = !S.moreRules[el.dataset.v]; render(); },
   h1b: () => { S.h1b = !S.h1b; render(); },
   ddsearch: (el) => { ui.ddq = el.value; ui.ddi = 0; render(); focusCombo(); },
-  country: (el) => { S.country = el.value; render(); },
+  country: (el) => { S.country = el.value; S.region = ""; S.city = ""; render(); },
+  region: (el) => { S.region = el.value; S.city = ""; render(); },
+  city: (el) => { S.city = el.value; render(); },
   level: (el) => { S.level = el.value; render(); }, exp: (el) => { S.exp = el.value; render(); }, loc: (el) => { S.loc = el.value; render(); },
   salary: (el) => { S.salary = el.value; render(); }, auth: (el) => { S.auth = el.value; render(); }, sort: (el) => { S.sort = el.value; render(); },
   query: (el) => { S.query = el.value; clearTimeout(A.qt); A.qt = setTimeout(() => { render(); const i = document.querySelector("[data-a=query]"); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }, 250); },

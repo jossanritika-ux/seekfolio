@@ -31,7 +31,40 @@ export function countryOk(job, country) {
   return !want || jobCountries(job).includes(want);
 }
 
-// Type-to-filter for the Country dropdown: case-insensitive match on the name, or the exact code.
+// Every place a job is in, as {country, region, city} (trimmed, country upper-cased, "" when not stated).
+// The API's `places`; an API without it gives country-only places built from `countries`/`country`.
+const jobPlaces = (job) => {
+  const t = (v) => String(v || "").trim();
+  if (Array.isArray(job.places)) return job.places.map((p) => ({ country: t(p?.country).toUpperCase(), region: t(p?.region), city: t(p?.city) })).filter((p) => p.country);
+  return jobCountries(job).map((country) => ({ country, region: "", city: "" }));
+};
+
+const nameOptions = (names) => [...new Set(names)].map((name) => ({ code: name, name })).sort((a, b) => a.name.localeCompare(b.name, "en"));
+
+// State/region options: the distinct regions of places in the chosen country. None until a country is chosen.
+export function regionOptions(jobs, country) {
+  const want = String(country || "").trim().toUpperCase();
+  return want ? nameOptions(jobs.flatMap(jobPlaces).filter((p) => p.country === want && p.region).map((p) => p.region)) : [];
+}
+
+// City options: the distinct cities in the chosen state, or in the whole country when no state is chosen.
+export function cityOptions(jobs, country, region) {
+  const want = String(country || "").trim().toUpperCase(), reg = String(region || "").trim().toLowerCase();
+  if (!want) return [];
+  return nameOptions(jobs.flatMap(jobPlaces).filter((p) => p.country === want && p.city && (!reg || p.region.toLowerCase() === reg)).map((p) => p.city));
+}
+
+// The Country > State > City filter, strict like Country alone: a job passes only if one of its places
+// has the chosen country (and region, and city). A job with no places is hidden once any of them is chosen.
+// A state or city counts only with a country chosen.
+export function placeOk(job, { country, region, city } = {}) {
+  if (!countryOk(job, country)) return false;
+  const want = String(country || "").trim().toUpperCase(), reg = String(region || "").trim().toLowerCase(), cit = String(city || "").trim().toLowerCase();
+  if (!want || (!reg && !cit)) return true;
+  return jobPlaces(job).some((p) => p.country === want && (!reg || p.region.toLowerCase() === reg) && (!cit || p.city.toLowerCase() === cit));
+}
+
+// Type-to-filter for the Country, State and City dropdowns: case-insensitive match on the name, or the exact code.
 export function filterCountries(options, query) {
   const q = String(query || "").trim().toLowerCase();
   return q ? options.filter((o) => o.name.toLowerCase().includes(q) || (o.code && o.code.toLowerCase() === q)) : options;
