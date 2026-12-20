@@ -1,0 +1,169 @@
+package design.seekfolio.jobs;
+
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
+import org.springframework.jdbc.core.namedparam.SqlParameterSource;
+import org.springframework.stereotype.Repository;
+
+/**
+ * PostgreSQL implementation of {@link JobRepository}. Every value is a bound
+ * parameter, and nothing here logs posting content.
+ */
+@Repository
+public class JdbcJobRepository implements JobRepository {
+
+    /**
+     * {@code content_hash} gates the write of the content columns: when it matches
+     * the stored one they keep their stored value. {@code last_seen_at} advances
+     * and {@code closed_at} clears regardless, because a sighting means the posting
+     * is open. {@code first_seen_at} and the identity columns are never rewritten.
+     * A row is always inserted open, whatever {@code closed_at} the caller carried.
+     */
+    private static final String UPSERT = """
+            INSERT INTO job (id, source, source_job_id, company, title, location, workplace,
+                             foreign_only, posted_at, posted_precision, url, description_text,
+                             salary_min, salary_max, salary_currency, source_updated_at,
+                             content_hash, first_seen_at, last_seen_at, closed_at)
+            VALUES (:id, :source, :sourceJobId, :company, :title, :location, :workplace,
+                    :foreignOnly, :postedAt, :postedPrecision, :url, :descriptionText,
+                    :salaryMin, :salaryMax, :salaryCurrency, :sourceUpdatedAt,
+                    :contentHash, :firstSeenAt, :lastSeenAt, NULL)
+            ON CONFLICT (source, source_job_id) DO UPDATE SET
+                company           = CASE WHEN job.content_hash = EXCLUDED.content_hash THEN job.company           ELSE EXCLUDED.company           END,
+                title             = CASE WHEN job.content_hash = EXCLUDED.content_hash THEN job.title             ELSE EXCLUDED.title             END,
+                location          = CASE WHEN job.content_hash = EXCLUDED.content_hash THEN job.location          ELSE EXCLUDED.location          END,
+                workplace         = CASE WHEN job.content_hash = EXCLUDED.content_hash THEN job.workplace         ELSE EXCLUDED.workplace         END,
+                foreign_only      = CASE WHEN job.content_hash = EXCLUDED.content_hash THEN job.foreign_only      ELSE EXCLUDED.foreign_only      END,
+                posted_at         = CASE WHEN job.content_hash = EXCLUDED.content_hash THEN job.posted_at         ELSE EXCLUDED.posted_at         END,
+                posted_precision  = CASE WHEN job.content_hash = EXCLUDED.content_hash THEN job.posted_precision  ELSE EXCLUDED.posted_precision  END,
+                url               = CASE WHEN job.content_hash = EXCLUDED.content_hash THEN job.url               ELSE EXCLUDED.url               END,
+                description_text  = CASE WHEN job.content_hash = EXCLUDED.content_hash THEN job.description_text  ELSE EXCLUDED.description_text  END,
+                salary_min        = CASE WHEN job.content_hash = EXCLUDED.content_hash THEN job.salary_min        ELSE EXCLUDED.salary_min        END,
+                salary_max        = CASE WHEN job.content_hash = EXCLUDED.content_hash THEN job.salary_max        ELSE EXCLUDED.salary_max        END,
+                salary_currency   = CASE WHEN job.content_hash = EXCLUDED.content_hash THEN job.salary_currency   ELSE EXCLUDED.salary_currency   END,
+                source_updated_at = CASE WHEN job.content_hash = EXCLUDED.content_hash THEN job.source_updated_at ELSE EXCLUDED.source_updated_at END,
+                content_hash      = EXCLUDED.content_hash,
+                last_seen_at      = EXCLUDED.last_seen_at,
+                closed_at         = NULL
+            """;
+
+    private static final String FIND_ALL_OPEN = """
+            SELECT id, source, source_job_id, company, title, location, workplace, foreign_only,
+                   posted_at, posted_precision, url, description_text,
+                   salary_min, salary_max, salary_currency, source_updated_at,
+                   content_hash, first_seen_at, last_seen_at, closed_at
+            FROM job
+            WHERE closed_at IS NULL
+            ORDER BY posted_at DESC, id
+            """;
+
+    private static final String CLOSE_NOT_SEEN = """
+            UPDATE job SET closed_at = :now
+            WHERE source = :source AND closed_at IS NULL AND last_seen_at < :cutoff
+            """;
+
+    private final NamedParameterJdbcTemplate jdbc;
+
+    public JdbcJobRepository(NamedParameterJdbcTemplate jdbc) {
+        this.jdbc = jdbc;
+    }
+
+    @Override
+    public void upsertAll(List<Job> jobs) {
+        if (jobs.isEmpty()) {
+            return;
+        }
+        // One batch must not conflict with itself: PostgreSQL rejects a row that
+        // would update the same target row twice in one statement. Last one wins.
+        Map<String, Job> byNaturalKey = new LinkedHashMap<>();
+        for (Job job : jobs) {
+            byNaturalKey.put(job.source() + '\u001f' + job.sourceJobId(), job);
+        }
+        SqlParameterSource[] batch = byNaturalKey.values().stream()
+                .map(JdbcJobRepository::toParameters)
+                .toArray(SqlParameterSource[]::new);
+        jdbc.batchUpdate(UPSERT, batch);
+    }
+
+    @Override
+    public List<Job> findAllOpen() {
+        return jdbc.query(FIND_ALL_OPEN, JdbcJobRepository::toJob);
+    }
+
+    @Override
+    public void closeNotSeenSince(String source, Instant cutoff) {
+        jdbc.update(CLOSE_NOT_SEEN, new MapSqlParameterSource()
+                .addValue("source", source)
+                .addValue("cutoff", utc(cutoff))
+                .addValue("now", utc(Instant.now())));
+    }
+
+    private static SqlParameterSource toParameters(Job job) {
+        Salary salary = job.salary();
+        return new MapSqlParameterSource()
+                .addValue("id", job.id())
+                .addValue("source", job.source())
+                .addValue("sourceJobId", job.sourceJobId())
+                .addValue("company", job.company())
+                .addValue("title", job.title())
+                .addValue("location", job.location())
+                .addValue("workplace", job.workplace())
+                .addValue("foreignOnly", job.foreignOnly())
+                .addValue("postedAt", utc(job.postedAt()))
+                .addValue("postedPrecision", job.postedPrecision().name())
+                .addValue("url", job.url())
+                .addValue("descriptionText", job.descriptionText())
+                .addValue("salaryMin", salary == null ? null : salary.min(), java.sql.Types.BIGINT)
+                .addValue("salaryMax", salary == null ? null : salary.max(), java.sql.Types.BIGINT)
+                .addValue("salaryCurrency", salary == null ? null : salary.currency(), java.sql.Types.VARCHAR)
+                .addValue("sourceUpdatedAt", utc(job.sourceUpdatedAt()), java.sql.Types.TIMESTAMP_WITH_TIMEZONE)
+                .addValue("contentHash", job.contentHash())
+                .addValue("firstSeenAt", utc(job.firstSeenAt()))
+                .addValue("lastSeenAt", utc(job.lastSeenAt()));
+    }
+
+    private static Job toJob(ResultSet rs, int rowNum) throws SQLException {
+        Long salaryMin = (Long) rs.getObject("salary_min");
+        Salary salary = salaryMin == null
+                ? null
+                : new Salary(salaryMin, rs.getLong("salary_max"), rs.getString("salary_currency"));
+        return new Job(
+                rs.getString("id"),
+                rs.getString("source"),
+                rs.getString("source_job_id"),
+                rs.getString("company"),
+                rs.getString("title"),
+                rs.getString("location"),
+                rs.getString("workplace"),
+                rs.getBoolean("foreign_only"),
+                instant(rs, "posted_at"),
+                PostedPrecision.valueOf(rs.getString("posted_precision")),
+                rs.getString("url"),
+                rs.getString("description_text"),
+                salary,
+                instant(rs, "source_updated_at"),
+                rs.getString("content_hash"),
+                instant(rs, "first_seen_at"),
+                instant(rs, "last_seen_at"),
+                instant(rs, "closed_at"));
+    }
+
+    /** pgjdbc binds {@link OffsetDateTime} to {@code timestamptz}; it does not accept {@link Instant}. */
+    private static OffsetDateTime utc(Instant instant) {
+        return instant == null ? null : instant.atOffset(ZoneOffset.UTC);
+    }
+
+    private static Instant instant(ResultSet rs, String column) throws SQLException {
+        OffsetDateTime value = rs.getObject(column, OffsetDateTime.class);
+        return value == null ? null : value.toInstant();
+    }
+}
