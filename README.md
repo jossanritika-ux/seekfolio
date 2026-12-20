@@ -122,7 +122,8 @@ refuses a staged secret and accepts a clean commit.
 
 ## System design (as built)
 
-SeekFolio shows design-role job postings pulled from public company job
+SeekFolio shows job postings (design, tech, sales and marketing roles, each family
+switchable in configuration: see `seekfolio.ingest.families` in `seekfolio-api/README.md`) pulled from public company job
 boards. Before this backend existed, the **browser itself** fanned out to 22
 job-board APIs on every page load — fetching each board, parsing its HTML,
 and guessing at pay, with no server in between. That pattern does not scale

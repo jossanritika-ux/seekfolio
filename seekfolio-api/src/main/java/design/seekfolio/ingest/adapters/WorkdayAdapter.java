@@ -10,6 +10,7 @@ import java.util.regex.Pattern;
 import com.fasterxml.jackson.databind.JsonNode;
 import design.seekfolio.ingest.Board;
 import design.seekfolio.ingest.BoardResult;
+import design.seekfolio.ingest.JobFamilies;
 import design.seekfolio.ingest.KnownPostings;
 import design.seekfolio.ingest.PoliteHttpClient;
 import design.seekfolio.ingest.RawPosting;
@@ -59,9 +60,16 @@ public final class WorkdayAdapter implements SourceAdapter {
             new Search("manager", MANAGER, new int[] {0}));
 
     private final PoliteHttpClient http;
+    private final JobFamilies families;
 
+    /** With the pre-families rule ({@link JobFamilies#legacy()}), which the parity tests rely on. */
     public WorkdayAdapter(PoliteHttpClient http) {
+        this(http, JobFamilies.legacy());
+    }
+
+    public WorkdayAdapter(PoliteHttpClient http, JobFamilies families) {
         this.http = http;
+        this.families = families;
     }
 
     @Override
@@ -159,7 +167,7 @@ public final class WorkdayAdapter implements SourceAdapter {
         }
     }
 
-    private static Optional<RawPosting> read(Board board, JsonNode entry, JsonNode doc) {
+    private Optional<RawPosting> read(Board board, JsonNode entry, JsonNode doc) {
         JsonNode info = doc.path("jobPostingInfo");
         String title = text(info, "title");
         String url = text(info, "externalUrl");
@@ -182,8 +190,8 @@ public final class WorkdayAdapter implements SourceAdapter {
                 null, null, null, rawPayload(entry, doc), !abroad.isEmpty()));
     }
 
-    /** live.js {@code loadable}: a design role, a software engineer or developer, or a manager. */
-    private static boolean loadable(String title) {
-        return isDesign(title) || SOFTWARE.matcher(title).find() || MANAGER.matcher(title).find();
+    /** live.js {@code loadable}: a role of an enabled family, a software engineer or developer, or a manager. */
+    private boolean loadable(String title) {
+        return families.matches(title) ||SOFTWARE.matcher(title).find() || MANAGER.matcher(title).find();
     }
 }

@@ -19,8 +19,10 @@ import org.springframework.boot.context.properties.bind.ConstructorBinding;
  * @param token    the board's id at the provider, e.g. {@code figma}
  * @param company  the company name shown on its postings
  * @param workday  where a Workday board lives; required for {@code workday}, {@code null} for the rest
+ * @param logoDomain the company's website host, e.g. {@code figma.com}, from which the frontend draws its
+ *                   logo; optional, {@code null} when not configured. Held to {@link #LOGO_DOMAIN}
  */
-public record Board(String provider, String token, String company, Workday workday) {
+public record Board(String provider, String token, String company, Workday workday, String logoDomain) {
 
     /**
      * The address parts of a Workday career site: {@code https://<host>.myworkdayjobs.com/wday/cxs/<tenant>/<site>}.
@@ -37,6 +39,10 @@ public record Board(String provider, String token, String company, Workday workd
 
     /** The characters an id may have when it becomes part of a URL. */
     public static final Pattern SAFE_ID = Pattern.compile("^[A-Za-z0-9_-]{1,64}$");
+
+    /** A lower-case host name of at least two labels, e.g. {@code figma.com}; no scheme, port, path or userinfo. */
+    public static final Pattern LOGO_DOMAIN = Pattern.compile(
+            "^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}$");
 
     private static final Set<String> PROVIDERS = Set.of("greenhouse", "ashby", "lever", "workday");
 
@@ -61,11 +67,22 @@ public record Board(String provider, String token, String company, Workday workd
         } else if (workday != null) {
             throw new IllegalArgumentException("board " + token + " is not a workday board but has workday settings");
         }
+        if (logoDomain != null && logoDomain.isEmpty()) {
+            logoDomain = null;
+        }
+        if (logoDomain != null && !LOGO_DOMAIN.matcher(logoDomain).matches()) {
+            throw new IllegalArgumentException("board " + token + " has an invalid logoDomain");
+        }
+    }
+
+    /** A board with no logo domain. */
+    public Board(String provider, String token, String company, Workday workday) {
+        this(provider, token, company, workday, null);
     }
 
     /** A board that needs no address beyond its token. */
     public Board(String provider, String token, String company) {
-        this(provider, token, company, null);
+        this(provider, token, company, null, null);
     }
 
     private static void requirePart(String token, String name, String value) {

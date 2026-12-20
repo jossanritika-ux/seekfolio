@@ -86,6 +86,49 @@ seekfolio:
       required-crawls: 3
       # A board that lists nothing while this many open postings are stored is not swept (suspect source).
       empty-answer-min-open: 1
+    # Which postings are kept, decided by title. A posting is kept when it fits ANY enabled family: one of
+    # the family's `include` regular expressions finds a match in the title and none of its `exclude` ones
+    # does. Expressions are Java regexes, matched case-insensitively and unanchored (so `sales` fits
+    # "Sales Manager" and "Salesforce Admin"; use \b to hold a short word apart). An invalid expression
+    # stops the application at start-up, naming the family and the position.
+    #
+    # Change a family live, without a rebuild, through the environment (Spring relaxed binding):
+    #   SEEKFOLIO_INGEST_FAMILIES_SALES_ENABLED=false       switch a family off (or true: on)
+    #   SEEKFOLIO_INGEST_FAMILIES_SALES_INCLUDE_0='sales|account executive'    replace the include list; _0, _1, ...
+    #   SEEKFOLIO_INGEST_FAMILIES_SALES_EXCLUDE_0='recruit'                    replace the exclude list
+    # An env list replaces the whole yml list, so give every entry again. Restart the app or the next
+    # crawl process; postings already stored stay until their board is crawled without them (closure).
+    families:
+      design:
+        enabled: true
+        include:
+          - 'design'
+        # Not product design: engineering, learning, hiring, program management and hardware design.
+        exclude:
+          - 'engineer|instructional|learning design|recruiter|program manager|chip|silicon|asic|physical|mechanical|electrical'
+      tech:
+        enabled: true
+        include:
+          - 'engineer|developer|software|data (scientist|analyst|engineer)|machine learning|devops|\bsre\b|security engineer|product manager|architect'
+        # Not software: hardware, plant and site work, hiring.
+        exclude:
+          - 'mechanical|electrical|civil|manufacturing|facilities|silicon|asic|recruit'
+      sales:
+        enabled: true
+        include:
+          - 'sales|account executive|account manager|business development|customer success|solutions (engineer|consultant)|\bsdr\b|\bbdr\b'
+        exclude:
+          - 'recruit'
+      marketing:
+        enabled: true
+        include:
+          - 'marketing|growth|brand|content (strategist|writer|marketer)|communications|\bseo\b|demand gen'
+        exclude:
+          - 'recruit'
+    # The rule before families existed: also keep a posting of any title that is under 24 hours old (up to
+    # 15 per Greenhouse board). Families make it redundant, so it is off; it exists only so the parity tests
+    # captured from live.js can still run it.
+    legacy-fresh-extras: false
     schedule:
       # The in-app timer. Off: nothing crawls unless the owner turns it on, so tests and local runs never
       # reach the network. The intended production use is NOT this timer but an external scheduler
@@ -99,64 +142,72 @@ seekfolio:
     # Every board of fixtures/boards.json (which tools/capture-goldens.mjs writes from live.js BOARDS)
     # comes first, in its order; BoardConfigurationTest requires each of them here. The boards after
     # them are extras, and the test pins exactly which.
+    # logoDomain (optional, a lower-case host such as figma.com) is the company's website, from which the
+    # frontend draws its logo; /api/jobs sends it on each of the board's postings. The first 24 are the
+    # frontend's own DOMAINS table (live.js).
     boards:
-      - {provider: greenhouse, token: figma, company: Figma}
-      - {provider: greenhouse, token: airbnb, company: Airbnb}
-      - {provider: greenhouse, token: duolingo, company: Duolingo}
-      - {provider: greenhouse, token: asana, company: Asana}
-      - {provider: greenhouse, token: pinterest, company: Pinterest}
-      - {provider: greenhouse, token: reddit, company: Reddit}
-      - {provider: ashby, token: linear, company: Linear}
-      - {provider: ashby, token: ramp, company: Ramp}
-      - {provider: ashby, token: notion, company: Notion}
-      - {provider: lever, token: spotify, company: Spotify}
-      - {provider: greenhouse, token: stripe, company: Stripe}
-      - {provider: greenhouse, token: databricks, company: Databricks}
-      - {provider: greenhouse, token: cloudflare, company: Cloudflare}
-      - {provider: greenhouse, token: discord, company: Discord}
-      - {provider: greenhouse, token: instacart, company: Instacart}
-      - {provider: greenhouse, token: lyft, company: Lyft}
-      - {provider: greenhouse, token: dropbox, company: Dropbox}
-      - {provider: greenhouse, token: gitlab, company: GitLab}
-      - {provider: greenhouse, token: coinbase, company: Coinbase}
-      - {provider: greenhouse, token: anthropic, company: Anthropic}
-      - {provider: greenhouse, token: datadog, company: Datadog}
-      - {provider: greenhouse, token: mongodb, company: MongoDB}
+      - {provider: greenhouse, token: figma, company: Figma, logoDomain: figma.com}
+      - {provider: greenhouse, token: airbnb, company: Airbnb, logoDomain: airbnb.com}
+      - {provider: greenhouse, token: duolingo, company: Duolingo, logoDomain: duolingo.com}
+      - {provider: greenhouse, token: asana, company: Asana, logoDomain: asana.com}
+      - {provider: greenhouse, token: pinterest, company: Pinterest, logoDomain: pinterest.com}
+      - {provider: greenhouse, token: reddit, company: Reddit, logoDomain: reddit.com}
+      - {provider: ashby, token: linear, company: Linear, logoDomain: linear.app}
+      - {provider: ashby, token: ramp, company: Ramp, logoDomain: ramp.com}
+      - {provider: ashby, token: notion, company: Notion, logoDomain: notion.so}
+      - {provider: lever, token: spotify, company: Spotify, logoDomain: spotify.com}
+      - {provider: greenhouse, token: stripe, company: Stripe, logoDomain: stripe.com}
+      - {provider: greenhouse, token: databricks, company: Databricks, logoDomain: databricks.com}
+      - {provider: greenhouse, token: cloudflare, company: Cloudflare, logoDomain: cloudflare.com}
+      - {provider: greenhouse, token: discord, company: Discord, logoDomain: discord.com}
+      - {provider: greenhouse, token: instacart, company: Instacart, logoDomain: instacart.com}
+      - {provider: greenhouse, token: lyft, company: Lyft, logoDomain: lyft.com}
+      - {provider: greenhouse, token: dropbox, company: Dropbox, logoDomain: dropbox.com}
+      - {provider: greenhouse, token: gitlab, company: GitLab, logoDomain: gitlab.com}
+      - {provider: greenhouse, token: coinbase, company: Coinbase, logoDomain: coinbase.com}
+      - {provider: greenhouse, token: anthropic, company: Anthropic, logoDomain: anthropic.com}
+      - {provider: greenhouse, token: datadog, company: Datadog, logoDomain: datadoghq.com}
+      - {provider: greenhouse, token: mongodb, company: MongoDB, logoDomain: mongodb.com}
       # Added after `make probe-boards` verified each of these on 2026-12-20 (every token answered with a
       # board; the open-role counts then were informational only). Spotify, in the block above, had 0 open
       # roles that day and stays because it keeps the live.js guard simple.
-      - {provider: greenhouse, token: okta, company: Okta}
-      - {provider: greenhouse, token: elastic, company: Elastic}
-      - {provider: greenhouse, token: samsara, company: Samsara}
-      - {provider: greenhouse, token: brex, company: Brex}
-      - {provider: greenhouse, token: roblox, company: Roblox}
-      - {provider: greenhouse, token: flexport, company: Flexport}
-      - {provider: greenhouse, token: affirm, company: Affirm}
-      - {provider: greenhouse, token: robinhood, company: Robinhood}
-      - {provider: greenhouse, token: block, company: Block}
-      - {provider: greenhouse, token: intercom, company: Intercom}
-      - {provider: greenhouse, token: scaleai, company: "Scale AI"}
-      - {provider: greenhouse, token: klaviyo, company: Klaviyo}
-      - {provider: greenhouse, token: twilio, company: Twilio}
-      - {provider: greenhouse, token: gusto, company: Gusto}
-      - {provider: greenhouse, token: vercel, company: Vercel}
-      - {provider: greenhouse, token: chime, company: Chime}
-      - {provider: greenhouse, token: sofi, company: SoFi}
-      - {provider: greenhouse, token: mercury, company: Mercury}
-      - {provider: greenhouse, token: peloton, company: Peloton}
-      - {provider: greenhouse, token: pagerduty, company: PagerDuty}
-      - {provider: greenhouse, token: mixpanel, company: Mixpanel}
-      - {provider: greenhouse, token: squarespace, company: Squarespace}
-      - {provider: ashby, token: snowflake, company: Snowflake}
-      - {provider: ashby, token: harvey, company: Harvey}
-      - {provider: ashby, token: perplexity, company: Perplexity}
-      - {provider: ashby, token: cohere, company: Cohere}
-      - {provider: ashby, token: plaid, company: Plaid}
-      - {provider: ashby, token: supabase, company: Supabase}
-      - {provider: ashby, token: amplitude, company: Amplitude}
-      - {provider: ashby, token: openai, company: OpenAI}
-      - {provider: ashby, token: airwallex, company: Airwallex}
-      - {provider: lever, token: palantir, company: Palantir}
+      - {provider: greenhouse, token: okta, company: Okta, logoDomain: okta.com}
+      - {provider: greenhouse, token: elastic, company: Elastic, logoDomain: elastic.co}
+      - {provider: greenhouse, token: samsara, company: Samsara, logoDomain: samsara.com}
+      - {provider: greenhouse, token: brex, company: Brex, logoDomain: brex.com}
+      - {provider: greenhouse, token: roblox, company: Roblox, logoDomain: roblox.com}
+      - {provider: greenhouse, token: flexport, company: Flexport, logoDomain: flexport.com}
+      - {provider: greenhouse, token: affirm, company: Affirm, logoDomain: affirm.com}
+      - {provider: greenhouse, token: robinhood, company: Robinhood, logoDomain: robinhood.com}
+      - {provider: greenhouse, token: block, company: Block, logoDomain: block.xyz}
+      - {provider: greenhouse, token: intercom, company: Intercom, logoDomain: intercom.com}
+      - {provider: greenhouse, token: scaleai, company: "Scale AI", logoDomain: scale.com}
+      - {provider: greenhouse, token: klaviyo, company: Klaviyo, logoDomain: klaviyo.com}
+      - {provider: greenhouse, token: twilio, company: Twilio, logoDomain: twilio.com}
+      - {provider: greenhouse, token: gusto, company: Gusto, logoDomain: gusto.com}
+      - {provider: greenhouse, token: vercel, company: Vercel, logoDomain: vercel.com}
+      - {provider: greenhouse, token: chime, company: Chime, logoDomain: chime.com}
+      - {provider: greenhouse, token: sofi, company: SoFi, logoDomain: sofi.com}
+      - {provider: greenhouse, token: mercury, company: Mercury, logoDomain: mercury.com}
+      - {provider: greenhouse, token: peloton, company: Peloton, logoDomain: onepeloton.com}
+      - {provider: greenhouse, token: pagerduty, company: PagerDuty, logoDomain: pagerduty.com}
+      - {provider: greenhouse, token: mixpanel, company: Mixpanel, logoDomain: mixpanel.com}
+      - {provider: greenhouse, token: squarespace, company: Squarespace, logoDomain: squarespace.com}
+      - {provider: ashby, token: snowflake, company: Snowflake, logoDomain: snowflake.com}
+      - {provider: ashby, token: harvey, company: Harvey, logoDomain: harvey.ai}
+      - {provider: ashby, token: perplexity, company: Perplexity, logoDomain: perplexity.ai}
+      - {provider: ashby, token: cohere, company: Cohere, logoDomain: cohere.com}
+      - {provider: ashby, token: plaid, company: Plaid, logoDomain: plaid.com}
+      - {provider: ashby, token: supabase, company: Supabase, logoDomain: supabase.com}
+      - {provider: ashby, token: amplitude, company: Amplitude, logoDomain: amplitude.com}
+      - {provider: ashby, token: openai, company: OpenAI, logoDomain: openai.com}
+      - {provider: ashby, token: airwallex, company: Airwallex, logoDomain: airwallex.com}
+      - {provider: lever, token: palantir, company: Palantir, logoDomain: palantir.com}
       # Not in live.js BOARDS (it filters Workday out): these come from server.py's WORKDAY table.
-      - {provider: workday, token: salesforce, company: Salesforce, workday: {host: salesforce.wd12, tenant: salesforce, site: External_Career_Site}}
-      - {provider: workday, token: expedia, company: Expedia, workday: {host: expedia.wd108, tenant: expedia, site: search}}
+      - {provider: workday, token: salesforce, company: Salesforce, logoDomain: salesforce.com, workday: {host: salesforce.wd12, tenant: salesforce, site: External_Career_Site}}
+      - {provider: workday, token: expedia, company: Expedia, logoDomain: expediagroup.com, workday: {host: expedia.wd108, tenant: expedia, site: search}}
+      # Added 2026-12-20, verified live by the controller.
+      - {provider: greenhouse, token: eventbriteinc, company: Eventbrite, logoDomain: eventbrite.com}
+      - {provider: ashby, token: ironcladhq, company: Ironclad, logoDomain: ironcladapp.com}
+      - {provider: greenhouse, token: hubspotjobs, company: HubSpot, logoDomain: hubspot.com}
+      - {provider: workday, token: etsy, company: Etsy, logoDomain: etsy.com, workday: {host: etsy.wd5, tenant: etsy, site: Etsy_Careers}}

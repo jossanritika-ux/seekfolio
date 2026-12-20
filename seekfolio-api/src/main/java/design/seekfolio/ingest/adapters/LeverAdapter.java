@@ -9,6 +9,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import design.seekfolio.ingest.Board;
 import design.seekfolio.ingest.BoardResult;
 import design.seekfolio.ingest.HtmlToText;
+import design.seekfolio.ingest.JobFamilies;
 import design.seekfolio.ingest.KnownPostings;
 import design.seekfolio.ingest.PoliteHttpClient;
 import design.seekfolio.ingest.RawPosting;
@@ -23,10 +24,17 @@ public final class LeverAdapter implements SourceAdapter {
 
     private final PoliteHttpClient http;
     private final Clock clock;
+    private final JobFamilies families;
 
+    /** With the pre-families rule ({@link JobFamilies#legacy()}), which the parity tests rely on. */
     public LeverAdapter(PoliteHttpClient http, Clock clock) {
+        this(http, clock, JobFamilies.legacy());
+    }
+
+    public LeverAdapter(PoliteHttpClient http, Clock clock, JobFamilies families) {
         this.http = http;
         this.clock = clock;
+        this.families = families;
     }
 
     @Override
@@ -47,8 +55,8 @@ public final class LeverAdapter implements SourceAdapter {
         for (JsonNode j : jobs) {
             JsonNode createdNode = j.get("createdAt");
             Long created = createdNode != null && createdNode.isNumber() ? createdNode.asLong() : null;
-            boolean fresh = created != null && fresh(Instant.ofEpochMilli(created), now);
-            if (!(isDesign(text(j, "text")) || fresh)) {
+            boolean fresh = families.legacyFreshExtras() && created != null && fresh(Instant.ofEpochMilli(created), now);
+            if (!(families.matches(text(j, "text")) || fresh)) {
                 continue;
             }
             String id = idText(j, "id");

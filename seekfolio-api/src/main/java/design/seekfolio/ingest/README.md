@@ -93,6 +93,13 @@ four and shows every rule below in practice. Then:
    is instead a lookup by a stable key derived from `externalPath`, refreshed
    periodically (`seekfolio.ingest.workday-refresh-days`) rather than on
    every crawl.
+3c. **Which postings to read is the job families' decision**, not the adapter's:
+   ask `JobFamilies.matches(title)` (built from `seekfolio.ingest.families`, see
+   the config table in `seekfolio-api/README.md`) and read only what fits an
+   enabled family. There is no "fresh posting of any title" extra any more;
+   `seekfolio.ingest.legacy-fresh-extras` brings it back for the parity tests
+   only, and the two-argument adapter constructors (`new GreenhouseAdapter(http, clock)`)
+   mean exactly that legacy rule.
 4. **Raw payload retention.** `RawPosting.rawPayload` carries the JSON this
    adapter used (capped at 200,000 characters; oversized becomes `""`), fed
    into `job_raw` by `CrawlService` — never the hash, never `Job` itself.
@@ -100,7 +107,8 @@ four and shows every rule below in practice. Then:
    not the original bytes (whitespace normalized, a duplicate key keeps only
    its last value) — fine for re-parsing, not for byte-for-byte audit.
 5. **The board list is configuration**, not code — add the new provider's
-   boards under `seekfolio.ingest.boards` in `application.yml`, and if the
+   boards under `seekfolio.ingest.boards` in `application.yml` (with the company's
+   `logoDomain`), and if the
    provider is one the frontend's `live.js` `BOARDS` also lists,
    `BoardConfigurationTest` checks the two never drift apart (Workday is the
    one exception: `live.js` filters it out on purpose, so its boards are

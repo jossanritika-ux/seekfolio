@@ -51,7 +51,11 @@ see the root README's Secrets section.
 | `seekfolio.ingest.schedule.enabled` | `false` | master switch for the in-app timer; **off means nothing ever reaches the network**, which is why tests and a fresh `make run` are silent by default. The intended production use is the external scheduler with crawl mode (below), not this timer |
 | `seekfolio.ingest.schedule.interval` / `.initial-delay` / `.stagger` | `PT6H` / `PT1M` / `PT2S` | cadence and start delay of the in-app timer (only when `enabled`; it is 6 hours, the same cadence the external scheduler is meant to run crawl mode at) and per-board stagger within one crawl |
 | `seekfolio.mode` (env `SEEKFOLIO_MODE`) | `serve` | `serve` is the web API. `crawl` starts no web server and no in-app timer, runs one crawl and exits (`make crawl`); anything else refuses to start |
-| `seekfolio.ingest.boards` | 56 entries (22 from `live.js` + 32 more verified by `make probe-boards` on 2026-12-20 + 2 Workday) | the configured source boards. Every board of `fixtures/boards.json` (generated from `live.js`'s `BOARDS`) must be present with the same provider, token and company, no board may appear twice, and the extras are pinned by name: `BoardConfigurationTest` enforces all three. The extra companies have no entry in `live.js` `DOMAINS`, so the frontend shows their initials |
+| `seekfolio.ingest.boards` | 60 entries (22 from `live.js` + 35 more verified live on 2026-12-20 + 3 Workday) | the configured source boards. Every board of `fixtures/boards.json` (generated from `live.js`'s `BOARDS`) must be present with the same provider, token and company, no board may appear twice, and the extras are pinned by name: `BoardConfigurationTest` enforces all three. Each board also names its `logoDomain` (below) |
+| `seekfolio.ingest.boards[].logoDomain` | set on every board | the company's website host (e.g. `figma.com`), lower case, no scheme, port or path; anything else stops the start-up. `/api/jobs` sends it as `logoDomain` on each of the board's postings, so the frontend can draw the logo. Optional: a board without one sends `null` |
+| `seekfolio.ingest.families.{design,tech,sales,marketing}.enabled` | all `true` | which job families are kept. A posting is kept when its **title** fits any enabled family. Switch one off in a live deploy with the environment, e.g. `SEEKFOLIO_INGEST_FAMILIES_SALES_ENABLED=false`, then restart (or let the next `make crawl` start). Postings of a family switched off stay in the store until their board has been crawled without them for `closure.required-crawls` crawls |
+| `seekfolio.ingest.families.<family>.include` / `.exclude` | see `application.yml` | lists of case-insensitive, unanchored Java regular expressions matched against the title: kept when an include matches and no exclude does. Override a whole list from the environment by index, e.g. `SEEKFOLIO_INGEST_FAMILIES_SALES_INCLUDE_0='sales\|account executive'` and `..._INCLUDE_1=...` (an env list replaces the yml list entirely; do not use a comma inside an expression). An invalid expression stops the start-up with the family, list and position, never the text |
+| `seekfolio.ingest.legacy-fresh-extras` | `false` | the rule before families existed: also keep any posting under 24 hours old (up to 15 per Greenhouse board). Redundant now that tech, sales and marketing are families, so off; it exists for the parity tests, whose goldens come from `live.js` |
 
 ## The `/api/jobs` contract
 
@@ -82,7 +86,8 @@ CORS-restricted to the one configured origin. A field with no value is
       "url": "https://job-boards.greenhouse.io/figma/jobs/6201114004",
       "text": "We're looking for a Senior Product Designer...",
       "salary": { "min": 150000, "max": 180000 },
-      "pay": { "min": 150000, "max": 180000, "currency": "USD", "period": "YEAR" }
+      "pay": { "min": 150000, "max": 180000, "currency": "USD", "period": "YEAR" },
+      "logoDomain": "figma.com"
     }
   ]
 }
@@ -96,6 +101,10 @@ CORS-restricted to the one configured origin. A field with no value is
   stated (`HOUR`, `DAY`, `WEEK`, `MONTH`, `YEAR`, or `UNSPECIFIED` when a
   range was found but no period word was), or `null` when no pay could be
   read at all.
+- **`logoDomain`** is additive: the website host of the posting's company
+  (`figma.com`), read from the board's `logoDomain` in `application.yml` when
+  the response is built, or `null` when the board names none. It is not stored
+  with the job, so a changed value shows on the next rebuilt response.
 - **`posted`** is a date-only `YYYY-MM-DD` string when `postedPrecision` is
   `DATE` (the source gave a day with no time — `live.js`'s own `recent()`
   already special-cases that exact format), otherwise a full instant.

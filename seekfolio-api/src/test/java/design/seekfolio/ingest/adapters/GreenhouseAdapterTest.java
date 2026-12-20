@@ -11,6 +11,8 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import design.seekfolio.ingest.Board;
 import design.seekfolio.ingest.BoardResult;
+import design.seekfolio.ingest.IngestProperties;
+import design.seekfolio.ingest.JobFamilies;
 import design.seekfolio.ingest.KnownPosting;
 import design.seekfolio.ingest.KnownPostings;
 import design.seekfolio.ingest.PoliteHttpClient;
@@ -176,6 +178,36 @@ class GreenhouseAdapterTest {
         assertThat(asked.get(1)).isEqualTo(detailUrl("1"));
         assertThat(asked.get(15)).isEqualTo(detailUrl("113"));
         assertThat(asked).doesNotContain(detailUrl("114"), detailUrl("3"), detailUrl("4"));
+    }
+
+    @Test
+    void withFamiliesAPostingIsReadForItsTitleAloneAndFreshnessBuysNothing() {
+        JobFamilies families = new JobFamilies(new IngestProperties(List.of(ACME)));
+        JobFamilies allFour = allFamilies();
+        StubHttp http = StubHttp.empty().serve(ROOT, list(
+                entry("1", "Account Executive", OLD, OLD),                       // old, sales: read
+                entry("2", "Receptionist", "2026-12-19T11:00:00Z", OLD),         // fresh, in no family: not read
+                entry("3", "Staff Software Engineer", OLD, OLD),
+                entry("4", "Product Designer", OLD, OLD)));
+        ids("1", "3", "4").forEach(id -> http.serve(detailUrl(id), detail(id, "Role", "https://x.example/" + id)));
+
+        BoardResult result = new GreenhouseAdapter(http, RawFixtures.CLOCK, allFour).fetch(ACME, RawFixtures.NOTHING_KNOWN);
+
+        assertThat(result.postings()).extracting(RawPosting::sourceJobId).containsExactly("1", "3", "4");
+        assertThat(http.requests()).doesNotContain(detailUrl("2"));
+        // The same board under design alone reads only the designer.
+        StubHttp designOnly = StubHttp.empty().serve(ROOT, list(entry("1", "Account Executive", OLD, OLD),
+                entry("4", "Product Designer", OLD, OLD))).serve(detailUrl("4"), detail("4", "Role", "https://x.example/4"));
+        assertThat(new GreenhouseAdapter(designOnly, RawFixtures.CLOCK, families).fetch(ACME, RawFixtures.NOTHING_KNOWN)
+                .postings()).extracting(RawPosting::sourceJobId).containsExactly("4");
+    }
+
+    private static JobFamilies allFamilies() {
+        IngestProperties.Family tech = new IngestProperties.Family(true, List.of("engineer"), null);
+        IngestProperties.Family sales = new IngestProperties.Family(true, List.of("account executive"), null);
+        IngestProperties.Family design = new IngestProperties.Family(true, List.of("design"), null);
+        return new JobFamilies(new IngestProperties(List.of(ACME), null, null, null, null, null,
+                new IngestProperties.Families(design, tech, sales, null), false));
     }
 
     @Test

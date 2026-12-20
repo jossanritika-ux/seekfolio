@@ -49,7 +49,7 @@ class JobApiContractTest {
     private static final Set<String> TOP_LEVEL = Set.of("fetchedAt", "failedSources", "jobs");
     private static final Set<String> JOB_FIELDS = Set.of(
             "id", "company", "title", "location", "workplace", "foreign", "country", "posted", "postedPrecision",
-            "url", "text", "salary", "pay");
+            "url", "text", "salary", "pay", "logoDomain");
 
     private JobRepository jobs;
     private Optional<CrawlStatus> status;
@@ -108,6 +108,20 @@ class JobApiContractTest {
         assertThat(job.get("salary").isNull()).isTrue();
         assertThat(job.has("pay")).isTrue();
         assertThat(job.get("pay").isNull()).isTrue();
+    }
+
+    @Test
+    void logoDomainIsTheBoardsConfiguredValueAndNullNotAbsentWhenTheBoardHasNone() throws Exception {
+        open(job("a", "greenhouse:figma", "Figma", POSTED, PostedPrecision.TIMESTAMP, null),
+                job("b", "greenhouse:nologo", "NoLogo", POSTED, PostedPrecision.TIMESTAMP, null));
+        LogoDomains logos = source -> "greenhouse:figma".equals(source) ? "figma.com" : null;
+
+        JsonNode jobs = fetch(new JobApiController(this.jobs, statusRepository(), properties(30, false), clock, logos))
+                .get("jobs");
+
+        assertThat(jobs.get(0).get("logoDomain").asText()).isEqualTo("figma.com");
+        assertThat(jobs.get(1).has("logoDomain")).isTrue();
+        assertThat(jobs.get(1).get("logoDomain").isNull()).isTrue();
     }
 
     @Test

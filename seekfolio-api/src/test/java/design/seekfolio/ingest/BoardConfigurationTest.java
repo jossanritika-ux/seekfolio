@@ -30,7 +30,13 @@ class BoardConfigurationTest {
     static class Config {
     }
 
+    /** The configured boards with their logo domains dropped, to compare with boards that name none. */
     private static List<Board> configured() {
+        return configuredWithLogos().stream()
+                .map(b -> new Board(b.provider(), b.token(), b.company(), b.workday())).toList();
+    }
+
+    private static List<Board> configuredWithLogos() {
         List<Board>[] out = new List[1];
         new ApplicationContextRunner()
                 .withInitializer(new ConfigDataApplicationContextInitializer())
@@ -67,12 +73,15 @@ class BoardConfigurationTest {
             new Board("ashby", "perplexity", "Perplexity"), new Board("ashby", "cohere", "Cohere"),
             new Board("ashby", "plaid", "Plaid"), new Board("ashby", "supabase", "Supabase"),
             new Board("ashby", "amplitude", "Amplitude"), new Board("ashby", "openai", "OpenAI"),
-            new Board("ashby", "airwallex", "Airwallex"), new Board("lever", "palantir", "Palantir"));
+            new Board("ashby", "airwallex", "Airwallex"), new Board("lever", "palantir", "Palantir"),
+            new Board("greenhouse", "eventbriteinc", "Eventbrite"), new Board("ashby", "ironcladhq", "Ironclad"),
+            new Board("greenhouse", "hubspotjobs", "HubSpot"));
 
     private static final List<Board> WORKDAY = List.of(
             new Board("workday", "salesforce", "Salesforce",
                     new Board.Workday("salesforce.wd12", "salesforce", "External_Career_Site")),
-            new Board("workday", "expedia", "Expedia", new Board.Workday("expedia.wd108", "expedia", "search")));
+            new Board("workday", "expedia", "Expedia", new Board.Workday("expedia.wd108", "expedia", "search")),
+            new Board("workday", "etsy", "Etsy", new Board.Workday("etsy.wd5", "etsy", "Etsy_Careers")));
 
     @Test
     void everyFrontendBoardIsConfiguredWithTheSameProviderTokenAndCompany() {
@@ -92,17 +101,45 @@ class BoardConfigurationTest {
         List<Board> beyond = new java.util.ArrayList<>(configured());
         beyond.removeAll(expected());
 
-        assertThat(EXTRA).hasSize(32);
+        assertThat(EXTRA).hasSize(35);
         assertThat(beyond).containsExactlyInAnyOrderElementsOf(
                 java.util.stream.Stream.concat(EXTRA.stream(), WORKDAY.stream()).toList());
-        assertThat(configured()).hasSize(22 + 32 + 2);
+        assertThat(configured()).hasSize(22 + 35 + 3);
     }
 
-    /** live.js filters Workday out of BOARDS, so these two come from server.py's WORKDAY table. */
+    /** live.js filters Workday out of BOARDS, so these come from server.py's WORKDAY table (Etsy was added after). */
     @Test
-    void theTwoWorkdayBoardsAreConfiguredWithTheirSiteAddress() {
+    void theWorkdayBoardsAreConfiguredWithTheirSiteAddress() {
         assertThat(configured().stream().filter(b -> b.provider().equals("workday")).toList())
                 .containsExactlyInAnyOrderElementsOf(WORKDAY);
+    }
+
+    @Test
+    void everyConfiguredBoardNamesItsLogoDomainAndTheFrontendOnesAreThoseOfLiveJs() {
+        List<Board> boards = configuredWithLogos();
+
+        assertThat(boards).allSatisfy(b -> assertThat(b.logoDomain()).as(b.company()).matches(Board.LOGO_DOMAIN));
+        assertThat(boards.stream().map(Board::logoDomain).toList()).doesNotHaveDuplicates();
+        // live.js DOMAINS, where Expedia is expediagroup.com.
+        assertThat(boards.stream().filter(b -> List.of("Figma", "Notion", "Datadog", "Expedia", "Salesforce")
+                .contains(b.company())).map(b -> b.company() + "=" + b.logoDomain()).toList())
+                .containsExactlyInAnyOrder("Figma=figma.com", "Notion=notion.so", "Datadog=datadoghq.com",
+                        "Expedia=expediagroup.com", "Salesforce=salesforce.com");
+    }
+
+    @Test
+    void aLogoDomainIsAStrictLowerCaseHostNameOrAbsent() {
+        assertThat(new Board("lever", "a", "A", null, "figma.com").logoDomain()).isEqualTo("figma.com");
+        assertThat(new Board("lever", "a", "A", null, "docs.example.co.uk").logoDomain()).isEqualTo("docs.example.co.uk");
+        assertThat(new Board("lever", "a", "A", null, null).logoDomain()).isNull();
+        assertThat(new Board("lever", "a", "A", null, "").logoDomain()).isNull();
+        for (String bad : List.of("https://figma.com", "figma.com/x", "figma.com:443", "user@figma.com", "Figma.com",
+                "figma", "-figma.com", "figma-.com", "fig ma.com", "figma.com.", ".figma.com", "figma..com", "a.b",
+                "x".repeat(64) + ".com", "figma.com\n")) {
+            assertThatThrownBy(() -> new Board("lever", "a", "A", null, bad))
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessage("board a has an invalid logoDomain");
+        }
     }
 
     @Test

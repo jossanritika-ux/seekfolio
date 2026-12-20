@@ -10,7 +10,6 @@ import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Supplier;
-import java.util.regex.Pattern;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.DeserializationFeature;
@@ -22,16 +21,12 @@ import design.seekfolio.ingest.RawPosting;
 import design.seekfolio.ingest.SourceUnavailableException;
 import design.seekfolio.shared.JacksonConfig;
 
-/** What the three adapters share: reading JSON from a payload, and live.js's title and freshness filters. */
+/** What the three adapters share: reading JSON from a payload, and live.js's freshness test. */
 final class Payloads {
 
     private static final ObjectMapper JSON = JacksonConfig.hardenedMapper()
             .enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS);
 
-    private static final Pattern DESIGN = Pattern.compile("design", Pattern.CASE_INSENSITIVE);
-    private static final Pattern NOT_DESIGN = Pattern.compile(
-            "engineer|instructional|learning design|recruiter|program manager|chip|silicon|asic|physical|mechanical|electrical",
-            Pattern.CASE_INSENSITIVE);
     private static final long DAY_MILLIS = 86_400_000L;
 
     private Payloads() {
@@ -123,13 +118,7 @@ final class Payloads {
         return id != null && Board.SAFE_ID.matcher(id).matches();
     }
 
-    /** live.js {@code isDesign}; JS turns a null title into the text "null", which has no "design". */
-    static boolean isDesign(String title) {
-        String t = title == null ? "null" : title;
-        return DESIGN.matcher(t).find() && !NOT_DESIGN.matcher(t).find();
-    }
-
-    /** live.js {@code fresh}: posted within the last 24 hours, and not in the future. */
+    /** live.js {@code fresh}: posted within the last 24 hours, and not in the future. Only the legacy rule uses it. */
     static boolean fresh(Instant posted, Instant now) {
         if (posted == null) {
             return false;

@@ -18,6 +18,7 @@ import design.seekfolio.shared.JacksonConfig;
 import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -56,14 +57,23 @@ public class JobApiController {
     private final CrawlStatusRepository statuses;
     private final ApiProperties properties;
     private final Clock clock;
+    private final LogoDomains logoDomains;
     private final RateLimiter limiter;
     private volatile Snapshot current;
 
+    /** A controller whose postings have no logo domain. */
     public JobApiController(JobRepository jobs, CrawlStatusRepository statuses, ApiProperties properties, Clock clock) {
+        this(jobs, statuses, properties, clock, LogoDomains.NONE);
+    }
+
+    @Autowired
+    public JobApiController(JobRepository jobs, CrawlStatusRepository statuses, ApiProperties properties, Clock clock,
+            LogoDomains logoDomains) {
         this.jobs = jobs;
         this.statuses = statuses;
         this.properties = properties;
         this.clock = clock;
+        this.logoDomains = logoDomains;
         this.limiter = new RateLimiter(properties.rateLimit(), clock);
     }
 
@@ -137,7 +147,7 @@ public class JobApiController {
         Instant fetchedAt = status.map(CrawlStatus::fetchedAt).orElse(null);
         JobResponse response = new JobResponse(
                 fetchedAt == null ? null : fetchedAt.truncatedTo(ChronoUnit.MILLIS).toString(),
-                failed, open.stream().map(JobResponse.Item::from).toList());
+                failed, open.stream().map(job -> JobResponse.Item.from(job, logoDomains.forSource(job.source()))).toList());
         try {
             byte[] body = JSON.writeValueAsBytes(response);
             return new Snapshot(fetchedAt, clock.instant(), body, '"' + sha256Hex(body) + '"');
