@@ -33,6 +33,8 @@ spring:
     # as missing tables. An existing database must be baselined deliberately.
 
 seekfolio:
+  # serve: the web API (default). crawl: no web server; run one crawl, then exit (ingest.CrawlRunner).
+  mode: serve
   api:
     # The one origin allowed to read /api/jobs from another origin (GET only). The site is meant to be
     # served same-origin behind a reverse proxy, so this only matters for local development.
@@ -76,9 +78,12 @@ seekfolio:
       # A board that lists nothing while this many open postings are stored is not swept (suspect source).
       empty-answer-min-open: 1
     schedule:
-      # Off: nothing crawls unless the owner turns it on. Tests and local runs never reach the network.
+      # The in-app timer. Off: nothing crawls unless the owner turns it on, so tests and local runs never
+      # reach the network. The intended production use is NOT this timer but an external scheduler
+      # (cron, launchd, a scheduled container) running one crawl at a time with seekfolio.mode=crawl
+      # (`make crawl`) every 6 hours. `interval` is that same cadence, for when the in-app timer is used.
       enabled: false
-      interval: PT30M
+      interval: PT6H
       initial-delay: PT1M
       # Pause between one board and the next within a crawl.
       stagger: PT2S

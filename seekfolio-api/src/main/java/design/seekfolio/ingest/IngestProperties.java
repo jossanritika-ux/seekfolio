@@ -95,7 +95,7 @@ public record IngestProperties(List<Board> boards, Integer maxPostingsPerBoard, 
 
         public Schedule {
             enabled = enabled != null && enabled;
-            interval = orDefault(interval, Duration.ofMinutes(30));
+            interval = orDefault(interval, Duration.ofHours(6));
             initialDelay = orDefault(initialDelay, Duration.ofMinutes(1));
             stagger = stagger == null || stagger.isNegative() ? Duration.ofSeconds(2) : stagger;
         }

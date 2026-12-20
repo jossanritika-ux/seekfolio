@@ -2,6 +2,7 @@ package design.seekfolio.ingest;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -24,8 +25,8 @@ class CrawlSchedulerTest {
     @Configuration
     static class Services {
         @Bean
-        CrawlService crawlService() {
-            return mock(CrawlService.class);
+        LockedCrawl lockedCrawl() {
+            return mock(LockedCrawl.class);
         }
     }
 
@@ -43,6 +44,21 @@ class CrawlSchedulerTest {
     }
 
     @Test
+    void doesNotExistInCrawlModeEvenWhenEnabled() {
+        runner.withPropertyValues("seekfolio.ingest.schedule.enabled=true", "seekfolio.mode=crawl").run(ctx -> {
+            assertThat(ctx).doesNotHaveBean(CrawlScheduler.class);
+            assertThat(ctx).doesNotHaveBean(ScheduledAnnotationBeanPostProcessor.class);
+        });
+    }
+
+    @Test
+    void existsAndIsScheduledWhenEnabledInServeMode() {
+        runner.withPropertyValues("seekfolio.ingest.schedule.enabled=true", "seekfolio.mode=serve",
+                "seekfolio.ingest.schedule.initial-delay=PT1H").run(ctx ->
+                assertThat(ctx).hasSingleBean(CrawlScheduler.class));
+    }
+
+    @Test
     void existsAndIsScheduledWhenEnabled() {
         runner.withPropertyValues("seekfolio.ingest.schedule.enabled=true",
                 "seekfolio.ingest.schedule.initial-delay=PT1H").run(ctx -> {
@@ -53,34 +69,34 @@ class CrawlSchedulerTest {
     }
 
     @Test
-    void runsEveryThirtyMinutesByDefault() throws NoSuchMethodException {
+    void runsEverySixHoursByDefault() throws NoSuchMethodException {
         Scheduled scheduled = CrawlScheduler.class.getMethod("run").getAnnotation(Scheduled.class);
 
-        assertThat(scheduled.fixedDelayString()).contains("PT30M");
+        assertThat(scheduled.fixedDelayString()).contains("PT6H");
         assertThat(scheduled.initialDelayString()).contains("seekfolio.ingest.schedule.initial-delay");
     }
 
     @Test
     void aRunCrawlsOnce() {
-        CrawlService crawl = mock(CrawlService.class);
-        when(crawl.crawlAll()).thenReturn(new CrawlResult(Instant.EPOCH, List.of(), 0));
+        LockedCrawl crawl = mock(LockedCrawl.class);
+        when(crawl.crawlIfIdle()).thenReturn(Optional.of(new CrawlResult(Instant.EPOCH, List.of(), 0)));
 
         new CrawlScheduler(crawl).run();
 
-        verify(crawl, times(1)).crawlAll();
+        verify(crawl, times(1)).crawlIfIdle();
     }
 
     @Test
     void aFailingCrawlNeitherEscapesNorStopsLaterRuns() {
-        CrawlService crawl = mock(CrawlService.class);
-        when(crawl.crawlAll()).thenThrow(new IllegalStateException("boom"))
-                .thenReturn(new CrawlResult(Instant.EPOCH, List.of(), 0));
+        LockedCrawl crawl = mock(LockedCrawl.class);
+        when(crawl.crawlIfIdle()).thenThrow(new IllegalStateException("boom"))
+                .thenReturn(Optional.of(new CrawlResult(Instant.EPOCH, List.of(), 0)));
         CrawlScheduler scheduler = new CrawlScheduler(crawl);
 
         scheduler.run();
         scheduler.run();
 
-        verify(crawl, times(2)).crawlAll();
+        verify(crawl, times(2)).crawlIfIdle();
     }
 
     @Test
@@ -88,12 +104,12 @@ class CrawlSchedulerTest {
         CountDownLatch started = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);
         AtomicInteger calls = new AtomicInteger();
-        CrawlService crawl = mock(CrawlService.class);
-        when(crawl.crawlAll()).thenAnswer(invocation -> {
+        LockedCrawl crawl = mock(LockedCrawl.class);
+        when(crawl.crawlIfIdle()).thenAnswer(invocation -> {
             calls.incrementAndGet();
             started.countDown();
             release.await(5, TimeUnit.SECONDS);
-            return new CrawlResult(Instant.EPOCH, List.of(), 0);
+            return Optional.of(new CrawlResult(Instant.EPOCH, List.of(), 0));
         });
         CrawlScheduler scheduler = new CrawlScheduler(crawl);
         Thread first = new Thread(scheduler::run);

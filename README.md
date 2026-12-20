@@ -138,7 +138,7 @@ schedule, and the browser makes one same-origin call: `GET /api/jobs`.
                                           │ polite, allow-listed HTTPS
                                           │ (SSRF-checked, rate-limited)
                          ┌────────────────┴───────────────┐
-                         │ CrawlScheduler (every 30 min)  │
+                         │ CrawlRunner (every 6 hours)    │
                          │ → CrawlService → SourceAdapter │
                          │  → Normalizer → ClosureSweep   │
                          └────────────────┬───────────────┘
@@ -167,8 +167,9 @@ schedule, and the browser makes one same-origin call: `GET /api/jobs`.
 
 **Two independent paths through this system:**
 
-- **The crawl path** (server-side, scheduled, off by default —
-  `seekfolio.ingest.schedule.enabled`): every 30 minutes, staggered per
+- **The crawl path** (server-side, scheduled, off by default): every 6
+  hours, run by an external scheduler as one `make crawl` (crawl mode;
+  see "Scheduling the crawl" in section 4), staggered per
   board, `CrawlService` asks each configured `SourceAdapter` for its board's
   postings, skipping detail fetches for postings whose `source_updated_at`
   (or, for Workday, cached age) hasn't changed. Every HTTP request — list and
@@ -254,8 +255,10 @@ PostgreSQL per run, which is why Docker must be running for `make verify`.
 ### Crawling
 
 Nothing crawls by default: `seekfolio.ingest.schedule.enabled` is `false`, so
-tests and local runs never reach the network. Set it to `true` to crawl every
-configured board every 30 minutes. Every outbound request goes through
+tests and local runs never reach the network. To crawl, run `make crawl`
+(one crawl of every configured board, then exit; see section 4), or set
+`seekfolio.ingest.schedule.enabled` to `true` to crawl in-app every 6 hours
+(`seekfolio.ingest.schedule.interval`). Every outbound request goes through
 `ingest.DefaultPoliteHttpClient`: https only, allow-listed hosts only (derived
 from the configured boards; `api.hunter.io` only when `seekfolio.contacts.enabled`
 is true), public addresses only, redirects re-checked on every hop, robots.txt
@@ -428,6 +431,60 @@ would carry none of the deployed security posture except the `<meta>` CSP in
 ```bash
 curl -sI http://localhost:8080/ | grep -iE 'content-security|strict-transport|x-frame'
 ```
+
+### Scheduling the crawl
+
+```bash
+make crawl     # one crawl of every configured board, then exit; loads ./.env
+```
+
+`make crawl` starts the application in crawl mode (`seekfolio.mode=crawl`,
+default `serve`): no web server, no in-app timer, one `CrawlService.crawlAll()`
+and then the JVM exits. The exit code is `0` when the crawl ran, **including
+when some boards failed** (those are normal and recorded in `crawl_status`),
+and non-zero only when the crawl could not run at all, for example the
+database is unreachable. It reaches the real job boards, so it is not part of
+`make check` or `make verify`.
+
+Only one crawl runs at a time. Every crawl, from `make crawl` or from the
+in-app timer, first takes a PostgreSQL advisory lock; if another crawl holds
+it, the run logs `crawl already running` and exits `0` without crawling. The
+lock belongs to the database connection, so a crashed crawl never leaves it
+stuck.
+
+The crawl is meant to be run by an external scheduler every 6 hours, not by an
+always-on application. One example on macOS is a launchd agent. Save this as
+`~/Library/LaunchAgents/org.seekfolio.crawl.plist` (adjust the repository
+path) and load it with `launchctl load ~/Library/LaunchAgents/org.seekfolio.crawl.plist`:
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>org.seekfolio.crawl</string>
+  <key>WorkingDirectory</key><string>/Users/YOU/code/seekfolio</string>
+  <key>ProgramArguments</key>
+  <array><string>/usr/bin/make</string><string>crawl</string></array>
+  <key>StartInterval</key><integer>21600</integer>
+  <key>StandardOutPath</key><string>/tmp/seekfolio-crawl.log</string>
+  <key>StandardErrorPath</key><string>/tmp/seekfolio-crawl.log</string>
+</dict>
+</plist>
+```
+
+`StartInterval` is in seconds (21600 = 6 hours). launchd agents run with a
+minimal `PATH`; if `make` or `java` is not found, add an `EnvironmentVariables`
+entry with a `PATH` that includes your JDK. The cron equivalent is
+`0 */6 * * * cd /Users/YOU/code/seekfolio && make crawl >> /tmp/seekfolio-crawl.log 2>&1`.
+These are examples only: nothing in this repository installs them, and
+nothing has been installed on this machine.
+
+A hosted deployment would use that platform's scheduled-job feature (a cron
+job, a scheduled container task, a scheduler-triggered function) to run the
+same command, one crawl in crawl mode every 6 hours: the application image
+started with `SEEKFOLIO_MODE=crawl`, the `SEEKFOLIO_DB_*` variables set, and a
+non-zero exit code treated as a failed run.
 
 For external testing, a `cloudflared` named tunnel points at Caddy and serves
 `dev.seekfolio.org` from this laptop. The apex `seekfolio.org` is deliberately

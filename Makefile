@@ -29,7 +29,7 @@ LOAD_ENV = set -a; [ -f "$(ENV_FILE)" ] && . "$(ENV_FILE)"; set +a;
 
 MVN := MAVEN_OPTS="$(MAVEN_TLS) $$MAVEN_OPTS" ./mvnw
 
-.PHONY: check verify audit run trust hooks hooks-test goldens record-fixtures clean
+.PHONY: check verify audit run crawl trust hooks hooks-test goldens record-fixtures clean
 
 ## check: unit tests and the hook tests — fast, no Docker required, no secrets loaded
 check: hooks-test
@@ -50,6 +50,10 @@ audit:
 ## run: start the API on port 8081
 run:
 	@$(LOAD_ENV) cd $(API_DIR) && $(MVN) spring-boot:run
+
+## crawl: run ONE crawl against the configured database, then exit (0 unless the crawl could not run). Loads .env. Reaches the real job boards; this is what an external scheduler runs every 6 hours (README, "Scheduling the crawl")
+crawl:
+	@$(LOAD_ENV) cd $(API_DIR) && SEEKFOLIO_MODE=crawl $(MVN) -q spring-boot:run
 
 ## trust: build the local Java truststore for TLS-intercepting networks
 trust:

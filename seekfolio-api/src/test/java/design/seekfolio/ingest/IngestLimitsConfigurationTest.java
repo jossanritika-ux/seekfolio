@@ -66,11 +66,11 @@ class IngestLimitsConfigurationTest {
     }
 
     @Test
-    void theScheduleIsOffByDefaultAndRunsEveryThirtyMinutes() {
+    void theScheduleIsOffByDefaultAndRunsEverySixHours() {
         IngestProperties.Schedule schedule = bound().schedule();
 
         assertThat(schedule.enabled()).isFalse();
-        assertThat(schedule.interval()).isEqualTo(Duration.ofMinutes(30));
+        assertThat(schedule.interval()).isEqualTo(Duration.ofHours(6));
         assertThat(schedule.initialDelay()).isEqualTo(Duration.ofMinutes(1));
         assertThat(schedule.stagger()).isEqualTo(Duration.ofSeconds(2));
     }
