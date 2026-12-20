@@ -1,0 +1,287 @@
+/* Prototype-only styles for portal-lab.html. Nothing here is imported by the real app;
+   all colours, radii, spacing and type come from tokens.css. */
+
+.lab {
+  max-width: 1040px;
+  margin: 0 auto;
+  padding: var(--space-24) var(--space-16) var(--space-48);
+}
+
+.lab-note {
+  display: inline-block;
+  margin: var(--space-8) 0 var(--space-16);
+  padding: 6px var(--space-12);
+  border-radius: var(--radius-pill);
+  background: var(--status-warning-bg);
+  color: var(--text-primary);
+}
+
+.lab-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-8);
+  margin-bottom: var(--space-12);
+}
+
+.lab-rate {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-8);
+  color: var(--text-secondary);
+}
+
+.lab-rate input { accent-color: var(--brand-default); }
+
+.lab-status {
+  min-height: 21px;
+  margin-bottom: var(--space-8);
+}
+
+/* ---- the stage: output on top, aperture in the middle, tank below ---- */
+
+.portal-stage {
+  position: relative;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+  background: var(--surface-subtle);
+  overflow: hidden;
+}
+
+/* Output region. Offers rise through here and fade out at the top. */
+.portal-roof {
+  position: relative;
+  height: 150px;
+  background: linear-gradient(to bottom, var(--surface-page), var(--brand-tint));
+  overflow: hidden;
+}
+
+.portal-tank {
+  position: relative;
+  height: 430px;
+  background: var(--surface-subtle);
+  overflow: hidden;
+  touch-action: none;
+}
+
+.tank-layer {
+  position: absolute;
+  inset: 0;
+}
+
+/* The goo filter is only ever applied to the blob layer, never to the logos, so the
+   artwork stays sharp while the shapes merge. */
+.tank-goo.on { filter: url(#portal-goo); }
+
+.blob {
+  position: absolute;
+  top: 0;
+  left: 0;
+  border-radius: 50%;
+  background: var(--color-brand-300);
+  will-change: transform;
+}
+
+/* A wide, permanent blob sitting at the mouth. With goo on, a rising bubble fuses into
+   the portal instead of merely touching it — the metaball doing the metaphor's work. */
+.blob-mouth {
+  position: absolute;
+  top: -38px;
+  height: 76px;
+  border-radius: 50%;
+  background: var(--color-brand-400);
+}
+
+/* ---- the aperture ---- */
+
+.portal-mouth {
+  position: absolute;
+  top: 150px;
+  left: 50%;
+  z-index: 3;
+  display: grid;
+  place-items: center;
+  height: 0;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.portal-mouth-core,
+.portal-mouth-rim {
+  grid-area: 1 / 1;
+  border-radius: 50%;
+}
+
+/* The dark slot things disappear into. */
+.portal-mouth-core {
+  width: 100%;
+  height: 30px;
+  background: var(--color-ink-900);
+  box-shadow: 0 0 24px 6px var(--brand-deep);
+}
+
+/* A brighter lip just inside it, so it reads as an opening with depth rather than a line. */
+.portal-mouth-rim {
+  width: 92%;
+  height: 14px;
+  background: linear-gradient(to bottom, var(--brand-accent), var(--color-brand-500));
+  opacity: 0.95;
+}
+
+.portal-band-label {
+  position: absolute;
+  left: var(--space-12);
+  top: var(--space-8);
+  z-index: 2;
+  color: var(--text-secondary);
+  pointer-events: none;
+}
+
+.portal-band-label.bottom {
+  top: auto;
+  bottom: var(--space-8);
+}
+
+/* ---- bubbles: the logo IS the bubble, matching bubbles-lab.css ---- */
+
+.bubble-body {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  /* Backstop for logos with a transparent background, brand-coloured rather than white so
+     no disc or ring shows around an opaque logo. */
+  background: var(--brand-default);
+  color: var(--text-primary);
+  cursor: pointer;
+  /* Not overflow: hidden — the badge and both rings are drawn outside the circle. The
+     circular crop comes from rounding the <img> itself. */
+  overflow: visible;
+  will-change: transform;
+}
+
+.bubble-body img {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  object-fit: cover;
+  pointer-events: none;
+}
+
+.bubble-body .initials {
+  font: 700 13px/1 var(--font-sans);
+  letter-spacing: 0.5px;
+  color: var(--text-inverse);
+  pointer-events: none;
+}
+
+.bubble-body:focus-visible {
+  outline: 2px solid var(--text-brand);
+  outline-offset: 3px;
+}
+
+/* ---- offer cards ---- */
+
+.offer-card {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 280px;
+  padding: 5px var(--space-12);
+  border: 1px solid var(--border-brand);
+  border-radius: var(--radius-pill);
+  background: var(--surface-card);
+  color: var(--text-primary);
+  white-space: nowrap;
+  pointer-events: none;
+  will-change: transform, opacity;
+}
+
+.offer-card .kind {
+  color: var(--text-brand);
+  text-transform: uppercase;
+  letter-spacing: 0.6px;
+}
+
+.offer-card.offer {
+  border-color: var(--status-success);
+  box-shadow: var(--shadow-card-hover);
+}
+
+.offer-card.offer .kind { color: var(--status-success); }
+
+.lab-tip {
+  position: absolute;
+  z-index: 5;
+  max-width: 220px;
+  padding: var(--space-8) var(--space-12);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface-card);
+  color: var(--text-primary);
+  pointer-events: none;
+}
+
+.lab-tip[hidden] { display: none; }
+
+.goo-defs {
+  position: absolute;
+  width: 0;
+  height: 0;
+}
+
+/* ---- reduced motion: a static diagram of the same input -> output idea ---- */
+
+.portal-stage.diagram .portal-mouth-core { box-shadow: none; }
+
+.diagram-band {
+  position: absolute;
+  left: 0;
+  right: 0;
+  border-top: 1px dashed var(--border-default);
+}
+
+.diagram-band:first-child { border-top: 0; }
+
+.diagram-band .label {
+  position: absolute;
+  left: var(--space-12);
+  top: var(--space-8);
+  color: var(--text-secondary);
+}
+
+/* The flow arrow that replaces the animation: one static bottom-to-top cue. */
+.diagram-arrow {
+  position: absolute;
+  left: var(--space-16);
+  bottom: var(--space-16);
+  top: var(--space-16);
+  width: 2px;
+  background: linear-gradient(to top, var(--border-default), var(--brand-default));
+}
+
+.diagram-arrow::before {
+  content: "";
+  position: absolute;
+  top: -1px;
+  left: -4px;
+  border-right: 5px solid transparent;
+  border-bottom: 8px solid var(--brand-default);
+  border-left: 5px solid transparent;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bubble-body,
+  .blob,
+  .offer-card {
+    transition: none;
+    animation: none;
+  }
+}

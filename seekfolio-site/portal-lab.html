@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: https://www.google.com https://*.gstatic.com; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta name="referrer" content="no-referrer">
+  <title>SeekFolio — portal lab (prototype)</title>
+  <link rel="icon" type="image/svg+xml" href="/assets/logo-mark.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif&family=JetBrains+Mono&family=Manrope:wght@400..800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="tokens.css">
+  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="portal-lab.css">
+</head>
+<body>
+  <main class="lab">
+    <h1 class="t-heading-28">Jobs in, offers out — portal prototype</h1>
+    <p class="t-body-14 muted">A throwaway lab page, separate from bubbles-lab.html so the two can be compared. Nothing here is imported by app.js.</p>
+    <p class="lab-note t-body-14-s">Simulated — not real offer data. Jobs are real postings; every interview, screen and offer above the portal is fabricated.</p>
+
+    <div class="lab-controls">
+      <button class="btn sm primary" data-lab="start" type="button">Start</button>
+      <button class="btn sm" data-lab="reset" type="button">Reset</button>
+      <button class="btn sm" data-lab="goo" type="button" aria-pressed="true">Toggle goo</button>
+      <button class="btn sm" data-lab="source" type="button">Toggle real jobs vs fake data</button>
+      <label class="lab-rate t-body-14" for="rate">
+        Feed rate
+        <input id="rate" data-lab-rate type="range" min="0" max="5" step="0.5" value="1.5">
+        <output data-lab-rate-out class="t-label-mono">1.5/s</output>
+      </label>
+    </div>
+
+    <p class="lab-status t-body-14 muted" data-lab-status role="status"></p>
+
+    <div class="portal-stage" data-stage>
+      <svg class="goo-defs" aria-hidden="true" focusable="false">
+        <defs>
+          <!-- Same metaball recipe as the other lab: blur, then crank alpha contrast so
+               touching shapes fuse. Applied to the blob layer only, never to the logos. -->
+          <filter id="portal-goo">
+            <feGaussianBlur in="SourceGraphic" stdDeviation="10" result="blur"></feGaussianBlur>
+            <feColorMatrix in="blur" mode="matrix"
+              values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 22 -10" result="goo"></feColorMatrix>
+            <feBlend in="SourceGraphic" in2="goo"></feBlend>
+          </filter>
+        </defs>
+      </svg>
+
+      <!-- Output: above the portal. Offers rise out of the mouth and fade. -->
+      <div class="portal-roof" data-roof>
+        <span class="portal-band-label t-label-mono">Offers out</span>
+      </div>
+
+      <!-- The aperture itself, straddling the roof/tank boundary. -->
+      <div class="portal-mouth" data-mouth aria-hidden="true">
+        <span class="portal-mouth-core"></span>
+        <span class="portal-mouth-rim"></span>
+      </div>
+
+      <!-- The tank: jobs enter from below and float up into the portal. -->
+      <div class="portal-tank" data-tank>
+        <div class="tank-layer tank-goo on" data-goo aria-hidden="true"></div>
+        <div class="tank-layer" data-bubbles></div>
+        <span class="portal-band-label bottom t-label-mono">Jobs in from boards</span>
+        <div class="lab-tip t-body-14" data-tip hidden></div>
+      </div>
+    </div>
+
+    <p class="sr-only" data-live aria-live="polite" aria-atomic="false"></p>
+    <p class="t-caption-12 muted">Bubble size is the number of new jobs that company brought. Tab moves between bubbles, Enter inspects, Escape dismisses. Emitted offers are also announced to screen readers.</p>
+  </main>
+  <script type="module" src="portal-lab.js"></script>
+</body>
+</html>
