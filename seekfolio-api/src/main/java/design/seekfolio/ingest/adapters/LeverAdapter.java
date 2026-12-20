@@ -50,7 +50,7 @@ public final class LeverAdapter implements SourceAdapter {
             if (!(isDesign(text(j, "text")) || fresh)) {
                 continue;
             }
-            String id = text(j, "id");
+            String id = idText(j, "id");
             String title = text(j, "text");
             String hostedUrl = text(j, "hostedUrl");
             if (!safeId(id) || blank(title) || blank(hostedUrl)) {
@@ -63,7 +63,7 @@ public final class LeverAdapter implements SourceAdapter {
                     location == null ? "" : location, workplace, created == null ? null : Long.toString(created),
                     hostedUrl, plainText(j), null, pay(j), null, text(j, "country"), rawPayload(j)));
         }
-        return new BoardResult(board, postings, List.of());
+        return new BoardResult(board, postings, List.of(), List.of());
     }
 
     /** live.js: the plain description, each list as {@code text\n} plus its converted content, then the additional text. */

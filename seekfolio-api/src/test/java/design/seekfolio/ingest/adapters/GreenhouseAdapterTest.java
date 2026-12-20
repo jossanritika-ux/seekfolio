@@ -249,7 +249,39 @@ class GreenhouseAdapterTest {
                 .fail(detailUrl("1"), 404)
                 .crash(detailUrl("2"), new IllegalStateException("boom"))
                 .serve(detailUrl("3"), detail("3", "Logo Designer", "https://x.example/3"));
-        assertThat(fetch(http).postings()).extracting(RawPosting::sourceJobId).containsExactly("3");
+        BoardResult result = fetch(http);
+        assertThat(result.postings()).extracting(RawPosting::sourceJobId).containsExactly("3");
+        assertThat(result.failedSourceJobIds()).containsExactly("1", "2");
+        assertThat(result.unchangedSourceJobIds()).isEmpty();
+    }
+
+    @Test
+    void whenEveryDetailCallFailsTheBoardStillReturnsWithAllIdsReportedFailed() {
+        StubHttp http = StubHttp.empty()
+                .serve(ROOT, list(entry("1", "Product Designer", OLD, OLD), entry("2", "Brand Designer", OLD, OLD)));
+        BoardResult result = fetch(http);   // no detail is served: both answer 404
+        assertThat(result.postings()).isEmpty();
+        assertThat(result.failedSourceJobIds()).containsExactly("1", "2");
+    }
+
+    @Test
+    void aPostingSkippedForNoTitleIsNotReportedFailed() {
+        StubHttp http = StubHttp.empty()
+                .serve(ROOT, list(entry("1", "Product Designer", OLD, OLD)))
+                .serve(detailUrl("1"), detail("1", null, "https://x.example/1"));
+        assertThat(fetch(http).failedSourceJobIds()).isEmpty();
+    }
+
+    @Test
+    void aListIdThatIsNotAStringOrWholeNumberIsSkippedWithNoRequest() {
+        StubHttp http = StubHttp.empty().serve(ROOT, list(
+                entry("true", "Product Designer", OLD, OLD), entry("1.5", "Product Designer", OLD, OLD),
+                entry("{}", "Product Designer", OLD, OLD), entry("[1]", "Product Designer", OLD, OLD),
+                entry("7", "Product Designer", OLD, OLD)))
+                .serve(detailUrl("7"), detail("7", "Product Designer", "https://x.example/7"));
+        BoardResult result = fetch(http);
+        assertThat(http.requests()).containsExactly(ROOT, detailUrl("7"));
+        assertThat(result.failedSourceJobIds()).isEmpty();
     }
 
     @Test
@@ -258,7 +290,9 @@ class GreenhouseAdapterTest {
                 .serve(ROOT, list(entry("1", "Product Designer", OLD, OLD), entry("2", "Brand Designer", OLD, OLD)))
                 .serve(detailUrl("1"), "not json")
                 .serve(detailUrl("2"), detail("2", "Brand Designer", "https://x.example/2"));
-        assertThat(fetch(http).postings()).extracting(RawPosting::sourceJobId).containsExactly("2");
+        BoardResult result = fetch(http);
+        assertThat(result.postings()).extracting(RawPosting::sourceJobId).containsExactly("2");
+        assertThat(result.failedSourceJobIds()).containsExactly("1");
     }
 
     // ---- detail gate: spec 5.1, gated on the source's own updated_at ----

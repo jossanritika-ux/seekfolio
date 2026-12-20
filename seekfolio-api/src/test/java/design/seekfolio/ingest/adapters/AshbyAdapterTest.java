@@ -143,6 +143,15 @@ class AshbyAdapterTest {
     }
 
     @Test
+    void anIdThatIsNotAStringOrWholeNumberIsSkippedAndNoDetailIsReportedFailed() {
+        String bad = "{\"id\":%s,\"title\":\"Product Designer\",\"jobUrl\":\"https://j/x\",\"publishedAt\":\"" + OLD + "\"}";
+        StubHttp http = StubHttp.empty().serve(URL, board(bad.formatted("true"), bad.formatted("1.5"), bad.formatted("{}"), bad.formatted("7")));
+        BoardResult result = fetch(http);
+        assertThat(result.postings()).extracting(RawPosting::sourceJobId).containsExactly("7");
+        assertThat(result.failedSourceJobIds()).isEmpty();
+    }
+
+    @Test
     void aFailingBoardCallThrowsWithOnlyHostAndStatus() {
         StubHttp http = StubHttp.empty().fail(URL, 500);
         assertThatThrownBy(() -> fetch(http)).isInstanceOf(SourceUnavailableException.class)

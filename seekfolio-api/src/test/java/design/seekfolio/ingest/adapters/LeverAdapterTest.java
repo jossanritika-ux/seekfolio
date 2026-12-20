@@ -142,6 +142,15 @@ class LeverAdapterTest {
     }
 
     @Test
+    void anIdThatIsNotAStringOrWholeNumberIsSkippedAndNoDetailIsReportedFailed() {
+        String bad = "{\"id\":%s,\"text\":\"Product Designer\",\"hostedUrl\":\"https://j/x\",\"createdAt\":1600000000000}";
+        StubHttp http = StubHttp.empty().serve(URL, board(bad.formatted("true"), bad.formatted("1.5"), bad.formatted("{}"), bad.formatted("7")));
+        BoardResult result = fetch(http);
+        assertThat(result.postings()).extracting(RawPosting::sourceJobId).containsExactly("7");
+        assertThat(result.failedSourceJobIds()).isEmpty();
+    }
+
+    @Test
     void aFailingBoardCallThrowsWithOnlyHostAndStatus() {
         StubHttp http = StubHttp.empty().fail(URL, 502);
         assertThatThrownBy(() -> fetch(http)).isInstanceOf(SourceUnavailableException.class)

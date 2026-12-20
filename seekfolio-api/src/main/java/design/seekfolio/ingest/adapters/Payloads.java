@@ -95,6 +95,12 @@ final class Payloads {
         return s == null || s.isBlank();
     }
 
+    /** A posting id: a JSON string or whole number. A boolean, fraction, object or null is no id. */
+    static String idText(JsonNode node, String field) {
+        JsonNode v = node.get(field);
+        return v != null && (v.isTextual() || v.isIntegralNumber()) ? v.asText() : null;
+    }
+
     static boolean safeId(String id) {
         return id != null && Board.SAFE_ID.matcher(id).matches();
     }

@@ -50,7 +50,7 @@ public final class AshbyAdapter implements SourceAdapter {
             if (unlisted || !(isDesign(text(j, "title")) || fresh(instant(text(j, "publishedAt")), now))) {
                 continue;
             }
-            String id = text(j, "id");
+            String id = idText(j, "id");
             String title = text(j, "title");
             String jobUrl = text(j, "jobUrl");
             if (!safeId(id) || blank(title) || blank(jobUrl)) {
@@ -69,6 +69,6 @@ public final class AshbyAdapter implements SourceAdapter {
                     CountryResolver.resolve(text(j.path("address").path("postalAddress"), "addressCountry")).orElse(null),
                     rawPayload(j)));
         }
-        return new BoardResult(board, postings, List.of());
+        return new BoardResult(board, postings, List.of(), List.of());
     }
 }

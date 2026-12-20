@@ -63,8 +63,9 @@ public final class GreenhouseAdapter implements SourceAdapter {
 
         List<RawPosting> postings = new ArrayList<>();
         List<String> unchanged = new ArrayList<>();
+        List<String> failed = new ArrayList<>();
         for (JsonNode entry : chosen) {
-            String id = text(entry, "id");
+            String id = idText(entry, "id");
             if (!safeId(id)) {
                 continue; // never build a request from an id the payload controls
             }
@@ -74,18 +75,26 @@ public final class GreenhouseAdapter implements SourceAdapter {
                 unchanged.add(id);
                 continue;
             }
-            readDetail(board, root, id, entry, listUpdated).ifPresent(postings::add);
+            Optional<JsonNode> detail = fetchDetail(root, id);
+            if (detail.isEmpty()) {
+                failed.add(id); // seen, not read: not closed, retried next crawl
+                continue;
+            }
+            readDetail(board, id, entry, detail.get(), listUpdated).ifPresent(postings::add);
         }
-        return new BoardResult(board, postings, unchanged);
+        return new BoardResult(board, postings, unchanged, failed);
     }
 
-    private Optional<RawPosting> readDetail(Board board, String root, String id, JsonNode entry, Instant listUpdated) {
-        JsonNode j;
+    /** The detail document, or empty when the request failed or the body is not JSON. A closed job answers 404; live.js skips it too. */
+    private Optional<JsonNode> fetchDetail(String root, String id) {
         try {
-            j = parse(http.getBody(root + "/" + id + "?pay_transparency=true"));
+            return Optional.ofNullable(parse(http.getBody(root + "/" + id + "?pay_transparency=true")));
         } catch (RuntimeException e) {
-            return Optional.empty(); // a closed job answers 404; live.js skips it too
+            return Optional.empty();
         }
+    }
+
+    private static Optional<RawPosting> readDetail(Board board, String id, JsonNode entry, JsonNode j, Instant listUpdated) {
         String title = text(j, "title");
         String url = text(j, "absolute_url");
         if (blank(title) || blank(url)) {
