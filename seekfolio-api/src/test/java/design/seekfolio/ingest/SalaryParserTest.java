@@ -234,6 +234,57 @@ class SalaryParserTest {
     }
 
     @Test
+    void aCommaColonBracketOrDashBreaksPeriodAdjacency() {
+        assertThat(parse("$150,000 - $180,000, 3 days a week")).contains(pay("150000", "180000", "USD", PayPeriod.YEAR));
+        assertThat(parse("$150,000 - $180,000 (2 days a week in office)")).contains(pay("150000", "180000", "USD", PayPeriod.YEAR));
+        assertThat(parse("$150,000 - $180,000: 3 days a week")).contains(pay("150000", "180000", "USD", PayPeriod.YEAR));
+        assertThat(parse("$150,000 - $180,000 - a week of onboarding")).contains(pay("150000", "180000", "USD", PayPeriod.YEAR));
+        assertThat(parse("$150,000 - $180,000 hybrid, a day in the office")).contains(pay("150000", "180000", "USD", PayPeriod.YEAR));
+    }
+
+    @Test
+    void aCommaDirectlyBeforeThePeriodWordBreaksAdjacency() {
+        assertThat(parse("$45 - $60, per hour")).isEmpty();
+        assertThat(parse("$2,000 - $3,000: a week")).isEmpty();
+    }
+
+    @Test
+    void aPeriodWordDirectlyAfterTheRangeStillParses() {
+        assertThat(parse("$45 - $60 a week")).isEmpty();
+        assertThat(parse("$2,000 - $3,000 a week")).contains(pay("2000", "3000", "USD", PayPeriod.WEEK));
+        assertThat(parse("$45 - $60 per hour")).contains(pay("45", "60", "USD", PayPeriod.HOUR));
+        assertThat(parse("$45-$60/hr")).contains(pay("45", "60", "USD", PayPeriod.HOUR));
+    }
+
+    @Test
+    void aCurrencyCodeOrEachGrossNetMayComeBetweenRangeAndPeriod() {
+        assertThat(parse("$45 - $60 USD per hour")).contains(pay("45", "60", "USD", PayPeriod.HOUR));
+        assertThat(parse("$45 - $60 each hour")).isEmpty();
+        assertThat(parse("$100,000 - $120,000 gross per year")).contains(pay("100000", "120000", "USD", PayPeriod.YEAR));
+        assertThat(parse("$40 - $50 net per hour")).contains(pay("40", "50", "USD", PayPeriod.HOUR));
+        assertThat(parse("$40 - $50 each per hour")).contains(pay("40", "50", "USD", PayPeriod.HOUR));
+        assertThat(parse("$40 - $50 sometimes per hour")).isEmpty();
+    }
+
+    @Test
+    void aRangeFollowedByADenyWordIsNotPayAndTheNextRangeIsTried() {
+        assertThat(parse("$100,000 - $200,000 bonus")).isEmpty();
+        assertThat(parse("$100,000 - $200,000 equity")).isEmpty();
+        assertThat(parse("$1.2M - $1.5M funding")).isEmpty();
+        assertThat(parse("$100k - $200k stock options")).isEmpty();
+        assertThat(parse("$150,000 - $180,000 base, plus a $20,000 - $40,000 bonus"))
+                .contains(pay("150000", "180000", "USD", PayPeriod.YEAR));
+        assertThat(parse("$100,000 - $200,000 bonus, then $120,000 - $150,000"))
+                .contains(pay("120000", "150000", "USD", PayPeriod.YEAR));
+    }
+
+    @Test
+    void onlyTheImmediatelyFollowingWordIsADenyWord() {
+        assertThat(parse("$150,000 - $180,000 base salary and bonus")).contains(pay("150000", "180000", "USD", PayPeriod.YEAR));
+        assertThat(parse("$150,000 - $180,000, bonus eligible")).contains(pay("150000", "180000", "USD", PayPeriod.YEAR));
+    }
+
+    @Test
     void aStrongWordForAnImplausiblePeriodIsEmptyEvenWhenAYearWouldFit() {
         assertThat(parse("$150,000 - $180,000 a day")).isEmpty();
     }

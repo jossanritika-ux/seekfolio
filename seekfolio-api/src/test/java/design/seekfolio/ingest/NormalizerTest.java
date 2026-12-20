@@ -257,6 +257,16 @@ class NormalizerTest {
     }
 
     @Test
+    void aSalaryParserThatThrowsLeavesThePostingWithoutPay() {
+        Normalizer failing = new Normalizer(Clock.fixed(NOW, ZoneOffset.UTC), text -> {
+            throw new IllegalStateException("boom");
+        });
+        Optional<Job> job = failing.normalize(raw("2026-12-09T12:00:00+00:00"));
+        assertThat(job).isPresent();
+        assertThat(job.get().salary()).isNull();
+    }
+
+    @Test
     void noSalaryAnywhereIsNull() {
         assertThat(normalized(raw("2026-12-09T12:00:00+00:00")).salary()).isNull();
     }

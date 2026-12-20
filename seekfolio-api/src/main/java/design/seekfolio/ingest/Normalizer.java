@@ -8,6 +8,7 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeParseException;
 import java.util.Optional;
+import java.util.function.Function;
 import java.util.regex.Pattern;
 
 import design.seekfolio.jobs.Job;
@@ -28,9 +29,16 @@ public final class Normalizer {
     private static final Pattern HTTPS = Pattern.compile("^https://", Pattern.CASE_INSENSITIVE);
 
     private final Clock clock;
+    private final Function<String, Optional<Salary>> salaryParser;
 
     public Normalizer(Clock clock) {
+        this(clock, SalaryParser::fromText);
+    }
+
+    /** Test seam: lets a test make the salary parser fail. */
+    Normalizer(Clock clock, Function<String, Optional<Salary>> salaryParser) {
         this.clock = clock;
+        this.salaryParser = salaryParser;
     }
 
     /** Empty when there is no title or no usable posted time. */
@@ -79,13 +87,13 @@ public final class Normalizer {
      * found elsewhere in the description may be about something else. No pay beats wrong pay.
      * A parser failure never fails the posting: it simply has no salary.
      */
-    private static Salary salaryOf(Salary stated, String text) {
+    private Salary salaryOf(Salary stated, String text) {
         if (stated != null) {
             return PayPlausibility.validStated(stated) ? stated : null;
         }
         try {
-            return SalaryParser.fromText(text).orElse(null);
-        } catch (RuntimeException | StackOverflowError e) {
+            return salaryParser.apply(text).orElse(null);
+        } catch (RuntimeException e) { // never an Error: with bounded patterns it would be a bug to hide
             return null; // deliberately not logged: the message could carry posting content
         }
     }

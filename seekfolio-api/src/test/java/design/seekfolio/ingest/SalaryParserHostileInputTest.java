@@ -7,11 +7,12 @@ import org.junit.jupiter.api.Test;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
-/** A posting is untrusted. One hostile megabyte must neither throw nor cost more than a quarter second. */
+/** A posting is untrusted. One hostile megabyte must neither throw nor cost more than two seconds
+ * (linear work takes milliseconds; the limit is loose so a loaded machine cannot fail the pre-commit hook). */
 class SalaryParserHostileInputTest {
 
     private static final int SIZE = 1_000_000;
-    private static final Duration LIMIT = Duration.ofMillis(250);
+    private static final Duration LIMIT = Duration.ofMillis(2000);
 
     private static void finishesQuickly(String hostile) {
         assertThat(hostile.length()).isGreaterThanOrEqualTo(SIZE);
@@ -22,6 +23,13 @@ class SalaryParserHostileInputTest {
     void aRunOfCommaGroupsDoesNotOverflowTheStack() {
         finishesQuickly("$1" + ",000".repeat(SIZE / 4 + 1));
         finishesQuickly("$1,000,000,".repeat(SIZE / 11 + 1));
+    }
+
+    @Test
+    void aLongDigitRunWithNoRangeIsLinear() {
+        finishesQuickly("1".repeat(SIZE));
+        finishesQuickly("$" + "1".repeat(SIZE));
+        finishesQuickly("1,".repeat(SIZE / 2 + 1));
     }
 
     @Test

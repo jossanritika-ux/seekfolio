@@ -157,7 +157,8 @@ GET /api/jobs
       "postedPrecision": "TIMESTAMP",
       "url": "https://boards.greenhouse.io/figma/jobs/4512003",
       "text": "…plain text description…",
-      "salary": { "min": 150000, "max": 190000 }
+      "salary": { "min": 150000, "max": 190000 },
+      "pay": { "min": 150000, "max": 190000, "currency": "USD", "period": "YEAR" }
     }
   ]
 }

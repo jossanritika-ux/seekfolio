@@ -36,7 +36,8 @@ class SalaryParserLegacyParityTest {
             "$5,000 - $6,000 per month", "explicit monthly evidence, fails the year floor the JS used",
             "$12,000 - $15,000 a month", "explicit monthly evidence adjacent to the range",
             "$100,000 - $120,000 per week", "explicit weekly evidence the amounts fail",
-            "$30,000 - $40,000 GBP", "a $ sign beside an explicit GBP code is a contradiction, so no pay");
+            "$30,000 - $40,000 GBP", "a $ sign beside an explicit GBP code is a contradiction, so no pay",
+            "$100,000 - $200,000 bonus", "the next word says it is a bonus, not a salary");
 
     private static final List<String> SYNTHETIC = List.of(
             "$150,000 - $180,000",
@@ -82,7 +83,10 @@ class SalaryParserLegacyParityTest {
             "$5,000 - $6,000 per month",
             "$12,000 - $15,000 a month",
             "$100,000 - $120,000 per week",
-            "$30,000 - $40,000 GBP");
+            "$30,000 - $40,000 GBP",
+            "$150,000 - $180,000, 3 days a week",
+            "$150,000 - $180,000 (2 days a week in office)",
+            "$100,000 - $200,000 bonus");
 
     static Stream<String> corpus() {
         List<String> all = new ArrayList<>(SYNTHETIC);
@@ -117,6 +121,17 @@ class SalaryParserLegacyParityTest {
         assertThat(now.get().max()).isEqualByComparingTo(String.valueOf(legacy.get()[1]));
         assertThat(now.get().currency()).isEqualTo("USD");
         assertThat(now.get().period()).isEqualTo(PayPeriod.YEAR);
+    }
+
+    /**
+     * The legacy regex showed "$100k-$200k" as pay for a bonus. Showing a bonus as a salary is
+     * the worst outcome: wrong pay stated confidently. So the next-word deny list makes this
+     * a deliberate difference.
+     */
+    @Test
+    void aBonusRangeIsNotPayAnyMore() {
+        assertThat(LegacySalaryOracle.fromText("$100,000 - $200,000 bonus")).isPresent();
+        assertThat(SalaryParser.fromText("$100,000 - $200,000 bonus")).isEmpty();
     }
 
     @Test

@@ -30,12 +30,17 @@ import design.seekfolio.jobs.Salary;
  *
  * <p><b>Period</b> comes only from a token after the second amount, on the same line, with
  * no sentence end in between. An explicit token ({@code per hour}, {@code /mo}, {@code a week},
- * {@code annually}) starting within 12 characters is STRONG: if the amounts fail that
+ * {@code annually}) directly after the range (only whitespace, a currency code, "each", "gross"
+ * or "net" between) is STRONG: if the amounts fail that
  * period's plausibility the range is skipped (so "$150,000 - $180,000 per hour" is not pay).
  * An adjective ({@code hourly}, {@code daily}, {@code weekly}, {@code monthly}) counts only
  * directly after the range and only when the amounts are plausible for it; otherwise it is
  * ignored ("$150,000 - $180,000 daily standups"). With no period evidence the range is yearly
  * only if both amounts are plausible for a year, which is what live.js did.
+ *
+ * <p>A range whose very next word is {@code bonus}, {@code equity}, {@code funding} and the like
+ * is not pay and is skipped: showing a bonus as a salary is the worst outcome, wrong pay stated
+ * confidently.
  *
  * <p>Every quantifier is bounded and only the first {@value #MAX_TEXT} characters are read,
  * so a hostile posting costs linear time and no deep recursion.
@@ -48,7 +53,6 @@ final class SalaryParser {
      */
     static final int MAX_TEXT = 100_000;
 
-    private static final int STRONG_WINDOW = 12;
     private static final int TAIL = 48;
 
     private static final String WS = JsRegex.WHITESPACE;
@@ -84,6 +88,18 @@ final class SalaryParser {
     private static final Pattern WEAK = Pattern.compile("^" + WS + "{0,3}(hourly|daily|weekly|monthly)\\b",
             Pattern.CASE_INSENSITIVE);
 
+    /**
+     * What may sit between the range and its period word: whitespace and a currency code or
+     * "each", "gross", "net". A comma, colon, bracket, dash or any other word ends the search,
+     * so "$150,000 - $180,000, 3 days a week" is a schedule, not a pay period.
+     */
+    private static final String FILLER = "^(?:" + WS + "{1,3}(?:" + SUPPORTED_CODE + "|each|gross|net)\\b)*" + WS + "{0,3}";
+
+    /** The word right after a range that makes it something other than pay. Only the next word counts. */
+    private static final Pattern NOT_PAY = Pattern.compile(
+            "^" + WS + "{0,3}(?:bonus(?:es)?|equity|stock|options|funding|raised|revenue|ARR|valuation|commission|signing)\\b",
+            Pattern.CASE_INSENSITIVE);
+
     static {
         strong(PayPeriod.HOUR, "/" + WS + "?(?:hr|hour)\\b|per" + WS + "{1,3}hour\\b|\\ban" + WS + "{1,3}hour\\b|\\bp\\.h\\.");
         strong(PayPeriod.DAY, "/" + WS + "?day\\b|per" + WS + "{1,3}day\\b|\\ba" + WS + "{1,3}day\\b");
@@ -94,7 +110,7 @@ final class SalaryParser {
     }
 
     private static void strong(PayPeriod period, String regex) {
-        STRONG.put(period, Pattern.compile(regex, Pattern.CASE_INSENSITIVE));
+        STRONG.put(period, Pattern.compile(FILLER + "(?:" + regex + ")", Pattern.CASE_INSENSITIVE));
     }
 
     private SalaryParser() {
@@ -117,6 +133,9 @@ final class SalaryParser {
     }
 
     private static Optional<Salary> interpret(String text, Matcher m) {
+        if (NOT_PAY.matcher(text.substring(m.end(), Math.min(text.length(), m.end() + TAIL))).find()) {
+            return Optional.empty();
+        }
         String u1 = m.group("u1");
         String u2 = m.group("u2");
         // A unit written once ("18 - 25 LPA", "$150-180k") applies to both amounts.
@@ -212,16 +231,12 @@ final class SalaryParser {
     }
 
     private static Optional<PayPeriod> strongPeriod(String clause) {
-        PayPeriod nearest = null;
-        int nearestAt = Integer.MAX_VALUE;
         for (Map.Entry<PayPeriod, Pattern> entry : STRONG.entrySet()) {
-            Matcher w = entry.getValue().matcher(clause);
-            if (w.find() && w.start() <= STRONG_WINDOW && w.start() < nearestAt) {
-                nearest = entry.getKey();
-                nearestAt = w.start();
+            if (entry.getValue().matcher(clause).find()) {
+                return Optional.of(entry.getKey());
             }
         }
-        return Optional.ofNullable(nearest);
+        return Optional.empty();
     }
 
     private static Optional<PayPeriod> weakPeriod(String clause) {
