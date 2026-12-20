@@ -3,7 +3,7 @@
 // Contacts appear only when you ask, from Hunter (verified only). SeekFolio never submits applications.
 
 import { age } from "./bubbles.js";
-import { countryOk, countryOptions, plainHostname } from "./job-fields.js";
+import { placeOk, countryOptions, regionOptions, cityOptions, plainHostname } from "./job-fields.js";
 
 export const BOARDS = [
   ["greenhouse", "figma", "Figma"], ["greenhouse", "airbnb", "Airbnb"], ["greenhouse", "duolingo", "Duolingo"],
@@ -29,7 +29,6 @@ const KIND = {
   "Software Engineer": (t) => /software.*\b(engineer|developer)\b/i.test(t),
   Manager: (t) => /\bmanager\b/i.test(t),
 };
-const loadable = (t) => Object.values(KIND).some((is) => is(t));
 
 // Job titles from the fit rules decide what shows. None selected shows every job.
 export function matchesTitle(title, titles) {
@@ -37,14 +36,6 @@ export function matchesTitle(title, titles) {
   return !on.length || on.some((t) => (t !== "design" && KIND[t] ? KIND[t](title) : title.toLowerCase().includes(t.toLowerCase())));
 }
 
-// Postings from the last 24 hours are loaded whatever the role (Workday gives no time, so not those).
-const fresh = (posted) => { const age = Date.now() - new Date(posted).getTime(); return age >= 0 && age <= 864e5; };
-
-// HTML -> plain text lines. DOMParser documents never run scripts or load resources.
-const parse = (html) => new DOMParser().parseFromString(html || "", "text/html");
-const toText = (html) => parse(String(html || "").replace(/<(\/p|\/li|br\s*\/?|\/h\d|\/div|\/ul|\/ol)>/gi, "$&\n").replace(/<li[^>]*>/gi, "$&• ")).body.textContent
-  .replace(/ /g, " ").replace(/[ \t]+/g, " ").replace(/•\s*\n/g, "• ").replace(/\n\s*\n\s*\n+/g, "\n\n").trim();
-const safeUrl = (u) => (/^https:\/\//i.test(u || "") ? u : "");
 const money = (n) => "$" + Math.round(n / 1000) + "k";
 
 // Pay formatting for the API's additive `pay` field: {min, max, currency, period}. Falls back to
@@ -97,25 +88,11 @@ export function pay(j) {
   return "Salary not stated";
 }
 
-// Salary only when the posting states a yearly USD range.
-function salaryFromText(text) {
-  const m = text.match(/\$\s?(\d{2,3}),?(\d{3})\s*(?:USD)?\s*(?:-|–|—|to)\s*\$?\s?(\d{2,3}),?(\d{3})/);
-  if (!m) return null;
-  const min = +(m[1] + m[2]), max = +(m[3] + m[4]);
-  return min >= 30000 && max >= min ? { min, max } : null;
-}
-
-const base = (o) => ({ ...o, url: safeUrl(o.url), salary: o.salary || salaryFromText(o.text) });
-
 async function getJson(url) {
   const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 20000);
   try { const r = await fetch(url, { signal: ctl.signal, credentials: "omit", referrerPolicy: "no-referrer" }); if (!r.ok) throw new Error(r.status); return await r.json(); }
   finally { clearTimeout(t); }
 }
-
-// The sample profile is based in Seattle, so a role listed only outside the US does not fit.
-const ABROAD = /london|vancouver|toronto|montreal|canada|tel aviv|israel|stockholm|sweden|dublin|ireland|paris|france|berlin|germany|amsterdam|tokyo|japan|singapore|sydney|australia|india|bangalore|bengaluru|mexico|brazil|s[aã]o paulo|united kingdom|\bUK\b|europe|emea|apac/i;
-const US = /united states|california|illinois|washington|texas|colorado|georgia|massachusetts|\bUSA?\b|, ?(AL|AZ|CA|CO|CT|DC|FL|GA|IL|MA|MD|MI|MN|NC|NJ|NY|OH|OR|PA|TN|TX|UT|VA|WA)\b|new york|san francisco|seattle|los angeles|chicago|boston|austin/i;
 
 /* ---------- Fit rules: "fit", "miss" or "unknown" (not stated). Never guessed. ---------- */
 export function fitFor(job, S, sponsorNeeded) {
@@ -129,14 +106,13 @@ export function fitFor(job, S, sponsorNeeded) {
   add("Experience", !exp ? "unknown" : +exp[1] <= mine ? "fit" : "miss", exp ? `Asks for ${exp[1]}+ years` : "Years not stated");
 
   const where = `${job.location} ${job.workplace}`.toLowerCase();
-  const remote = /remote/.test(where), hybrid = /hybrid/.test(where), onsite = /on-?site/.test(where), seattle = /seattle/.test(where);
+  const remote = /remote/.test(where), hybrid = /hybrid/.test(where), onsite = /on-?site/.test(where);
   let loc = "unknown";
   if (S.loc === "Remote only") loc = remote ? "fit" : hybrid || onsite ? "miss" : "unknown";
   else if (S.loc === "Remote or hybrid") loc = remote || hybrid ? "fit" : onsite ? "miss" : "unknown";
-  else if (S.loc === "Seattle / Hybrid") loc = seattle ? "fit" : job.location ? "miss" : "unknown";
+  else if (S.loc === "Hybrid") loc = hybrid ? "fit" : remote || onsite ? "miss" : "unknown";
   else loc = onsite ? "fit" : remote ? "miss" : "unknown";
-  const abroad = (job.foreign || ABROAD.test(job.location)) && !US.test(job.location);
-  add("Location", abroad ? "miss" : loc, ([job.location, job.workplace].filter(Boolean).join(" · ") || "Location not stated") + (abroad ? " · outside the US" : ""));
+  add("Location", loc, [job.location, job.workplace].filter(Boolean).join(" · ") || "Location not stated");
 
   const floor = parseInt(S.salary.replace(/\D/g, ""), 10);
   add("Salary floor", !job.salary ? "unknown" : job.salary.max >= floor ? "fit" : "miss", job.salary ? `${money(job.salary.min)}–${money(job.salary.max)}` : "Salary not stated");
@@ -188,20 +164,23 @@ export function createLive(h) {
     const line = [w.know.length ? `You know ${w.know.length === 1 ? w.know[0].name : w.know.length + " people"}` : "", w.team.length ? `${w.team.length} on the hiring team` : ""].filter(Boolean).join(" · ");
     return `<div class="strip"><div class="eyebrow">Your way in${w.know.length ? " · from your LinkedIn import" : ""}</div><div class="row wrap-row" style="gap:16px;margin-top:8px"><span class="row" style="gap:0">${all.slice(0, 3).map(h.ava).join("")}</span><span class="grow t-body-14">${esc(line)}</span>${btn(`Reach out · ${all.length}`, { a: "people", id: j.id })}</div></div>`;
   }
-  const L = { status: "idle", jobs: [], failed: [], at: null, page: 1, filters: "" };
+  const L = { status: "idle", jobs: [], failed: [], at: null, boardCount: null, page: 1, filters: "" };
   const PER_PAGE = 20;
 
   async function load() {
     if (L.status === "loading") return;
     L.status = "loading"; L.failed = []; h.render();
     try {
-      const { jobs, failedSources, fetchedAt } = await getJson("/api/jobs");
-      L.jobs = jobs; L.failed = failedSources; L.at = fetchedAt ? new Date(fetchedAt) : null;
+      const { jobs, failedSources, fetchedAt, boardCount } = await getJson("/api/jobs");
+      L.jobs = jobs; L.boardCount = Number.isInteger(boardCount) ? boardCount : null; L.failed = failedSources; L.at = fetchedAt ? new Date(fetchedAt) : null;
       L.status = L.jobs.length ? "ready" : "error";
     } catch { L.status = "error"; }
     h.render();
   }
   const ensure = () => { if (L.status === "idle") setTimeout(load, 0); };
+
+  // The API's board count; an API without it gives the number of companies among the loaded jobs.
+  const boards = () => L.boardCount ?? new Set(L.jobs.map((j) => j.company)).size;
 
   const find = (id) => L.jobs.find((j) => j.id === id) || h.S().liveSaved[id];
   const initials = (s) => s.slice(0, 2).toUpperCase();
@@ -211,7 +190,7 @@ export function createLive(h) {
   function filtered() {
     const S = h.S();
     let list = S.liveTab === "saved" ? Object.values(S.liveSaved) : L.jobs.filter((j) => matchesTitle(j.title, S.titles));
-    list = list.filter((j) => countryOk(j, S.country) && S.jobState[j.id] !== "hidden");
+    list = list.filter((j) => placeOk(j, S) && S.jobState[j.id] !== "hidden");
     const q = S.query.trim().toLowerCase();
     if (q) list = list.filter((j) => `${j.title} ${j.company} ${j.location}`.toLowerCase().includes(q));
     const rows = list.map((j) => ({ j, f: fitFor(j, S, h.visaOn()) }));
@@ -238,9 +217,9 @@ export function createLive(h) {
   function jobsView() {
     ensure();
     const S = h.S(), rows = L.status === "ready" || S.liveTab === "saved" ? filtered() : [];
-    const state = L.status === "idle" || L.status === "loading" ? `<div class="panel" role="status">Loading real postings from ${BOARDS.length} company job boards…</div>`
+    const state = L.status === "idle" || L.status === "loading" ? `<div class="panel" role="status">Loading real postings from company job boards…</div>`
       : L.status === "error" ? `<div class="panel"><h3 class="t-heading-16">Couldn’t load live jobs</h3><p class="t-body-14 muted" style="margin-top:8px">Check your internet connection, then try again.</p><div style="margin-top:16px">${btn("Try again", { a: "livereload", cls: "primary" })}</div></div>` : "";
-    const filters = JSON.stringify([S.query, S.liveTab, S.liveSort, S.titles, S.level, S.exp, S.loc, S.salary, S.skills, S.auth]);
+    const filters = JSON.stringify([S.query, S.liveTab, S.liveSort, S.titles, S.level, S.exp, S.loc, S.salary, S.skills, S.auth, S.country, S.region, S.city]);
     if (filters !== L.filters) { L.filters = filters; L.page = 1; }
     const pages = Math.max(1, Math.ceil(rows.length / PER_PAGE));
     if (rows.length) L.page = Math.min(L.page, pages); // e.g. after hiding the last job on the last page
@@ -248,7 +227,7 @@ export function createLive(h) {
       ? rows.slice((L.page - 1) * PER_PAGE, L.page * PER_PAGE).map(card).join("") || `<div class="panel"><h3 class="t-heading-16">${S.liveTab === "saved" ? "Nothing saved yet" : "No postings match"}</h3><p class="t-body-14 muted" style="margin-top:8px">${S.liveTab === "saved" ? "Live jobs you save show up here." : "Clear your search, or unselect job titles to see every job."}</p></div>`
       : state;
     return `<div class="wrap"><h1 class="t-heading-28">Jobs</h1>
-      <p class="t-body-15 muted" style="margin-top:8px">Real postings from ${BOARDS.length} company job boards.${L.at ? ` Fetched at ${L.at.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}.` : ""} <button class="link" data-a="livereload">Refresh</button></p>
+      <p class="t-body-15 muted" style="margin-top:8px">Real postings from ${boards() ? boards() + " " : ""}company job boards.${L.at ? ` Fetched at ${L.at.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}.` : ""} <button class="link" data-a="livereload">Refresh</button></p>
       ${L.failed.length ? `<div class="banner warn"><span class="t-body-14">Couldn’t load: ${esc(L.failed.join(", "))}.</span></div>` : ""}
       <div class="row" style="padding-top:24px;gap:16px"><div class="grow"><input class="input" data-a="query" data-input placeholder="Search by role, company or location" value="${esc(S.query)}" aria-label="Search live jobs"></div><div class="sort-w">${select(["Newest", "Most rules fit"], S.liveSort, "livesort", "Sort")}</div></div>
       <div class="jobs-grid" style="margin-top:24px">
@@ -308,7 +287,7 @@ export function createLive(h) {
   function top(n) {
     ensure();
     const S = h.S();
-    const rows = L.jobs.filter((j) => matchesTitle(j.title, S.titles) && countryOk(j, S.country) && S.jobState[j.id] !== "hidden").map((j) => ({ j, f: fitFor(j, S, h.visaOn()) }))
+    const rows = L.jobs.filter((j) => matchesTitle(j.title, S.titles) && placeOk(j, S) && S.jobState[j.id] !== "hidden").map((j) => ({ j, f: fitFor(j, S, h.visaOn()) }))
       .sort((a, b) => b.f.fit - a.f.fit || a.f.miss - b.f.miss || new Date(b.j.posted) - new Date(a.j.posted)).slice(0, n)
       .map(({ j, f }) => ({ j, summary: summary(f) }));
     return { rows, status: L.status, at: L.at?.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) };
@@ -317,7 +296,7 @@ export function createLive(h) {
   // Newest postings for your titles.
   function newest(n) {
     const S = h.S();
-    return L.jobs.filter((j) => matchesTitle(j.title, S.titles) && countryOk(j, S.country) && S.jobState[j.id] !== "hidden")
+    return L.jobs.filter((j) => matchesTitle(j.title, S.titles) && placeOk(j, S) && S.jobState[j.id] !== "hidden")
       .sort((a, b) => new Date(b.posted) - new Date(a.posted)).slice(0, n);
   }
   // Posted within the last `hours` for your job titles, newest first.
@@ -327,12 +306,16 @@ export function createLive(h) {
     return L.jobs.filter((j) => {
       const dateOnly = /^\d{4}-\d{2}-\d{2}$/.test(String(j.posted));
       if (dateOnly && (hours <= 24 || age(j.posted) === "Today")) return false;
-      return Date.now() - new Date(j.posted) <= hours * 36e5 && matchesTitle(j.title, S.titles) && countryOk(j, S.country) && S.jobState[j.id] !== "hidden";
+      return Date.now() - new Date(j.posted) <= hours * 36e5 && matchesTitle(j.title, S.titles) && placeOk(j, S) && S.jobState[j.id] !== "hidden";
     }).sort((a, b) => new Date(b.posted) - new Date(a.posted));
   }
   const loadState = () => L.status;
   // Countries among the loaded jobs, for the Country filter in the fit settings.
   const countries = () => { ensure(); return countryOptions(L.jobs); };
 
-  return { jobsView, detailView, actions, find, top, newest, recent, loadState, countries };
+  // States of a country, and cities of a state (of the country when no state), for the State and City filters.
+  const regions = (country) => { ensure(); return regionOptions(L.jobs, country); };
+  const cities = (country, region) => { ensure(); return cityOptions(L.jobs, country, region); };
+
+  return { jobsView, detailView, actions, find, top, newest, recent, loadState, countries, regions, cities };
 }
