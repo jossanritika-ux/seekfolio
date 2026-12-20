@@ -26,3 +26,8 @@ seekfolio-api/.mvn/truststore.jks
 # Python bytecode (seekfolio-prototype)
 __pycache__/
 *.pyc
+
+# Node dependencies for tools/ (npm ci --ignore-scripts)
+node_modules/
+# Proxy root exported by make record-fixtures (machine-specific)
+tools/proxy-ca.pem

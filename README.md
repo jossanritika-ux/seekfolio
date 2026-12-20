@@ -20,7 +20,7 @@ and that path is now canonical — the examples below assume it.
 ├── seekfolio-api/                <- the Java API; `./mvnw` and pom.xml live here
 ├── seekfolio-site/               <- the static site
 ├── seekfolio-prototype/          <- the Python prototype (server.py)
-└── tools/                        <- pre-commit hook and truststore helper
+└── tools/                        <- pre-commit hook, truststore helper, fixture/golden scripts (Node)
 ```
 
 **Unless a command says otherwise, run it from the repo root `~/code/seekfolio`.**
@@ -39,7 +39,7 @@ work; these are the ones the build is known good on.
 | Java | 21.0.8 (LTS) | building and running the API |
 | Maven | 3.10.3 | used once to generate `./mvnw`; the wrapper is used thereafter |
 | Docker | 29.1.4 | Testcontainers integration tests (`make verify`) |
-| Node | 25.2.1 | golden fixture capture (Task 4) |
+| Node | 25.2.1 | golden fixture capture (`make goldens`) |
 | Caddy | 2.11.9 | same-origin reverse proxy for local development |
 | cloudflared | 2026.12.2 | external testing only, via `dev.seekfolio.org` |
 | git | 2.54.0 | version control |
@@ -202,6 +202,39 @@ Most are the latest stable release. Two are held back deliberately:
 
 Testcontainers 1.21.4 happens to be both the BOM's version and the latest stable.
 `wiremock-standalone` is pinned to 3.13.3, the latest release that is not a beta.
+
+---
+
+## Fixtures and goldens
+
+The ingestion tests compare the Java normalizer with the output of the JavaScript
+it replaces. `seekfolio-api/src/test/resources/fixtures/raw/` holds recorded
+job-board payloads (plus hand-written edge cases, each named for the case it
+covers); `fixtures/golden/` holds what the real `SOURCES` functions in
+`seekfolio-site/live.js` produce for them. Both are committed. Regenerating the
+goldens is a deliberate maintenance action and is **not** part of `make check` or
+`make verify`.
+
+```bash
+brew install node                       # verified with Node 25.2.1
+cd ~/code/seekfolio/tools && npm ci --ignore-scripts    # installs the pinned jsdom
+cd ~/code/seekfolio
+make goldens                            # same as: node tools/capture-goldens.mjs
+git status                              # a second run must change nothing
+```
+
+`make goldens` is offline: `fetch` is stubbed to serve `raw/`, the clock is frozen
+and output is sorted and fixed-indent. `make record-fixtures` re-records the real
+payloads from the job boards (a handful of sequential requests; rarely needed).
+
+On a TLS-intercepting network Node, like the JDK, may not trust the proxy and fail
+with `unable to get local issuer certificate`. Give it the proxy root the same way
+`make trust` finds it (see
+[Corporate networks that intercept TLS](#corporate-networks-that-intercept-tls)):
+`make record-fixtures PROXY_CA_CN="<part of the root CN>"` exports that
+certificate to the git-ignored `tools/proxy-ca.pem` and passes it as
+`NODE_EXTRA_CA_CERTS`. Never disable certificate verification
+(`NODE_TLS_REJECT_UNAUTHORIZED=0` or similar).
 
 ---
 

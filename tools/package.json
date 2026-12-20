@@ -1,0 +1,9 @@
+{
+  "name": "seekfolio-tools",
+  "private": true,
+  "type": "module",
+  "description": "Maintenance scripts; not part of the build.",
+  "dependencies": {
+    "jsdom": "31.3.0"
+  }
+}

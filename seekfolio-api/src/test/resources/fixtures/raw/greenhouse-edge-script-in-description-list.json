@@ -1,0 +1,33 @@
+{
+  "jobs": [
+    {
+      "absolute_url": "https://boards.greenhouse.io/edge-script-in-description/jobs/7000000002?gh_jid=7000000002",
+      "data_compliance": [
+        {
+          "type": "gdpr",
+          "requires_consent": false,
+          "requires_processing_consent": false,
+          "requires_retention_consent": false,
+          "retention_period": null,
+          "demographic_data_consent_applies": false
+        }
+      ],
+      "internal_job_id": 5221144004,
+      "location": {
+        "name": "Seattle, WA"
+      },
+      "metadata": null,
+      "id": 7000000002,
+      "updated_at": "2026-12-17T12:00:00+00:00",
+      "requisition_id": "2614",
+      "title": "Product Designer",
+      "company_name": "Figma",
+      "first_published": "2026-11-09T12:00:00+00:00",
+      "language": "en",
+      "application_deadline": null
+    }
+  ],
+  "meta": {
+    "total": 1
+  }
+}

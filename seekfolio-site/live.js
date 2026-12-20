@@ -62,7 +62,7 @@ async function getJson(url) {
   finally { clearTimeout(t); }
 }
 
-const SOURCES = {
+export const SOURCES = {
   // Workday sites don't allow direct browser requests, so these come through server.py.
   async workday(token, company) {
     const r = { ok: false }; // public demo: no server, Workday boards are skipped

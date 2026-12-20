@@ -29,7 +29,7 @@ LOAD_ENV = set -a; [ -f "$(ENV_FILE)" ] && . "$(ENV_FILE)"; set +a;
 
 MVN := MAVEN_OPTS="$(MAVEN_TLS) $$MAVEN_OPTS" ./mvnw
 
-.PHONY: check verify run trust hooks clean
+.PHONY: check verify run trust hooks goldens record-fixtures clean
 
 ## check: unit tests only — fast, no Docker required, no secrets loaded
 check:
@@ -46,6 +46,20 @@ run:
 ## trust: build the local Java truststore for TLS-intercepting networks
 trust:
 	./tools/make-truststore.sh "$(PROXY_CA_CN)"
+
+## goldens: regenerate the golden normalized output from tools/ (offline; NOT part of check or verify)
+goldens:
+	@[ -d tools/node_modules ] || { echo "run: cd tools && npm ci --ignore-scripts" >&2; exit 1; }
+	node tools/capture-goldens.mjs
+
+## record-fixtures: re-record real job-board payloads (network; rare). On a TLS-intercepting network pass PROXY_CA_CN, as for `trust`
+record-fixtures:
+	@[ -d tools/node_modules ] || { echo "run: cd tools && npm ci --ignore-scripts" >&2; exit 1; }
+	@if [ -n "$(PROXY_CA_CN)" ]; then \
+	  security find-certificate -a -p -c "$(PROXY_CA_CN)" /Library/Keychains/System.keychain > tools/proxy-ca.pem; \
+	  grep -q 'BEGIN CERTIFICATE' tools/proxy-ca.pem || { echo "No certificate matching '$(PROXY_CA_CN)' in the System keychain" >&2; exit 1; }; \
+	  NODE_EXTRA_CA_CERTS="$(CURDIR)/tools/proxy-ca.pem" node tools/record-fixtures.mjs; \
+	else node tools/record-fixtures.mjs; fi
 
 ## hooks: install the git hooks (git does not version-control .git/hooks)
 hooks:

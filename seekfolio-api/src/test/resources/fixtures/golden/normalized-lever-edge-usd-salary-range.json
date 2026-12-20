@@ -1,0 +1,16 @@
+[
+  {
+    "id": "lv-edge-usd-salary-range-00000000-0000-4000-8000-000000000021",
+    "company": "edge-usd-salary-range",
+    "title": "Product Designer",
+    "location": "Seattle, WA",
+    "workplace": "hybrid",
+    "posted": 1796817600000,
+    "url": "https://jobs.lever.co/edge-usd-salary-range/00000000-0000-4000-8000-000000000021",
+    "text": "Design the Folio experience.",
+    "salary": {
+      "min": 120000,
+      "max": 150000
+    }
+  }
+]
