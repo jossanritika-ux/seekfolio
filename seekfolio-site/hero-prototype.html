@@ -1,0 +1,240 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: https://www.google.com https://*.gstatic.com; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta name="referrer" content="no-referrer">
+  <title>SeekFolio — landing prototype</title>
+  <link rel="icon" type="image/svg+xml" href="/assets/logo-mark.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif&family=JetBrains+Mono&family=Manrope:wght@400..800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="tokens.css">
+  <link rel="stylesheet" href="styles.css">
+  <style>
+    /* Hero prototype only. Throwaway page: these rules live here rather than in
+       styles.css so nothing on the real site is touched. Components (.btn, .logo,
+       .header, .eyebrow) and every colour, space and radius come from
+       tokens.css / styles.css. */
+    body { background: var(--surface-page); }
+
+    /* Two columns: the headline block reads first, the footage sits beside it
+       as a framed panel. Text and video never overlap, so nothing has to be
+       laid over the footage and the headline keeps the ordinary
+       --text-primary on --surface-page contrast. */
+    /* The landing area owns exactly one viewport: the hero takes the slack and
+       centres in it, and the prototype note rides along at the bottom of the
+       same screenful instead of stranding a second one. 64px is .header's
+       height (styles.css:24). */
+    .landing {
+      min-height: calc(100vh - 64px);
+      display: flex;
+      flex-direction: column;
+    }
+    .hero {
+      flex: 1;
+      display: grid;
+      grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+      align-items: center;
+      gap: var(--space-48);
+      width: 100%;
+      max-width: 1440px;
+      margin: 0 auto;
+      padding: var(--space-48) var(--space-40);
+    }
+    .hero-content > * + * { margin-top: var(--space-16); }
+    .hero-title {
+      font: 700 clamp(36px, 4.4vw, 64px)/1.06 var(--font-sans);
+      letter-spacing: -0.03em;
+      color: var(--text-primary);
+    }
+    .hero-sub { max-width: 46ch; color: var(--text-secondary); }
+
+    /* Signed-out auth block. Inert in this prototype: the buttons name the
+       providers but carry no behaviour. */
+    .hero-auth {
+      max-width: 380px;
+      margin-top: var(--space-32);
+    }
+    .hero-auth > * + * { margin-top: var(--space-12); }
+    .btn-auth {
+      width: 100%;
+      height: 48px;
+      min-height: 48px;
+      gap: var(--space-12);
+      font-weight: 500;
+    }
+    .btn-auth img { flex: none; width: 20px; height: 20px; }
+    .btn-auth.google { background: var(--surface-card); border-color: var(--border-default); color: var(--text-primary); }
+    .btn-auth.apple { background: var(--action-primary); border-color: var(--border-strong); color: var(--action-primary-text); }
+    /* The Apple mark is drawn in currentColor, which an <img> resolves to black;
+       invert it for the black button. Same technique as .check.on in styles.css. */
+    .btn-auth.apple img { filter: invert(1); }
+    .auth-legal { color: var(--text-secondary); }
+
+    /* The still is mounted in a card: --surface-card pad around it reads as a
+       deliberate frame, where a hairline on --surface-subtle nearly vanished
+       against --surface-page. --border-strong was tried here and is too heavy —
+       a 1px ink rule around the screenshot fights the image. */
+    .hero-panel {
+      position: relative;
+      padding: var(--space-12);
+      border: 1px solid var(--border-default);
+      border-radius: var(--radius-md);
+      background: var(--surface-card);
+      box-shadow: var(--shadow-card-hover);
+    }
+    /* The aspect ratio lives on the inner frame, not the padded card, so the
+       pad cannot distort it. It is fixed here so the frame reserves its space
+       before the image decodes — no reflow on load. 8 / 5 is the real size of
+       hero-app.jpg (1280x800). */
+    .hero-frame {
+      position: relative;
+      aspect-ratio: 8 / 5;
+      background: var(--surface-subtle);
+      border-radius: var(--radius-sm);
+    }
+    .hero-media {
+      display: block;
+      width: 100%;
+      height: 100%;
+      /* contain, not cover: hero-app.jpg is 1280x800 and the frame is 8/5, so
+         this is measurably identical to cover today, but it can never crop the
+         product UI if the asset's ratio changes. */
+      object-fit: contain;
+      /* radius on the media itself, so the frame needs no overflow:hidden that
+         would clip the play button's focus ring */
+      border-radius: var(--radius-sm);
+    }
+
+    /* The tour trigger sits on the still it plays against. Opaque
+       --surface-card, so the label and the focus ring stay legible over the
+       screenshot; no box-shadow here, which would override the global
+       :focus-visible ring. */
+    .panel-play {
+      position: absolute;
+      left: var(--space-16);
+      bottom: var(--space-16);
+      z-index: 1;
+      gap: var(--space-8);
+      background: var(--surface-card);
+      border-color: var(--border-default);
+      color: var(--text-primary);
+    }
+    .panel-play svg { flex: none; }
+
+    @media (max-width: 800px) {
+      /* one column, text first, the panel still framed beneath it. Height is
+         content-driven here: a viewport-tall hero on a phone would just stretch
+         into empty space. */
+      .landing { min-height: auto; display: block; }
+      .hero {
+        grid-template-columns: minmax(0, 1fr);
+        gap: var(--space-32);
+        padding: var(--space-32) var(--space-16) var(--space-40);
+      }
+    }
+
+    /* ---------- Tour dialog ---------- */
+    .tour {
+      width: min(960px, calc(100vw - var(--space-32)));
+      max-width: none;
+      padding: var(--space-16);
+      border: 1px solid var(--border-default);
+      border-radius: var(--radius-md);
+      background: var(--surface-card);
+      color: var(--text-primary);
+      box-shadow: 0 16px 64px rgba(23, 24, 28, .15);
+    }
+    .tour::backdrop { background: rgba(25, 25, 25, .45); }
+    .tour-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--space-12);
+      margin-bottom: var(--space-12);
+    }
+    .tour video {
+      display: block;
+      width: 100%;
+      height: auto;
+      border-radius: var(--radius-sm);
+      background: var(--surface-subtle);
+    }
+
+    .hero-note {
+      /* width:100% because .landing is a flex column: without it the auto side
+         margins shrink the note to its content width and centre it, off the
+         hero's gutter. */
+      width: 100%;
+      max-width: 1440px;
+      margin: 0 auto;
+      padding: var(--space-24) var(--space-40) var(--space-48);
+      color: var(--text-secondary);
+    }
+    @media (max-width: 800px) {
+      .hero-note { padding: var(--space-24) var(--space-16) var(--space-40); }
+    }
+  </style>
+</head>
+<body>
+  <header class="header">
+    <a class="logo" href="hero-prototype.html"><img src="assets/logo-mark.svg" alt=""><span>Seek<b>Folio</b></span></a>
+  </header>
+
+  <main class="landing">
+    <section class="hero">
+      <div class="hero-content">
+        <p class="eyebrow brand">Live roles, matched to your work</p>
+        <h1 class="hero-title">Find the roles that want your work</h1>
+        <p class="hero-sub t-body-15">SeekFolio reads every live posting against your portfolio, so you
+          apply to the openings that already match what you have built.</p>
+
+        <div class="hero-auth">
+          <p class="t-heading-20">Sign in, or create an account</p>
+          <button class="btn btn-auth google" type="button">
+            <img src="assets/google-g.svg" alt="">Continue with Google
+          </button>
+          <button class="btn btn-auth apple" type="button">
+            <img src="assets/apple-logo.svg" alt="">Continue with Apple
+          </button>
+          <p class="t-body-14 muted">New here? Continuing with Google or Apple creates your account.</p>
+          <p class="t-caption-12 auth-legal">By continuing you agree to the Terms and Privacy Policy.</p>
+        </div>
+      </div>
+
+      <div class="hero-panel">
+        <div class="hero-frame">
+          <img class="hero-media" src="/assets/hero-app.jpg" alt="" aria-hidden="true">
+        </div>
+        <button class="btn sm panel-play" type="button" id="tour-open" aria-haspopup="dialog">
+          <svg width="12" height="14" viewBox="0 0 12 14" aria-hidden="true" focusable="false">
+            <path d="M1.5 1.1v11.8c0 .5.5.8 1 .6l9.1-5.9c.4-.3.4-.9 0-1.2L2.5.5c-.5-.3-1 0-1 .6Z" fill="currentColor"/>
+          </svg>Watch the tour
+        </button>
+      </div>
+    </section>
+
+    <p class="hero-note t-caption-12">Prototype note: the panel is a still screenshot of the real app.
+      The tour clip is a 10-second cut of the v5 marketing video, so it still carries that cut's burned-in
+      captions and zoom. The Google and Apple buttons are inert stand-ins with no OAuth behind them, and
+      the signed-in state of this page is not represented here.</p>
+  </main>
+
+  <dialog class="tour" id="tour" aria-labelledby="tour-title">
+    <div class="tour-head">
+      <h2 class="t-heading-20" id="tour-title">The SeekFolio tour</h2>
+      <button class="btn sm" type="button" id="tour-close" autofocus>Close<span class="sr-only"> the tour</span></button>
+    </div>
+    <video id="tour-video" controls playsinline preload="metadata" poster="/assets/hero-poster.jpg">
+      <source src="/assets/hero-clip.webm" type="video/webm">
+      <source src="/assets/hero-clip.mp4" type="video/mp4">
+      Your browser cannot play this video. The tour shows SeekFolio matching a
+      portfolio against live job postings.
+    </video>
+  </dialog>
+
+  <script type="module" src="hero-prototype.js"></script>
+</body>
+</html>
