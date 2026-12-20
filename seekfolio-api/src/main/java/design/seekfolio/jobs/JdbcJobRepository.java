@@ -88,6 +88,12 @@ public class JdbcJobRepository implements JobRepository {
             WHERE source = :source AND source_job_id IN (:ids)
             """;
 
+    /** The job_raw row of each deleted posting goes with it (ON DELETE CASCADE). */
+    private static final String DELETE_CLOSED = """
+            DELETE FROM job
+            WHERE id IN (SELECT id FROM job WHERE closed_at < :cutoff ORDER BY closed_at, id LIMIT :batch)
+            """;
+
     private static final String FIND_STAMPS = """
             SELECT source_job_id, source_updated_at FROM job WHERE source = :source
             """;
@@ -185,6 +191,25 @@ public class JdbcJobRepository implements JobRepository {
         } catch (DataAccessException e) {
             throw new JobPersistenceException("close failed: source=" + source + sqlStateOf(e));
         }
+    }
+
+    @Override
+    public int deleteClosedBefore(Instant cutoff, int batchSize) {
+        int total = 0;
+        try {
+            int deleted;
+            do {
+                // One statement, one transaction per batch: a long purge never holds a long lock.
+                deleted = jdbc.update(DELETE_CLOSED, new MapSqlParameterSource()
+                        .addValue("cutoff", utc(cutoff))
+                        .addValue("batch", batchSize));
+                total += deleted;
+            } while (deleted >= batchSize);
+        } catch (DataAccessException e) {
+            throw new JobPersistenceException("retention delete failed after " + total + " deleted"
+                    + sqlStateOf(e));
+        }
+        return total;
     }
 
     /** {@code " sqlState=XXXXX"} if any cause carries one, else empty. */

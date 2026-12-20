@@ -50,19 +50,58 @@ class LockedCrawlTest {
     @Test
     void crawlsOnceWhenTheLockIsFree() {
         CrawlService service = mock(CrawlService.class);
+        RetentionService retention = mock(RetentionService.class);
         CrawlResult result = new CrawlResult(Instant.EPOCH, List.of("lever:x"), 3);
         when(service.crawlAll()).thenReturn(result);
 
-        Optional<CrawlResult> got = new LockedCrawl(service, FREE).crawlIfIdle();
+        Optional<CrawlResult> got = new LockedCrawl(service, FREE, retention).crawlIfIdle();
 
         assertThat(got).contains(result);
         verify(service).crawlAll();
     }
 
     @Test
+    void purgesExpiredPostingsAfterTheCrawlInsideTheLock() {
+        CrawlService service = mock(CrawlService.class);
+        RetentionService retention = mock(RetentionService.class);
+        List<String> order = new java.util.ArrayList<>();
+        when(service.crawlAll()).thenAnswer(i -> {
+            order.add("crawl");
+            return new CrawlResult(Instant.EPOCH, List.of(), 0);
+        });
+        when(retention.purgeExpired()).thenAnswer(i -> {
+            order.add("purge");
+            return 0;
+        });
+        CrawlLock recording = new CrawlLock() {
+            @Override
+            public <T> Optional<T> runExclusively(Supplier<T> work) {
+                order.add("lock");
+                T result = work.get();
+                order.add("unlock");
+                return Optional.ofNullable(result);
+            }
+        };
+
+        new LockedCrawl(service, recording, retention).crawlIfIdle();
+
+        assertThat(order).containsExactly("lock", "crawl", "purge", "unlock");
+    }
+
+    @Test
+    void doesNotPurgeWhenAnotherCrawlHoldsTheLock() {
+        RetentionService retention = mock(RetentionService.class);
+
+        new LockedCrawl(mock(CrawlService.class), HELD, retention).crawlIfIdle();
+
+        verify(retention, never()).purgeExpired();
+    }
+
+    @Test
     void doesNotCrawlWhenAnotherCrawlHoldsTheLockAndLogsOneLineWithNoContent() {
         CrawlService service = mock(CrawlService.class);
-        LockedCrawl crawl = new LockedCrawl(service, HELD);
+        RetentionService retention = mock(RetentionService.class);
+        LockedCrawl crawl = new LockedCrawl(service, HELD, retention);
 
         List<String> lines = logged(() -> assertThat(crawl.crawlIfIdle()).isEmpty());
 
@@ -73,9 +112,10 @@ class LockedCrawlTest {
     @Test
     void aCrawlThatFailsIsNotSwallowed() {
         CrawlService service = mock(CrawlService.class);
+        RetentionService retention = mock(RetentionService.class);
         when(service.crawlAll()).thenThrow(new IllegalStateException("boom"));
 
-        org.assertj.core.api.Assertions.assertThatThrownBy(() -> new LockedCrawl(service, FREE).crawlIfIdle())
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> new LockedCrawl(service, FREE, retention).crawlIfIdle())
                 .isInstanceOf(IllegalStateException.class);
     }
 }

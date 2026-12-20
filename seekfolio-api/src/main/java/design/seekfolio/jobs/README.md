@@ -63,8 +63,11 @@ leaving a stale `closed_at`. `ClosureSweep` is the only thing that sets
 `closed_at`, and only for a posting absent from its board's last three
 *successful* crawls in a row (never from a crawl that failed outright, and
 held back entirely for a board that answers suspiciously empty — see the
-`ingest` README). Rows are never deleted; a closed posting just stops
-appearing in `findAllOpen()`.
+`ingest` README). A closed posting just stops appearing in `findAllOpen()`;
+it is deleted, with its `job_raw` row, only once it has been closed longer
+than `seekfolio.ingest.retention.closed-days` (60 days by default, 0 keeps it
+for ever; `JobRepository.deleteClosedBefore`, run by `ingest.RetentionService`
+at the end of a crawl). An open posting is never deleted.
 
 ## Why `posted_precision` exists
 

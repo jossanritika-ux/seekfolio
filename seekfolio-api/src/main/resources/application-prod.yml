@@ -1,0 +1,19 @@
+# The `prod` profile (SPRING_PROFILES_ACTIVE=prod): the settings that differ on the VPS, where the only
+# thing in front of the app is the local Caddy. Everything not named here stays as in application.yml.
+server:
+  # Only the local Caddy can reach the app.
+  address: 127.0.0.1
+  # Caddy's X-Forwarded-For is read by JobApiController (its last hop) when trust-forwarded is true,
+  # not by Tomcat.
+  forward-headers-strategy: none
+
+seekfolio:
+  api:
+    # REQUIRED, no default: ProdApiGuard stops the start-up, naming this variable, when it is unset or
+    # is not an https origin (for example https://seekfolio.org).
+    cors-origin: ${SEEKFOLIO_API_CORS_ORIGIN}
+    trust-forwarded: true
+    # Low on purpose: /api/jobs is about 2.2 MB raw / 0.58 MB gzipped for ~295 jobs (bandwidth budget).
+    rate-limit:
+      burst: 20
+      requests-per-minute: 20

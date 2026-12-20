@@ -33,6 +33,12 @@ or CrawlScheduler, in-app and off unless seekfolio.ingest.schedule.enabled=true)
               crawls in a row; a board that suddenly answers empty while
               it still has open postings stored is held, not swept — an
               empty answer is more likely an outage than every job vanishing
+       └─ RetentionService.purgeExpired()   (after the last board, still
+            inside the lock) — deletes postings closed more than
+            seekfolio.ingest.retention.closed-days (60) days ago, with
+            their job_raw rows, 500 per statement; 0 disables it; open
+            postings are never deleted; logs only the number deleted.
+            Crawl mode and the in-app timer only, never serve mode.
 ```
 
 **Two different levels of retry, easy to conflate.** A single HTTP request

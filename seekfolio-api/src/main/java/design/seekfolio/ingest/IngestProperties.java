@@ -20,13 +20,14 @@ import org.springframework.util.unit.DataSize;
  * @param schedule            the scheduled crawl
  * @param closure             when a vanished posting is closed
  * @param families            which job titles are kept; a posting is kept when it fits any enabled family
+ * @param retention           when a closed posting is deleted
  * @param legacyFreshExtras   the pre-families rule: also keep postings of any title that are under 24 hours
  *                            old (up to 15 per Greenhouse board). Off; it exists so the parity tests that
  *                            were captured from live.js can still run it
  */
 @ConfigurationProperties("seekfolio.ingest")
 public record IngestProperties(List<Board> boards, Integer maxPostingsPerBoard, Integer workdayRefreshDays,
-        Http http, Schedule schedule, Closure closure, Families families, Boolean legacyFreshExtras) {
+        Http http, Schedule schedule, Closure closure, Families families, Boolean legacyFreshExtras, Retention retention) {
 
     @ConstructorBinding
     public IngestProperties {
@@ -38,6 +39,14 @@ public record IngestProperties(List<Board> boards, Integer maxPostingsPerBoard, 
         closure = closure == null ? new Closure(null, null) : closure;
         families = families == null ? Families.designOnly() : families;
         legacyFreshExtras = legacyFreshExtras != null && legacyFreshExtras;
+        retention = retention == null ? new Retention(null) : retention;
+    }
+
+    /** No retention setting: the default. */
+    public IngestProperties(List<Board> boards, Integer maxPostingsPerBoard, Integer workdayRefreshDays, Http http,
+            Schedule schedule, Closure closure, Families families, Boolean legacyFreshExtras) {
+        this(boards, maxPostingsPerBoard, workdayRefreshDays, http, schedule, closure, families, legacyFreshExtras,
+                null);
     }
 
     /** The default families and no fresh extras. */
@@ -200,6 +209,24 @@ public record IngestProperties(List<Board> boards, Integer maxPostingsPerBoard, 
         public Closure {
             requiredCrawls = positive(requiredCrawls, 3);
             emptyAnswerMinOpen = positive(emptyAnswerMinOpen, 1);
+        }
+    }
+
+    /**
+     * When {@code RetentionService} deletes a closed posting.
+     *
+     * @param closedDays a posting closed more than this many days ago is deleted, with its raw payload,
+     *                   at the end of a crawl. Default 60; {@code 0} keeps closed postings for ever;
+     *                   a negative number stops the start-up
+     */
+    public record Retention(Integer closedDays) {
+
+        public Retention {
+            closedDays = closedDays == null ? 60 : closedDays;
+            if (closedDays < 0) {
+                throw new IllegalArgumentException(
+                        "seekfolio.ingest.retention.closed-days must be 1 or more, or 0 to keep closed postings");
+            }
         }
     }
 

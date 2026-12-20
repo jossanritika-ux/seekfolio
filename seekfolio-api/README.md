@@ -46,6 +46,7 @@ see the root README's Secrets section.
 | `seekfolio.ingest.http.max-list-response-size` | `32MB` | longest answer to a board's **list** request (Greenhouse/Ashby/Lever GET, Workday list POST). Ashby and Lever lists carry every posting's full text: on 2026-12-20 OpenAI measured 14.9 MB, Airwallex 8.4 MB, Palantir 6.2 MB. The adapter states `ResponseKind.LIST` at the call site |
 | `seekfolio.ingest.http.max-detail-response-size` | `2MB` | longest answer to every other request (a posting's detail, robots.txt, Hunter); `ResponseKind.DETAIL`. There is no request without a kind, so no adapter can silently get the big cap |
 | `seekfolio.ingest.http.size-warning-ratio` | `0.5` | a board whose list response is larger than this share of the list cap is flagged `nearCap` in its `BoardQuality` and logged once (board, bytes, limit; nothing else), so the cap is raised before the board starts failing |
+| `seekfolio.ingest.retention.closed-days` (env `SEEKFOLIO_INGEST_RETENTION_CLOSED_DAYS`) | `60` | a posting closed more than this many days ago is deleted, with its raw payload, at the end of each crawl (inside the crawl lock; never in serve mode); `0` keeps closed postings for ever, a negative number stops the start-up. Open postings are never deleted. Logs only the number deleted |
 | `seekfolio.ingest.closure.required-crawls` | `3` | a posting is closed after this many consecutive successful crawls of its board without seeing it |
 | `seekfolio.ingest.closure.empty-answer-min-open` | `1` | a board that lists zero postings while at least this many are stored open is treated as a failed read, not a real closure signal |
 | `seekfolio.ingest.schedule.enabled` | `false` | master switch for the in-app timer; **off means nothing ever reaches the network**, which is why tests and a fresh `make run` are silent by default. The intended production use is the external scheduler with crawl mode (below), not this timer |
@@ -56,6 +57,20 @@ see the root README's Secrets section.
 | `seekfolio.ingest.families.{design,tech,sales,marketing}.enabled` | all `true` | which job families are kept. A posting is kept when its **title** fits any enabled family. Switch one off in a live deploy with the environment, e.g. `SEEKFOLIO_INGEST_FAMILIES_SALES_ENABLED=false`, then restart (or let the next `make crawl` start). Postings of a family switched off stay in the store until their board has been crawled without them for `closure.required-crawls` crawls |
 | `seekfolio.ingest.families.<family>.include` / `.exclude` | see `application.yml` | lists of case-insensitive, unanchored Java regular expressions matched against the title: kept when an include matches and no exclude does. Override a whole list from the environment by index, e.g. `SEEKFOLIO_INGEST_FAMILIES_SALES_INCLUDE_0='sales\|account executive'` and `..._INCLUDE_1=...` (an env list replaces the yml list entirely; do not use a comma inside an expression). An invalid expression stops the start-up with the family, list and position, never the text |
 | `seekfolio.ingest.legacy-fresh-extras` | `false` | the rule before families existed: also keep any posting under 24 hours old (up to 15 per Greenhouse board). Redundant now that tech, sales and marketing are families, so off; it exists for the parity tests, whose goldens come from `live.js` |
+
+### Production profile
+
+`SPRING_PROFILES_ACTIVE=prod` adds `application-prod.yml` on top of the defaults above. It is for the VPS, where only the local Caddy talks to the app, and it keeps bandwidth small (`/api/jobs` measured 2.2 MB raw / 0.58 MB gzipped for about 295 jobs, so the rate limit stays low):
+
+| Property | `prod` value | Why |
+| --- | --- | --- |
+| `server.address` | `127.0.0.1` | only the local Caddy can reach the app |
+| `server.forward-headers-strategy` | `none` | `X-Forwarded-For` is read by the controller itself (below), not by Tomcat |
+| `seekfolio.api.trust-forwarded` | `true` | the rate-limit key is the **last** `X-Forwarded-For` hop, the one Caddy added; a client-supplied earlier hop is ignored |
+| `seekfolio.api.rate-limit.burst` / `.requests-per-minute` | `20` / `20` | low on purpose |
+| `seekfolio.api.cors-origin` | `${SEEKFOLIO_API_CORS_ORIGIN}` | required, no default: an unset variable, or a value that is not an `https` origin (scheme and host, optional port, no path), stops the start-up with a message naming the variable |
+
+Do not enable `prod` on a machine where the app is reachable without a proxy that sets `X-Forwarded-For`: a client could then pick its own rate-limit key.
 
 ## The `/api/jobs` contract
 
