@@ -1,5 +1,6 @@
 package design.seekfolio.jobs;
 
+import java.math.BigDecimal;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Clock;
@@ -35,11 +36,11 @@ public class JdbcJobRepository implements JobRepository {
     private static final String UPSERT = """
             INSERT INTO job (id, source, source_job_id, company, title, location, workplace,
                              foreign_only, posted_at, posted_precision, url, description_text,
-                             salary_min, salary_max, salary_currency, source_updated_at,
+                             salary_min, salary_max, salary_currency, salary_period, source_updated_at,
                              content_hash, first_seen_at, last_seen_at, closed_at)
             VALUES (:id, :source, :sourceJobId, :company, :title, :location, :workplace,
                     :foreignOnly, :postedAt, :postedPrecision, :url, :descriptionText,
-                    :salaryMin, :salaryMax, :salaryCurrency, :sourceUpdatedAt,
+                    :salaryMin, :salaryMax, :salaryCurrency, :salaryPeriod, :sourceUpdatedAt,
                     :contentHash, :firstSeenAt, :lastSeenAt, NULL)
             ON CONFLICT (source, source_job_id) DO UPDATE SET
                 company           = CASE WHEN job.content_hash = EXCLUDED.content_hash THEN job.company           ELSE EXCLUDED.company           END,
@@ -54,6 +55,7 @@ public class JdbcJobRepository implements JobRepository {
                 salary_min        = CASE WHEN job.content_hash = EXCLUDED.content_hash THEN job.salary_min        ELSE EXCLUDED.salary_min        END,
                 salary_max        = CASE WHEN job.content_hash = EXCLUDED.content_hash THEN job.salary_max        ELSE EXCLUDED.salary_max        END,
                 salary_currency   = CASE WHEN job.content_hash = EXCLUDED.content_hash THEN job.salary_currency   ELSE EXCLUDED.salary_currency   END,
+                salary_period     = CASE WHEN job.content_hash = EXCLUDED.content_hash THEN job.salary_period     ELSE EXCLUDED.salary_period     END,
                 source_updated_at = CASE WHEN job.content_hash = EXCLUDED.content_hash THEN job.source_updated_at ELSE EXCLUDED.source_updated_at END,
                 content_hash      = EXCLUDED.content_hash,
                 last_seen_at      = GREATEST(job.last_seen_at, EXCLUDED.last_seen_at),
@@ -63,7 +65,7 @@ public class JdbcJobRepository implements JobRepository {
     private static final String FIND_ALL_OPEN = """
             SELECT id, source, source_job_id, company, title, location, workplace, foreign_only,
                    posted_at, posted_precision, url, description_text,
-                   salary_min, salary_max, salary_currency, source_updated_at,
+                   salary_min, salary_max, salary_currency, salary_period, source_updated_at,
                    content_hash, first_seen_at, last_seen_at, closed_at
             FROM job
             WHERE closed_at IS NULL
@@ -151,9 +153,10 @@ public class JdbcJobRepository implements JobRepository {
                 .addValue("postedPrecision", job.postedPrecision().name())
                 .addValue("url", job.url())
                 .addValue("descriptionText", job.descriptionText())
-                .addValue("salaryMin", salary == null ? null : salary.min(), java.sql.Types.BIGINT)
-                .addValue("salaryMax", salary == null ? null : salary.max(), java.sql.Types.BIGINT)
+                .addValue("salaryMin", salary == null ? null : salary.min(), java.sql.Types.NUMERIC)
+                .addValue("salaryMax", salary == null ? null : salary.max(), java.sql.Types.NUMERIC)
                 .addValue("salaryCurrency", salary == null ? null : salary.currency(), java.sql.Types.VARCHAR)
+                .addValue("salaryPeriod", salary == null ? null : salary.period().name(), java.sql.Types.VARCHAR)
                 .addValue("sourceUpdatedAt", utc(job.sourceUpdatedAt()), java.sql.Types.TIMESTAMP_WITH_TIMEZONE)
                 .addValue("contentHash", job.contentHash())
                 .addValue("firstSeenAt", utc(job.firstSeenAt()))
@@ -161,10 +164,11 @@ public class JdbcJobRepository implements JobRepository {
     }
 
     private static Job toJob(ResultSet rs, int rowNum) throws SQLException {
-        Long salaryMin = (Long) rs.getObject("salary_min");
+        BigDecimal salaryMin = rs.getBigDecimal("salary_min");
         Salary salary = salaryMin == null
                 ? null
-                : new Salary(salaryMin, rs.getLong("salary_max"), rs.getString("salary_currency"));
+                : new Salary(salaryMin, rs.getBigDecimal("salary_max"), rs.getString("salary_currency"),
+                        PayPeriod.valueOf(rs.getString("salary_period")));
         return new Job(
                 rs.getString("id"),
                 rs.getString("source"),

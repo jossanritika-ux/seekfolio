@@ -25,7 +25,7 @@ class JobTest {
     private static final Instant POSTED = Instant.parse("2026-12-01T09:00:00Z");
     private static final Instant FIRST_SEEN = Instant.parse("2026-12-01T09:05:00Z");
     private static final Instant SOURCE_UPDATED = Instant.parse("2026-12-01T08:55:00Z");
-    private static final Salary SALARY = new Salary(180_000, 220_000, "USD");
+    private static final Salary SALARY = Salary.of(180_000, 220_000, "USD", PayPeriod.YEAR);
 
     /**
      * A posting differing only in its content fields. Everything a hash must
@@ -99,15 +99,19 @@ class JobTest {
                 Arguments.of("salary.min", jobWith("Figma", "Senior Backend Engineer",
                         "San Francisco, CA", "hybrid",
                         "https://boards.greenhouse.io/figma/jobs/4512003", "Build the thing.",
-                        new Salary(190_000, 220_000, "USD"))),
+                        Salary.of(190_000, 220_000, "USD", PayPeriod.YEAR))),
                 Arguments.of("salary.max", jobWith("Figma", "Senior Backend Engineer",
                         "San Francisco, CA", "hybrid",
                         "https://boards.greenhouse.io/figma/jobs/4512003", "Build the thing.",
-                        new Salary(180_000, 260_000, "USD"))),
+                        Salary.of(180_000, 260_000, "USD", PayPeriod.YEAR))),
                 Arguments.of("salary.currency", jobWith("Figma", "Senior Backend Engineer",
                         "San Francisco, CA", "hybrid",
                         "https://boards.greenhouse.io/figma/jobs/4512003", "Build the thing.",
-                        new Salary(180_000, 220_000, "CAD"))),
+                        Salary.of(180_000, 220_000, "CAD", PayPeriod.YEAR))),
+                Arguments.of("salary.period", jobWith("Figma", "Senior Backend Engineer",
+                        "San Francisco, CA", "hybrid",
+                        "https://boards.greenhouse.io/figma/jobs/4512003", "Build the thing.",
+                        Salary.of(180_000, 220_000, "USD", PayPeriod.MONTH))),
                 Arguments.of("salary (absent)", jobWith("Figma", "Senior Backend Engineer",
                         "San Francisco, CA", "hybrid",
                         "https://boards.greenhouse.io/figma/jobs/4512003", "Build the thing.", null)),
@@ -207,6 +211,27 @@ class JobTest {
         assertThat(baseline().contentHash())
                 .as("a swapped digest algorithm must not pass unnoticed")
                 .matches("[0-9a-f]{64}");
+    }
+
+    @Test
+    void salaryAmountsDifferingOnlyInScaleHashEqual() {
+        Job a = jobWith("Figma", "Senior Backend Engineer", "San Francisco, CA", "hybrid",
+                "https://boards.greenhouse.io/figma/jobs/4512003", "Build the thing.",
+                new Salary(new java.math.BigDecimal("22.5"), new java.math.BigDecimal("28.750"), "USD", PayPeriod.HOUR));
+        Job b = jobWith("Figma", "Senior Backend Engineer", "San Francisco, CA", "hybrid",
+                "https://boards.greenhouse.io/figma/jobs/4512003", "Build the thing.",
+                new Salary(new java.math.BigDecimal("22.50"), new java.math.BigDecimal("28.75"), "USD", PayPeriod.HOUR));
+
+        assertThat(a.salary()).isEqualTo(b.salary());
+        assertThat(a.contentHash()).isEqualTo(b.contentHash());
+    }
+
+    @Test
+    void salaryRoundsHalfUpToTwoDecimals() {
+        Salary s = new Salary(new java.math.BigDecimal("22.505"), new java.math.BigDecimal("30"), "USD", PayPeriod.HOUR);
+        assertThat(s.min()).isEqualByComparingTo("22.51");
+        assertThat(s.min().scale()).isEqualTo(2);
+        assertThat(s.max().scale()).isEqualTo(2);
     }
 
     @Test

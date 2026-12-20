@@ -35,7 +35,16 @@ public final class Normalizer {
 
     /** Empty when there is no title or no usable posted time. */
     public Optional<Job> normalize(RawPosting raw) {
-        if (raw == null || raw.title() == null || raw.title().isBlank()) {
+        if (raw == null) {
+            return Optional.empty();
+        }
+        // Identity is the natural key and NOT NULL in the table: a posting without it would
+        // fail the whole batch it is written in, so it is skipped here instead.
+        String id = noNul(raw.id());
+        String source = noNul(raw.source());
+        String sourceJobId = noNul(raw.sourceJobId());
+        String title = noNul(raw.title());
+        if (id.isBlank() || source.isBlank() || sourceJobId.isBlank() || title.isBlank()) {
             return Optional.empty();
         }
         Instant now = clock.instant();
@@ -53,15 +62,15 @@ public final class Normalizer {
             precision = PostedPrecision.DATE;
         }
 
-        String location = orEmpty(raw.location());
-        String text = raw.descriptionPlain() != null && !raw.descriptionPlain().isEmpty()
-                ? raw.descriptionPlain() : HtmlToText.convert(raw.descriptionHtml());
+        String location = noNul(raw.location());
+        String plain = noNul(raw.descriptionPlain());
+        String text = !plain.isEmpty() ? plain : noNul(HtmlToText.convert(noNul(raw.descriptionHtml())));
         Salary salary = raw.statedSalary() != null ? raw.statedSalary() : SalaryParser.fromText(text).orElse(null);
 
         return Optional.of(Job.of(
-                raw.id(), raw.source(), raw.sourceJobId(), orEmpty(raw.company()), raw.title(), location,
-                orEmpty(raw.workplace()), LocationClassifier.isForeignOnly(location), postedAt, precision,
-                safeUrl(raw.url()), text, salary, raw.sourceUpdatedAt(), now, now, null));
+                id, source, sourceJobId, noNul(raw.company()), title, location,
+                noNul(raw.workplace()), LocationClassifier.isForeignOnly(location), postedAt, precision,
+                safeUrl(noNul(raw.url())), text, salary, raw.sourceUpdatedAt(), now, now, null));
     }
 
     private record Posted(Instant at, PostedPrecision precision) {
@@ -102,7 +111,8 @@ public final class Normalizer {
         return url != null && HTTPS.matcher(url).find() ? url : "";
     }
 
-    private static String orEmpty(String s) {
-        return s == null ? "" : s;
+    /** Null becomes "" (the JS output always has strings); U+0000 is removed because PostgreSQL text cannot store it. */
+    private static String noNul(String s) {
+        return s == null ? "" : s.replace("\u0000", "");
     }
 }

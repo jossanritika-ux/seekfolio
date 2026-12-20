@@ -24,7 +24,8 @@ import java.util.HexFormat;
  * @param foreignOnly      role listed only outside the US
  * @param postedPrecision  how much of {@code postedAt} the source actually gave
  * @param url              {@code https://...} or the empty string, never another scheme
- * @param salary           {@code null} when the posting stated no range
+ * @param salary           {@code null} when the posting stated no range; otherwise min, max,
+ *                         currency and pay period, all four of which are hashed
  * @param sourceUpdatedAt  the source's own last-modified stamp, read from the list
  *                         response; gates the detail <em>fetch</em> (spec §5.1).
  *                         {@code null} where a source supplies no such stamp, which
@@ -136,7 +137,10 @@ public record Job(
      * {@code postedPrecision} drive the 24-hour window, so a corrected date behind
      * an unchanged hash would have the UI assert a time the source has already
      * retracted. {@code foreignOnly} drives filtering, so a posting that flips
-     * would keep showing as US-eligible.
+     * would keep showing as US-eligible. A salary is hashed as its two amounts
+     * (scale-2 plain text, so {@code 22.5} and {@code 22.50} agree), its currency
+     * and its period: the same numbers per month instead of per year are different
+     * pay.
      */
     public static String contentHashOf(
             String company,
@@ -162,9 +166,11 @@ public record Job(
         if (salary == null) {
             append(canonical, null);
         } else {
-            append(canonical, Long.toString(salary.min()));
-            append(canonical, Long.toString(salary.max()));
+            // Salary canonicalises amounts to scale 2, so equal pay is equal text.
+            append(canonical, salary.min().toPlainString());
+            append(canonical, salary.max().toPlainString());
             append(canonical, salary.currency());
+            append(canonical, salary.period().name());
         }
 
         return sha256Hex(canonical.toString());

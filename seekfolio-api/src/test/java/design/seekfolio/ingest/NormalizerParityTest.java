@@ -9,12 +9,14 @@ import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.stream.Stream;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import design.seekfolio.jobs.Job;
+import design.seekfolio.jobs.PayPeriod;
 import design.seekfolio.jobs.PostedPrecision;
 import design.seekfolio.jobs.Salary;
 import org.junit.jupiter.api.Test;
@@ -71,7 +73,7 @@ class NormalizerParityTest {
             assertThat(job.url()).as(at + " url").isEqualTo(g.get("url").asText());
             assertThat(job.descriptionText()).as(at + " text").isEqualTo(g.get("text").asText());
             assertThat(job.foreignOnly()).as(at + " foreign").isEqualTo(g.get("foreign").asBoolean());
-            assertThat(job.salary()).as(at + " salary").isEqualTo(salaryOf(g.get("salary")));
+            assertSalary(board, at, job, g.get("salary"));
             if (!board.equals(FUTURE_DATED)) {
                 assertThat(job.postedAt()).as(at + " posted").isEqualTo(instantOf(g.get("posted")));
                 assertThat(job.postedPrecision()).as(at + " precision").isEqualTo(PostedPrecision.TIMESTAMP);
@@ -117,8 +119,25 @@ class NormalizerParityTest {
                 : OffsetDateTime.parse(posted.asText()).toInstant();
     }
 
-    private static Salary salaryOf(JsonNode salary) {
-        return salary == null || salary.isNull() ? null
-                : new Salary(salary.get("min").asLong(), salary.get("max").asLong(), "USD");
+    /**
+     * Pay the JS also found must be numerically identical (USD, per year). Where the JS found
+     * none, Java may now find pay only in the three fixtures whose pay the JS hid (Task 5b:
+     * non-USD and hourly pay are shown), each with its own exact expectation.
+     */
+    private static final Map<String, Salary> NEW_PAY = Map.of(
+            "greenhouse-edge-nonusd-pay", Salary.of(90_000, 110_000, "GBP", PayPeriod.YEAR),
+            "lever-edge-nonusd-pay", Salary.of(90_000, 110_000, "GBP", PayPeriod.YEAR),
+            "lever-edge-hourly-pay", Salary.of(45, 60, "USD", PayPeriod.HOUR));
+
+    private static void assertSalary(String board, String at, Job job, JsonNode golden) {
+        if (NEW_PAY.containsKey(board)) {
+            assertThat(golden.isNull()).as(at + " golden hid this pay").isTrue();
+            assertThat(job.salary()).as(at + " salary").isEqualTo(NEW_PAY.get(board));
+        } else if (golden == null || golden.isNull()) {
+            assertThat(job.salary()).as(at + " salary").isNull();
+        } else {
+            assertThat(job.salary()).as(at + " salary").isEqualTo(new Salary(
+                    golden.get("min").decimalValue(), golden.get("max").decimalValue(), "USD", PayPeriod.YEAR));
+        }
     }
 }

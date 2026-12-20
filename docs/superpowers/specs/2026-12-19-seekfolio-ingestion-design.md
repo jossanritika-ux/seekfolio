@@ -166,6 +166,16 @@ GET /api/jobs
 `salary` is `null` when the posting does not state a yearly USD range. `url` is
 empty when the source gave anything other than an `https://` URL.
 
+**Pay in the API.** The API gains an additive field
+`pay: { min, max, currency, period }` (`period` is `HOUR`, `DAY`, `WEEK`, `MONTH`
+or `YEAR`; amounts may carry cents; currencies are USD, CAD, AUD, GBP, EUR, INR).
+The legacy `salary { min, max }` the current frontend reads is filled **only for
+USD + YEAR**, because `live.js` `money()` renders every salary as
+`"$" + Math.round(n/1000) + "k"` and would otherwise show wrong pay (an hourly or
+rupee figure as thousands of dollars). The visible rendering change ships in
+Task 11, and only after the owner approves the exact strings. There is no FX
+conversion: pay is shown in the currency the posting stated.
+
 ### 4.2 The only frontend edit
 
 `live.js` loses the `SOURCES` object and the `Promise.allSettled` fan-out in
@@ -266,7 +276,7 @@ source degrades to fetching detail every crawl — correct, just not cheap.
 | `posted_precision` | `DATE` or `TIMESTAMP` — see below |
 | `url` | https only, else empty |
 | `description_text` | plain text, HTML stripped |
-| `salary_min`, `salary_max`, `salary_currency` | nullable |
+| `salary_min`, `salary_max`, `salary_currency`, `salary_period` | nullable, all four null together; amounts `numeric(14,2)`, period `HOUR`/`DAY`/`WEEK`/`MONTH`/`YEAR` |
 | `source_updated_at` | nullable; the source's own last-modified stamp, gates the detail fetch (§5.1) |
 | `content_hash` | skips no-op writes |
 | `first_seen_at`, `last_seen_at`, `closed_at` | lifecycle |

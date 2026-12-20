@@ -85,7 +85,7 @@ class JdbcJobRepositoryIT {
 
     private static Job job(String source, String sourceJobId, String title, Instant seenAt) {
         return jobFull(source, sourceJobId, title, "desc", POSTED, PostedPrecision.TIMESTAMP,
-                new Salary(180_000, 220_000, "USD"), T0, seenAt, seenAt);
+                Salary.of(180_000, 220_000, "USD", PayPeriod.YEAR), T0, seenAt, seenAt);
     }
 
     private static Job jobFull(String source, String sourceJobId, String title, String description,
@@ -147,13 +147,13 @@ class JdbcJobRepositoryIT {
                         + "workplace = 'S-workplace', foreign_only = true, "
                         + "posted_at = '2001-02-03T04:05:06.789012Z', posted_precision = 'DATE', "
                         + "url = 'S-url', description_text = 'S-description', "
-                        + "salary_min = 7, salary_max = 8, salary_currency = 'S-cur', "
+                        + "salary_min = 7, salary_max = 8, salary_currency = 'ZZZ', salary_period = 'HOUR', "
                         + "source_updated_at = '2000-01-01T00:00:00Z' WHERE id = 'gh-lyft-1'");
 
         // Same hash, but different source_updated_at: the hash excludes it, so the
         // write must still be skipped entirely.
         repository.upsertAll(List.of(jobFull(LYFT, "1", "Engineer", "desc", POSTED,
-                PostedPrecision.TIMESTAMP, new Salary(180_000, 220_000, "USD"), T2, T0, T1)));
+                PostedPrecision.TIMESTAMP, Salary.of(180_000, 220_000, "USD", PayPeriod.YEAR), T2, T0, T1)));
 
         Job stored = repository.findAllOpen().get(0);
         assertThat(stored.company()).isEqualTo("S-company");
@@ -165,7 +165,7 @@ class JdbcJobRepositoryIT {
         assertThat(stored.postedPrecision()).isEqualTo(PostedPrecision.DATE);
         assertThat(stored.url()).isEqualTo("S-url");
         assertThat(stored.descriptionText()).isEqualTo("S-description");
-        assertThat(stored.salary()).isEqualTo(new Salary(7, 8, "S-cur"));
+        assertThat(stored.salary()).isEqualTo(Salary.of(7, 8, "ZZZ", PayPeriod.HOUR));
         assertThat(stored.sourceUpdatedAt()).isEqualTo(Instant.parse("2000-01-01T00:00:00Z"));
         assertThat(stored.lastSeenAt()).isEqualTo(T1);
     }
@@ -269,21 +269,32 @@ class JdbcJobRepositoryIT {
                 PostedPrecision.TIMESTAMP, null, T0, T0, T0)));
         Instant newPosted = Instant.parse("2026-12-01T12:00:00Z");
         repository.upsertAll(List.of(jobFull(LYFT, "1", "Staff Engineer", "new", newPosted,
-                PostedPrecision.DATE, new Salary(1, 2, "USD"), T2, T0, T1)));
+                PostedPrecision.DATE, Salary.of(1, 2, "USD", PayPeriod.YEAR), T2, T0, T1)));
 
         Job stored = repository.findAllOpen().get(0);
         assertThat(stored.title()).isEqualTo("Staff Engineer");
         assertThat(stored.descriptionText()).isEqualTo("new");
         assertThat(stored.postedAt()).isEqualTo(newPosted);
         assertThat(stored.postedPrecision()).isEqualTo(PostedPrecision.DATE);
-        assertThat(stored.salary()).isEqualTo(new Salary(1, 2, "USD"));
+        assertThat(stored.salary()).isEqualTo(Salary.of(1, 2, "USD", PayPeriod.YEAR));
         assertThat(stored.sourceUpdatedAt()).isEqualTo(T2);
+    }
+
+    @Test
+    void changedHashRewritesSalaryWhenOnlyThePeriodChanges() {
+        repository.upsertAll(List.of(jobFull(LYFT, "1", "Engineer", "d", POSTED,
+                PostedPrecision.TIMESTAMP, Salary.of(5_000, 6_000, "USD", PayPeriod.YEAR), T0, T0, T0)));
+        repository.upsertAll(List.of(jobFull(LYFT, "1", "Engineer", "d", POSTED,
+                PostedPrecision.TIMESTAMP, Salary.of(5_000, 6_000, "USD", PayPeriod.MONTH), T0, T0, T1)));
+
+        assertThat(repository.findAllOpen().get(0).salary())
+                .isEqualTo(Salary.of(5_000, 6_000, "USD", PayPeriod.MONTH));
     }
 
     @Test
     void changedHashClearsSalaryAndSourceUpdatedAtWhenTheyDisappear() {
         repository.upsertAll(List.of(jobFull(LYFT, "1", "Engineer", "d", POSTED,
-                PostedPrecision.TIMESTAMP, new Salary(1, 2, "USD"), T0, T0, T0)));
+                PostedPrecision.TIMESTAMP, Salary.of(1, 2, "USD", PayPeriod.YEAR), T0, T0, T0)));
         repository.upsertAll(List.of(jobFull(LYFT, "1", "Engineer", "d", POSTED,
                 PostedPrecision.TIMESTAMP, null, null, T0, T1)));
 
@@ -338,18 +349,64 @@ class JdbcJobRepositoryIT {
     }
 
     @Test
+    void decimalAmountsAndEveryPeriodRoundTrip() {
+        PayPeriod[] periods = PayPeriod.values();
+        java.util.ArrayList<Job> jobs = new java.util.ArrayList<>();
+        for (int i = 0; i < periods.length; i++) {
+            jobs.add(jobFull(LYFT, "p" + i, "T", "d", POSTED, PostedPrecision.TIMESTAMP,
+                    new Salary(new java.math.BigDecimal("22.50"), new java.math.BigDecimal("28.75"), "GBP", periods[i]),
+                    null, T0, T0));
+        }
+        repository.upsertAll(jobs);
+
+        List<Job> open = repository.findAllOpen();
+        for (int i = 0; i < periods.length; i++) {
+            Salary stored = byId(open, "gh-lyft-p" + i).salary();
+            assertThat(stored.period()).isEqualTo(periods[i]);
+            assertThat(stored.min()).isEqualTo(new java.math.BigDecimal("22.50"));
+            assertThat(stored.max()).isEqualTo(new java.math.BigDecimal("28.75"));
+            assertThat(stored.currency()).isEqualTo("GBP");
+        }
+    }
+
+    @Test
+    void salaryColumnsMustBeAllSetOrAllNullAndPeriodAndCurrencyMustBeValid() {
+        repository.upsertAll(List.of(job(LYFT, "1", "Engineer", T0)));
+        String id = "gh-lyft-1";
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> jdbc.getJdbcTemplate().update(
+                "UPDATE job SET salary_period = NULL WHERE id = ?", id)).isNotNull();
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> jdbc.getJdbcTemplate().update(
+                "UPDATE job SET salary_period = 'FORTNIGHT' WHERE id = ?", id)).isNotNull();
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> jdbc.getJdbcTemplate().update(
+                "UPDATE job SET salary_currency = 'usd' WHERE id = ?", id)).isNotNull();
+    }
+
+    @Test
+    void aJobNormalizedFromTextWithANulCharacterIsStored() {
+        design.seekfolio.ingest.RawPosting raw = new design.seekfolio.ingest.RawPosting("gh-lyft-9", LYFT, "9",
+                "Co", "Eng", "Remote", "remote", "2026-12-01T09:00:00+00:00", "https://example.com/9",
+                "desc with a \u0000 NUL", null, null, null);
+        Job job = new design.seekfolio.ingest.Normalizer(Clock.fixed(T0, ZoneOffset.UTC)).normalize(raw).orElseThrow();
+
+        repository.upsertAll(List.of(job));
+
+        assertThat(repository.findAllOpen()).singleElement()
+                .satisfies(stored -> assertThat(stored.descriptionText()).isEqualTo("desc with a  NUL"));
+    }
+
+    @Test
     void salaryRoundTripsIncludingNull() {
         Job none = jobFull(LYFT, "1", "A", "d", POSTED, PostedPrecision.TIMESTAMP, null, null, T0, T0);
         Job some = jobFull(LYFT, "2", "B", "d", POSTED, PostedPrecision.TIMESTAMP,
-                new Salary(123_456, 234_567, "EUR"), null, T0, T0);
+                Salary.of(123_456, 234_567, "EUR", PayPeriod.YEAR), null, T0, T0);
         repository.upsertAll(List.of(none, some));
 
         List<Job> open = repository.findAllOpen();
         assertThat(byId(open, "gh-lyft-1").salary()).isNull();
-        assertThat(byId(open, "gh-lyft-2").salary()).isEqualTo(new Salary(123_456, 234_567, "EUR"));
+        assertThat(byId(open, "gh-lyft-2").salary()).isEqualTo(Salary.of(123_456, 234_567, "EUR", PayPeriod.YEAR));
         Integer nullCols = jdbc.getJdbcTemplate().queryForObject(
                 "SELECT count(*) FROM job WHERE id = 'gh-lyft-1' AND salary_min IS NULL "
-                        + "AND salary_max IS NULL AND salary_currency IS NULL", Integer.class);
+                        + "AND salary_max IS NULL AND salary_currency IS NULL AND salary_period IS NULL", Integer.class);
         assertThat(nullCols).isEqualTo(1);
     }
 

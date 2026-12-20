@@ -6,6 +6,7 @@ import java.time.ZoneOffset;
 import java.util.Optional;
 
 import design.seekfolio.jobs.Job;
+import design.seekfolio.jobs.PayPeriod;
 import design.seekfolio.jobs.PostedPrecision;
 import design.seekfolio.jobs.Salary;
 import org.junit.jupiter.api.Test;
@@ -124,6 +125,42 @@ class NormalizerTest {
         assertThat(NORMALIZER.normalize(withTitle(title))).isEmpty();
     }
 
+    private static RawPosting withIdentity(String id, String source, String sourceJobId) {
+        RawPosting r = raw("2026-12-09T12:00:00+00:00");
+        return new RawPosting(id, source, sourceJobId, r.company(), r.title(), r.location(), r.workplace(),
+                r.postedRaw(), r.url(), r.descriptionPlain(), r.descriptionHtml(), null, null);
+    }
+
+    @ParameterizedTest
+    @NullAndEmptySource
+    @ValueSource(strings = {"  ", "\u0000"})
+    void missingOrBlankIdSourceOrSourceJobIdSkipsThePosting(String blank) {
+        assertThat(NORMALIZER.normalize(withIdentity(blank, "greenhouse:figma", "1"))).isEmpty();
+        assertThat(NORMALIZER.normalize(withIdentity("gh-figma-1", blank, "1"))).isEmpty();
+        assertThat(NORMALIZER.normalize(withIdentity("gh-figma-1", "greenhouse:figma", blank))).isEmpty();
+    }
+
+    @Test
+    void nulCharactersAreRemovedFromEveryTextFieldBecausePostgresTextCannotStoreThem() {
+        RawPosting r = raw("2026-12-09T12:00:00+00:00");
+        RawPosting nul = new RawPosting("gh-\u0000figma-1", "greenhouse:figma", "1\u0000", "Fig\u0000ma",
+                "Product\u0000 Designer", "Sea\u0000ttle, WA", "re\u0000mote", r.postedRaw(),
+                "https://example.com/\u0000job", "plain\u0000 text", "<p>html\u0000</p>", null, null);
+        Job job = normalized(nul);
+        assertThat(job.id()).isEqualTo("gh-figma-1");
+        assertThat(job.sourceJobId()).isEqualTo("1");
+        assertThat(job.company()).isEqualTo("Figma");
+        assertThat(job.title()).isEqualTo("Product Designer");
+        assertThat(job.location()).isEqualTo("Seattle, WA");
+        assertThat(job.workplace()).isEqualTo("remote");
+        assertThat(job.url()).isEqualTo("https://example.com/job");
+        assertThat(job.descriptionText()).isEqualTo("plain text");
+
+        RawPosting html = new RawPosting(r.id(), r.source(), r.sourceJobId(), r.company(), r.title(),
+                r.location(), r.workplace(), r.postedRaw(), r.url(), null, "<p>a\u0000b</p>", null, null);
+        assertThat(normalized(html).descriptionText()).isEqualTo("ab");
+    }
+
     @Test
     void nullPostingIsSkipped() {
         assertThat(NORMALIZER.normalize(null)).isEmpty();
@@ -147,8 +184,8 @@ class NormalizerTest {
         RawPosting r = raw("2026-12-09T12:00:00+00:00");
         RawPosting stated = new RawPosting(r.id(), r.source(), r.sourceJobId(), r.company(), r.title(),
                 r.location(), r.workplace(), r.postedRaw(), r.url(), null, "<p>$100,000 - $120,000</p>",
-                new Salary(150_000, 180_000, "USD"), null);
-        assertThat(normalized(stated).salary()).isEqualTo(new Salary(150_000, 180_000, "USD"));
+                Salary.of(150_000, 180_000, "USD", PayPeriod.YEAR), null);
+        assertThat(normalized(stated).salary()).isEqualTo(Salary.of(150_000, 180_000, "USD", PayPeriod.YEAR));
     }
 
     @Test
@@ -158,7 +195,7 @@ class NormalizerTest {
                 r.location(), r.workplace(), r.postedRaw(), r.url(), null, "<p>Pay: $100,000 &ndash; $120,000</p>",
                 null, null);
         Job job = normalized(text);
-        assertThat(job.salary()).isEqualTo(new Salary(100_000, 120_000, "USD"));
+        assertThat(job.salary()).isEqualTo(Salary.of(100_000, 120_000, "USD", PayPeriod.YEAR));
         assertThat(job.sourceUpdatedAt()).isNull();
     }
 
@@ -176,6 +213,17 @@ class NormalizerTest {
         RawPosting empty = new RawPosting(r.id(), r.source(), r.sourceJobId(), r.company(), r.title(),
                 r.location(), r.workplace(), r.postedRaw(), r.url(), "", "<p>from html</p>", null, null);
         assertThat(normalized(empty).descriptionText()).isEqualTo("from html");
+    }
+
+    @Test
+    void salaryInTextCarriesItsCurrencyAndPeriod() {
+        RawPosting r = raw("2026-12-09T12:00:00+00:00");
+        RawPosting hourly = new RawPosting(r.id(), r.source(), r.sourceJobId(), r.company(), r.title(),
+                r.location(), r.workplace(), r.postedRaw(), r.url(), null, "<p>Pay $22.50 - $28.75 per hour</p>", null, null);
+        Salary pay = normalized(hourly).salary();
+        assertThat(pay.currency()).isEqualTo("USD");
+        assertThat(pay.period()).isEqualTo(PayPeriod.HOUR);
+        assertThat(pay.min()).isEqualByComparingTo("22.50");
     }
 
     @Test

@@ -2,6 +2,7 @@ package design.seekfolio.ingest;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.math.BigDecimal;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
@@ -14,6 +15,7 @@ import java.util.stream.Stream;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import design.seekfolio.jobs.PayPeriod;
 import design.seekfolio.jobs.Salary;
 
 /**
@@ -74,7 +76,7 @@ final class RawFixtureReader {
             Salary pay = null;
             for (JsonNode p : list(j.get("pay_input_ranges"))) {
                 if ("USD".equals(text(p, "currency_type")) && p.path("min_cents").asLong() >= 3_000_000L) {
-                    pay = new Salary(p.get("min_cents").asLong() / 100, p.get("max_cents").asLong() / 100, "USD");
+                    pay = new Salary(BigDecimal.valueOf(p.get("min_cents").asLong(), 2), BigDecimal.valueOf(p.get("max_cents").asLong(), 2), "USD", PayPeriod.YEAR);
                     break;
                 }
             }
@@ -128,8 +130,11 @@ final class RawFixtureReader {
             }
             parts.add(text(j, "additionalPlain"));
             JsonNode r = j.get("salaryRange");
-            Salary pay = r != null && r.isObject() && "USD".equals(text(r, "currency")) && r.path("min").asLong() >= 30_000
-                    ? new Salary(r.get("min").asLong(), r.get("max").asLong(), "USD") : null;
+            // Extended on purpose (Task 5b): honour currency and interval; otherwise no stated pay.
+            Salary pay = r != null && r.isObject() && r.hasNonNull("min") && r.hasNonNull("max")
+                    ? StructuredPay.lever(text(r, "currency"), text(r, "interval"),
+                            r.get("min").decimalValue(), r.get("max").decimalValue()).orElse(null)
+                    : null;
             out.add(new RawPosting("lv-" + token + "-" + text(j, "id"), "lever:" + token, text(j, "id"), company,
                     text(j, "text"), text(j.path("categories"), "location") == null ? ""
                             : text(j.path("categories"), "location"),
