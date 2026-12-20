@@ -4,7 +4,28 @@ Job search for designers. A static site (`seekfolio-site/`) backed by a Java
 ingestion and search API (`seekfolio-api/`).
 
 This repository is **intentionally local-only**: no git remote, no push, no
-hosted CI. See [Repository is local-only](#repository-is-local-only).
+hosted CI. See [Repository is local-only](#6-repository-is-local-only).
+
+## Where things live
+
+The repository lives at **`~/code/seekfolio`**. It was moved out of `~/Downloads`
+and that path is now canonical — the examples below assume it.
+
+```
+~/code/seekfolio/                 <- repo root; run every `make` command here
+├── .env                          <- your secrets, git-ignored, NOT in the repo (see section 5)
+├── .env.example                  <- template for .env, tracked
+├── Makefile                      <- check / verify / run / trust / hooks / clean
+├── README.md
+├── seekfolio-api/                <- the Java API; `./mvnw` and pom.xml live here
+├── seekfolio-site/               <- the static site
+├── seekfolio-prototype/          <- the Python prototype (server.py)
+└── tools/                        <- pre-commit hook and truststore helper
+```
+
+**Unless a command says otherwise, run it from the repo root `~/code/seekfolio`.**
+Every `make` target already handles changing into `seekfolio-api/` itself, so you
+do not need to.
 
 ---
 
@@ -62,6 +83,7 @@ pass a distinctive part of the root's CN — it is specific to your network, so
 there is deliberately no default:
 
 ```bash
+cd ~/code/seekfolio
 make trust PROXY_CA_CN="<part of the root CN>"
 ```
 
@@ -73,6 +95,7 @@ are reported and skipped). It is git-ignored, being machine-specific, and every
 ### Git hooks
 
 ```bash
+cd ~/code/seekfolio
 make hooks     # installs .git/hooks/pre-commit -> runs `make check` before each commit
 ```
 
@@ -87,7 +110,7 @@ The API expects a local PostgreSQL database. Flyway manages the schema and runs
 the migrations on startup.
 
 ```bash
-# Example: PostgreSQL via Docker
+# Example: PostgreSQL via Docker. Runs from anywhere — no repo files involved.
 docker run -d --name seekfolio-db \
   -e POSTGRES_DB=seekfolio \
   -e POSTGRES_USER=seekfolio \
@@ -95,8 +118,10 @@ docker run -d --name seekfolio-db \
   -p 5432:5432 postgres:17
 ```
 
-The application reads these environment variables (defaults in parentheses are
-used when the variable is unset, which suits local development only):
+Set these to match whatever database you created. The application reads them as
+environment variables; the defaults apply when a variable is unset and suit local
+development only. Put the password in `./.env` at the repo root — see
+[section 5](#5-secrets) for the exact path and how it is loaded.
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
@@ -113,13 +138,26 @@ PostgreSQL per run, which is why Docker must be running for `make verify`.
 
 ## 3. Build and test
 
+Both run **from the repo root**, `~/code/seekfolio`:
+
 ```bash
+cd ~/code/seekfolio
 make check     # unit tests only — fast, no Docker needed
 make verify    # full build and all tests, including Testcontainers (Docker must be running)
 ```
 
 `make check` is what the pre-commit hook runs. `make verify` is the gate before
 calling a task done.
+
+The targets change into `seekfolio-api/` themselves and invoke `./mvnw` there, so
+there is no need to `cd` into it. If you do run `./mvnw` directly from
+`~/code/seekfolio/seekfolio-api`, note that it will not load `./.env` — see
+[section 5](#5-secrets).
+
+After renaming or moving anything under `src/main/resources` or
+`src/test/resources`, run `make clean` first: a stale file left in
+`seekfolio-api/target/test-classes` can shadow the real configuration and make a
+broken build look green.
 
 ### Dependency versions
 
@@ -143,6 +181,7 @@ Testcontainers 1.21.4 happens to be both the BOM's version and the latest stable
 ## 4. Running locally
 
 ```bash
+cd ~/code/seekfolio
 make run                     # API on http://localhost:8081
 ```
 
@@ -150,14 +189,14 @@ The static site is served separately, and Caddy puts both behind one origin so
 the browser makes same-origin requests to the API:
 
 ```bash
-# Terminal 1 — the API
-make run
+# Terminal 1 — the API, from the repo root
+cd ~/code/seekfolio && make run
 
-# Terminal 2 — the static site (from the repo root)
-cd seekfolio-site && python3 -m http.server 8080
+# Terminal 2 — the static site, served from its own directory
+cd ~/code/seekfolio/seekfolio-site && python3 -m http.server 8080
 
-# Terminal 3 — same-origin reverse proxy
-caddy run
+# Terminal 3 — same-origin reverse proxy, from the repo root (reads ./Caddyfile)
+cd ~/code/seekfolio && caddy run
 ```
 
 > **Not yet available.** There is no `Caddyfile` in the repository yet, so
@@ -173,11 +212,44 @@ left free for a future real deployment. Nothing is deployed to a host.
 
 ## 5. Secrets
 
-**`.env` is git-ignored and must never be committed.** `.gitignore` covers
-`.env` and `.env.*`; verify before any commit with:
+### Where the `.env` file goes
+
+**One file, at the repository root: `~/code/seekfolio/.env`** — that is `./.env`
+relative to the repo. Not in `seekfolio-api/`, not in `seekfolio-prototype/`.
+
+Create it from the tracked template, from the repo root:
 
 ```bash
-git status --porcelain | grep '\.env'     # must print nothing
+cd ~/code/seekfolio
+cp .env.example .env
+$EDITOR .env
+```
+
+That single file serves **both** halves of the project, which is worth spelling
+out because the two find it by different means:
+
+| Component | How it finds `.env` |
+| --- | --- |
+| Java API | the `Makefile` sources `./.env` and exports it before running Maven (see below) |
+| Python prototype | `seekfolio-prototype/server.py` reads `../.env` relative to its own location, which resolves to the repo root — the same file |
+
+The prototype checks the `HUNTER_API_KEY` environment variable first and falls
+back to reading that file, so either route works for it.
+
+> **Moving from an older checkout?** A `.env` that lived somewhere else before
+> this repository was moved to `~/code/seekfolio` is **not** picked up
+> automatically — nothing searches parent directories or previous locations. Copy
+> it to `~/code/seekfolio/.env`, or recreate it from `.env.example`. If the API
+> fails to authenticate against PostgreSQL, or Hunter lookups return `no_key`,
+> a missing or misplaced `.env` is the first thing to check.
+
+**`.env` is git-ignored and must never be committed.** `.gitignore` covers
+`.env` and `.env.*` (with `.env.example` deliberately re-included). Verify before
+any commit, from the repo root:
+
+```bash
+cd ~/code/seekfolio
+git status --porcelain | grep '\.env'     # only .env.example may appear
 ```
 
 Variables that belong in `.env` (never in `application.yml`, never in a commit):
@@ -187,22 +259,18 @@ Variables that belong in `.env` (never in `application.yml`, never in a commit):
 | `HUNTER_API_KEY` | Hunter.io verified-email lookup. Ships **disabled by configuration** — no credit is spent by the current slice. |
 | `SEEKFOLIO_DB_PASSWORD` | local database password |
 
-Copy `.env.example` to `.env` and fill it in:
-
-```bash
-cp .env.example .env
-```
-
 **How `.env` reaches the application:** neither Spring Boot nor `make` reads a
 `.env` file by itself, and no dotenv dependency is used. Instead the `Makefile`
-sources `.env` and exports it (`set -a; . ./.env; set +a`) before invoking Maven,
+sources `./.env` and exports it (`set -a; . ./.env; set +a`) before invoking Maven,
 so `make check`, `make verify` and `make run` all see those variables as real
 environment variables, which is how `application.yml` resolves
 `${SEEKFOLIO_DB_PASSWORD}`. Two consequences:
 
-- A missing `.env` is fine — the targets fall back to the defaults in section 2.
-- Running `./mvnw` directly, bypassing `make`, does **not** load `.env`. Either
-  go through `make`, or export the variables into your own shell.
+- A missing `.env` is fine — the targets fall back to the defaults in
+  [section 2](#2-database-setup).
+- Running `./mvnw` directly from `~/code/seekfolio/seekfolio-api`, bypassing
+  `make`, does **not** load `.env`. Either go through `make` from the repo root,
+  or export the variables into your own shell.
 
 If a secret is ever committed, treat it as compromised and rotate it — removing
 it in a later commit does not remove it from history.

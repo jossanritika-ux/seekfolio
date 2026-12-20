@@ -22,3 +22,7 @@ portfolio-video/
 
 # Machine-specific Java truststore for TLS-intercepting networks (make trust)
 seekfolio-api/.mvn/truststore.jks
+
+# Python bytecode (seekfolio-prototype)
+__pycache__/
+*.pyc
