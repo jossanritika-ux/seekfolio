@@ -283,6 +283,19 @@ class NormalizerTest {
     }
 
     @Test
+    void thePlacesAreKeptAndTheirCountriesAreTheJobsCountries() {
+        Job multi = normalized(inCountry(null, "Toronto, ON; Seattle, WA", "<p>x</p>"));
+        assertThat(multi.places()).containsExactly(
+                new design.seekfolio.jobs.Place("CA", "Ontario", "Toronto"),
+                new design.seekfolio.jobs.Place("US", "Washington", "Seattle"));
+        Job structured = normalized(inCountry("DE", "Seattle, WA", "<p>x</p>"));
+        assertThat(structured.places()).containsExactly(
+                new design.seekfolio.jobs.Place("US", "Washington", "Seattle"),
+                new design.seekfolio.jobs.Place("DE", null, null));
+        assertThat(normalized(inCountry(null, "Remote", "<p>x</p>")).places()).isEmpty();
+    }
+
+    @Test
     void aStructuredCountryWinsOverTheLocationText() {
         assertThat(normalized(inCountry("CA", "Seattle, WA", "<p>x</p>")).country()).isEqualTo("CA");
     }

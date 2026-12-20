@@ -41,7 +41,7 @@ public final class CountryResolver {
         }
     }
 
-    private static final Pattern FILLER_WORDS = Pattern.compile("\\b(?:remote|hybrid|onsite|on-site|anywhere|flexible|based)\\b");
+    static final Pattern FILLER_WORDS = Pattern.compile("\\b(?:remote|hybrid|onsite|on-site|anywhere|flexible|based)\\b");
     /** No real location is this long; anything longer is not read at all (hostile input costs nothing). */
     static final int MAX_LOCATION = 1_000;
 
@@ -321,7 +321,7 @@ public final class CountryResolver {
      * Splits on {@code ; | • newline}, {@code " / "} and {@code " or "} in one linear scan (a regex with
      * a leading {@code \s*} was quadratic on a run of spaces). Trailing empty pieces are dropped.
      */
-    private static List<String> segments(String text) {
+    static List<String> segments(String text) {
         List<String> out = new ArrayList<>();
         int start = 0;
         int n = text.length();
@@ -348,7 +348,7 @@ public final class CountryResolver {
     }
 
     /** Splits on {@code , ( )} and a dash with a space either side, in one linear scan. */
-    private static List<String> parts(String text) {
+    static List<String> parts(String text) {
         List<String> out = new ArrayList<>();
         int start = 0;
         int n = text.length();
@@ -463,9 +463,9 @@ public final class CountryResolver {
     private record Hit(String country, boolean countryName) {
     }
 
-    private static final Pattern PLACE_NOISE = Pattern.compile(
+    static final Pattern PLACE_NOISE = Pattern.compile(
             "\\s+(?:bay area|metro area|metropolitan area|area|campus|offices?|hq|headquarters)$|^greater\\s+");
-    private static final Pattern REMOTE_WITHIN = Pattern.compile("\\b(?:remote|hybrid|onsite)\\s+(?:within|in)\\s+|\\bwithin\\s+");
+    static final Pattern REMOTE_WITHIN = Pattern.compile("\\b(?:remote|hybrid|onsite)\\s+(?:within|in)\\s+|\\bwithin\\s+");
 
     /**
      * Every country the location names, upper-case ISO 3166-1 alpha-2, in order of first appearance;
@@ -482,14 +482,35 @@ public final class CountryResolver {
             return out;
         }
         for (String segment : segments(REMOTE_WITHIN.matcher(location.toLowerCase(Locale.ROOT)).replaceAll(" "))) {
-            Optional<String> strict = resolveSegment(segment);
-            if (strict.isPresent()) {
-                out.add(strict.get());
-            } else {
-                out.addAll(lenientSegment(segment));
-            }
+            out.addAll(segmentCountries(segment));
         }
         return out;
+    }
+
+    /** The countries one segment names: the strict reading, or when it finds none the lenient one. */
+    static Set<String> segmentCountries(String segment) {
+        Optional<String> strict = resolveSegment(segment);
+        return strict.isPresent() ? Set.of(strict.get()) : lenientSegment(segment);
+    }
+
+    /** Whether a lower-case, accent-free, period-free word group is a country name this class knows. */
+    static boolean isCountryName(String name) {
+        return COUNTRY_NAMES.containsKey(name) || EXTRA_COUNTRY_NAMES.containsKey(name);
+    }
+
+    /**
+     * How many leading words of {@code name} (lower case, accent-free) are a known city: all of them when
+     * the whole text is one, fewer when it starts with one of up to three words ("austin domain 11"), 0 when none.
+     */
+    static int knownCityWords(String name) {
+        String[] words = name.split(" ");
+        for (int n = Math.min(3, words.length); n >= 1; n--) {
+            String head = String.join(" ", java.util.Arrays.copyOf(words, n));
+            if (CITIES.containsKey(head) || WORLD_CITIES.containsKey(head)) {
+                return n;
+            }
+        }
+        return 0;
     }
 
     private static Set<String> lenientSegment(String segment) {

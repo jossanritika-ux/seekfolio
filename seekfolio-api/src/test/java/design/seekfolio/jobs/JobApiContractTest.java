@@ -46,9 +46,9 @@ class JobApiContractTest {
     private static final Instant CRAWLED = Instant.parse("2026-12-19T22:14:03Z");
     private static final Instant POSTED = Instant.parse("2026-12-18T09:00:00Z");
 
-    private static final Set<String> TOP_LEVEL = Set.of("fetchedAt", "failedSources", "jobs");
+    private static final Set<String> TOP_LEVEL = Set.of("fetchedAt", "boardCount", "failedSources", "jobs");
     private static final Set<String> JOB_FIELDS = Set.of(
-            "id", "company", "title", "location", "workplace", "foreign", "country", "countries", "posted", "postedPrecision",
+            "id", "company", "title", "location", "workplace", "foreign", "country", "countries", "places", "posted", "postedPrecision",
             "url", "text", "salary", "pay", "logoDomain");
 
     private JobRepository jobs;
@@ -88,7 +88,16 @@ class JobApiContractTest {
         assertThat(job.get("countries").isArray()).isTrue();
         assertThat(job.get("countries").get(0).asText()).isEqualTo("CA");
         assertThat(job.get("countries").get(1).asText()).isEqualTo("US");
+        assertThat(job.get("places").isArray()).isTrue();
+        assertThat(job.get("places").get(0).get("country").asText()).isEqualTo("US");
+        assertThat(job.get("places").get(0).get("region").asText()).isEqualTo("California");
+        assertThat(job.get("places").get(0).get("city").asText()).isEqualTo("San Francisco");
+        assertThat(job.get("places").get(1).has("region")).isTrue();
+        assertThat(job.get("places").get(1).get("region").isNull()).isTrue();
+        assertThat(job.get("places").get(1).get("city").isNull()).isTrue();
+        assertThat(names(job.get("places").get(0))).containsExactly("city", "country", "region");
         assertThat(job.get("postedPrecision").asText()).isEqualTo("TIMESTAMP");
+        assertThat(body.get("boardCount").asInt()).isZero();
         assertThat(body.get("fetchedAt").asText()).isEqualTo("2026-12-19T22:14:03Z");
     }
 
@@ -125,6 +134,20 @@ class JobApiContractTest {
         assertThat(jobs.get(0).get("logoDomain").asText()).isEqualTo("figma.com");
         assertThat(jobs.get(1).has("logoDomain")).isTrue();
         assertThat(jobs.get(1).get("logoDomain").isNull()).isTrue();
+    }
+
+    @Test
+    void boardCountIsTheNumberOfConfiguredBoardsAndPlacesAreAnEmptyArrayWhenUnknown() throws Exception {
+        open(Job.of("a", "greenhouse:a", "a", "A", "T", "Europe", "Remote", false, null, List.of(), POSTED,
+                PostedPrecision.TIMESTAMP, "https://x.example/1", "t", null, null, POSTED, POSTED, null));
+
+        JsonNode body = fetch(new JobApiController(this.jobs, statusRepository(), properties(30, false), clock,
+                LogoDomains.NONE, () -> 60));
+
+        assertThat(body.get("boardCount").isInt()).isTrue();
+        assertThat(body.get("boardCount").asInt()).isEqualTo(60);
+        assertThat(body.get("jobs").get(0).get("places").isArray()).isTrue();
+        assertThat(body.get("jobs").get(0).get("places")).isEmpty();
     }
 
     @Test
@@ -422,7 +445,8 @@ class JobApiContractTest {
 
     private static Job job(String id, String source, String company, Instant postedAt, PostedPrecision precision, Salary salary) {
         return Job.of(id, source, id, company, "Product Designer", "San Francisco, CA", "Hybrid", false, "US",
-                List.of("CA", "US"), postedAt, precision, "https://boards.greenhouse.io/x/jobs/1", "plain text", salary, null,
+                List.of("CA", "US"), List.of(new Place("US", "California", "San Francisco"), new Place("CA", null, null)),
+                postedAt, precision, "https://boards.greenhouse.io/x/jobs/1", "plain text", salary, null,
                 Instant.parse("2026-12-01T00:00:00Z"), Instant.parse("2026-12-19T22:14:00Z"), null);
     }
 

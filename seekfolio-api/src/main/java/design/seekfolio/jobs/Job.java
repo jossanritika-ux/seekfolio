@@ -30,6 +30,9 @@ import java.util.TreeSet;
  *                         {@code $} means in its pay
  * @param countries        every country the posting's location names, upper case, sorted, never
  *                         {@code null} (empty when it names none); contains {@code country} when that is set
+ * @param places           the structured places of the posting (country, region, city), in the order the
+ *                         location names them, never {@code null} (empty when unknown); its countries are
+ *                         {@code countries}
  * @param postedPrecision  how much of {@code postedAt} the source actually gave
  * @param url              {@code https://...} or the empty string, never another scheme
  * @param salary           {@code null} when the posting stated no range; otherwise min, max,
@@ -52,6 +55,7 @@ public record Job(
         boolean foreignOnly,
         String country,
         List<String> countries,
+        List<Place> places,
         Instant postedAt,
         PostedPrecision postedPrecision,
         String url,
@@ -134,14 +138,45 @@ public record Job(
             Instant firstSeenAt,
             Instant lastSeenAt,
             Instant closedAt) {
+        return of(id, source, sourceJobId, company, title, location, workplace, foreignOnly, country, countries,
+                List.of(), postedAt, postedPrecision, url, descriptionText, salary, sourceUpdatedAt, firstSeenAt,
+                lastSeenAt, closedAt);
+    }
+
+    /**
+     * As above, with the structured places too. {@code places} is deduplicated here, keeping its order
+     * (the resolver's order is stable), so equal content always hashes and stores the same.
+     */
+    public static Job of(
+            String id,
+            String source,
+            String sourceJobId,
+            String company,
+            String title,
+            String location,
+            String workplace,
+            boolean foreignOnly,
+            String country,
+            List<String> countries,
+            List<Place> places,
+            Instant postedAt,
+            PostedPrecision postedPrecision,
+            String url,
+            String descriptionText,
+            Salary salary,
+            Instant sourceUpdatedAt,
+            Instant firstSeenAt,
+            Instant lastSeenAt,
+            Instant closedAt) {
         Instant postedAtMicros = micros(postedAt);
         List<String> allCountries = normalised(country, countries);
+        List<Place> allPlaces = places == null ? List.of() : places.stream().distinct().toList();
         return new Job(
                 id, source, sourceJobId, company, title, location, workplace, foreignOnly,
-                country, allCountries, postedAtMicros, postedPrecision, url, descriptionText, salary,
+                country, allCountries, allPlaces, postedAtMicros, postedPrecision, url, descriptionText, salary,
                 micros(sourceUpdatedAt),
-                contentHashOf(company, title, location, workplace, foreignOnly, country, allCountries, postedAtMicros,
-                        postedPrecision, url, descriptionText, salary),
+                contentHashOf(company, title, location, workplace, foreignOnly, country, allCountries, allPlaces,
+                        postedAtMicros, postedPrecision, url, descriptionText, salary),
                 micros(firstSeenAt), micros(lastSeenAt), micros(closedAt));
     }
 
@@ -192,7 +227,8 @@ public record Job(
      * retracted. {@code foreignOnly} drives filtering, so a posting that flips
      * would keep showing as US-eligible. {@code country} is hashed because it decides which
      * currency a bare {@code $} in the pay means, so a corrected country must rewrite the row. {@code countries} is hashed
-     * (sorted, comma-joined) because the Country filter reads it.
+     * (sorted, comma-joined) because the Country filter reads it; {@code places} is hashed
+     * (each place's country, region and city, in order) because the State/region and City filters read it.
      * A salary is hashed as its two amounts
      * (scale-2 plain text, so {@code 22.5} and {@code 22.50} agree), its currency
      * and its period: the same numbers per month instead of per year are different
@@ -206,6 +242,7 @@ public record Job(
             boolean foreignOnly,
             String country,
             List<String> countries,
+            List<Place> places,
             Instant postedAt,
             PostedPrecision postedPrecision,
             String url,
@@ -219,6 +256,12 @@ public record Job(
         append(canonical, Boolean.toString(foreignOnly));
         append(canonical, country);
         append(canonical, String.join(",", countries));
+        append(canonical, Integer.toString(places.size()));
+        for (Place place : places) {
+            append(canonical, place.country());
+            append(canonical, place.region());
+            append(canonical, place.city());
+        }
         append(canonical, postedAt == null ? null : postedAt.toString());
         append(canonical, postedPrecision == null ? null : postedPrecision.name());
         append(canonical, url);

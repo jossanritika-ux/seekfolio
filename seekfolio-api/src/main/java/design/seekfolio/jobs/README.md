@@ -32,6 +32,16 @@ those rules to drift out of sync.
   hash, sorted, so a corrected list rewrites the row. `Job.of` adds the
   single `country` to it and sorts it, so equal content always hashes the
   same. V4 backfilled it from `country`; rows refresh fully on the next crawl.
+- **`places`** is stored as `jsonb` (migration V5, default `[]`): a list of
+  `Place(country, region, city)`, country always set, region and city may be
+  null. It is part of the hash, in order, so a corrected place rewrites the
+  row; V5 leaves existing rows `[]` and they refresh fully on the next crawl.
+  The place resolver (`ingest.PlaceResolver`) reads the location the same way
+  as the country resolver, so the countries of the places are the job's
+  `countries`.
+- **`boardCount`** in the `/api/jobs` response comes from the `BoardCount`
+  interface (implemented by the ingest configuration, like `LogoDomains`), so
+  this package still knows nothing of ingest.
 - **`sourceUpdatedAt`** is a different thing from `contentHash` and gates a
   different operation: it's the *source's own* last-modified stamp (read
   from a board's list response, where one exists), and it decides whether
