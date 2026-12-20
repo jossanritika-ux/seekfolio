@@ -1,0 +1,24 @@
+# Secrets — never commit. HUNTER_API_KEY and SEEKFOLIO_DB_* live here.
+.env
+.env.*
+!.env.example
+
+# Build output
+target/
+
+# Logs
+*.log
+
+# macOS
+.DS_Store
+
+# IDE
+.idea/
+*.iml
+
+# Large binaries — marketing/walkthrough videos are not source.
+# Kept on disk, deliberately out of git history (see README, Secrets/Repo notes).
+portfolio-video/
+
+# Machine-specific Java truststore for TLS-intercepting networks (make trust)
+seekfolio-api/.mvn/truststore.jks

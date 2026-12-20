@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Folio">
+  <rect x="18" y="4" width="38" height="48" rx="5" fill="#C9C0FD"/>
+  <path d="M13 12H37L47 22V55a5 5 0 0 1-5 5H13a5 5 0 0 1-5-5V17a5 5 0 0 1 5-5Z" fill="#4324F5"/>
+  <path d="M37 12V19a3 3 0 0 0 3 3H47Z" fill="#8F7BFA"/>
+  <rect x="16" y="30" width="5" height="22" rx="2.5" fill="#FFFFFF"/>
+  <rect x="16" y="30" width="22" height="5" rx="2.5" fill="#FFFFFF"/>
+  <rect x="16" y="40" width="14" height="5" rx="2.5" fill="#FFFFFF"/>
+</svg>

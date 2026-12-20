@@ -1,0 +1,15 @@
+server:
+  port: 8081
+
+spring:
+  application:
+    name: seekfolio-api
+  datasource:
+    url: jdbc:postgresql://${SEEKFOLIO_DB_HOST:localhost}:${SEEKFOLIO_DB_PORT:5432}/${SEEKFOLIO_DB_NAME:seekfolio}
+    username: ${SEEKFOLIO_DB_USER:seekfolio}
+    password: ${SEEKFOLIO_DB_PASSWORD:}
+    driver-class-name: org.postgresql.Driver
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    baseline-on-migrate: true

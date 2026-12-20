@@ -1,0 +1,788 @@
+import * as D from "./data.js";
+import { createLive, matchesTitle, skillsIn, BOARDS } from "./live.js";
+import { logoImg } from "./logos.js";
+import { parseConnections, knownAt } from "./connections.js";
+
+/* ---------------- state ---------------- */
+const KEY = "seekfolio-prototype-v2";
+const fresh = () => ({
+  titles: { "Product Designer": true, "UX Designer": true, "UX/UI Designer": false, "Design Consultant": false },
+  level: "Senior", exp: "5 years", loc: "Remote or hybrid", salary: "$150,000", auth: D.AUTH[0], h1b: false,
+  skills: { Figma: true, "Design systems": false, Prototyping: false, "Accessibility (WCAG)": false, "Usability testing": false },
+  more: false, moreRules: { onsite: false, nosalary: false, agency: false },
+  jobState: {}, tab: "New", sort: "Newest", query: "", filters: { "Work setup": "", Posted: "" }, openFilter: null,
+  tailor: { skills: {}, status: {}, edits: {}, lineEdits: {}, hl: true, editing: null },
+  cover: { length: "Short", tone: "Warm", hl: { "Accessibility (WCAG)": true, "Design systems": true, Prototyping: false }, approved: false, edits: {} },
+  apps: JSON.parse(JSON.stringify(D.SEED_APPS)),
+  prompts: { lumen: true, fernway: true, northstar: true }, opened: [], snoozed: {},
+  prefs: { askApply: true }, applyWith: "tailored", showVisa: false, gmail: true, gmailSend: true, lookups: {}, addedPeople: {}, messages: [], compose: null, closedDismissed: {}, versionsDeleted: {}, addingLink: false,
+  links: [{ label: "Portfolio", url: "ritikajossan.design", note: "Password: shared on request", def: true }, { label: "Case study", url: "ritikajossan.design/outline-ds", note: "" }],
+  onb: { file: false, csv: false, profile: { name: "Ritika Jossan", title: "Product Designer", loc: "Seattle, WA", years: "5 years", site: "ritikajossan.design", email: "ritika.jossan@example.com" }, skills: [...D.SKILLS_FOUND], newSkill: "", setup: { Remote: true, Hybrid: true, "On-site": false } },
+  week: { replies: 2, interviews: 1 }, current: "northstar", profileTab: "fit",
+  conn: null, stash: {}, target: null, mode: "demo", liveTab: "all", liveSort: "Newest", liveSaved: {},
+});
+let S;
+const renamed = (text) => [["maya.chen@gmail.com", "ritika.jossan@example.com"], ["mayachen.design", "ritikajossan.design"], ["Maya_Chen", "Ritika_Jossan"], ["Maya Chen", "Ritika Jossan"], ["Thanks, Maya", "Thanks, Ritika"], ["Thanks,\\nMaya", "Thanks,\\nRitika"], ["Sincerely,\\nMaya", "Sincerely,\\nRitika"]].reduce((t, [from, to]) => t.split(from).join(to), text);
+try { const { conn, ...rest } = JSON.parse(localStorage.getItem(KEY) || "{}"); S = { ...fresh(), ...JSON.parse(renamed(JSON.stringify(rest))), ...(conn ? { conn } : {}) }; } catch { S = fresh(); }
+let ui = { modal: null, sheet: null, toast: null, demo: false, prog: 0, findTimer: null };
+const save = () => localStorage.setItem(KEY, JSON.stringify(S));
+
+/* ---------------- helpers ---------------- */
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const btn = (label, { cls = "", a = "", v = "", id = "", dis = false } = {}) =>
+  `<button class="btn ${cls}" data-a="${a}" data-v="${esc(v)}" data-id="${esc(id)}" ${dis ? "disabled" : ""}>${esc(label)}</button>`;
+const mono = (t, company = "") => { const img = logoImg(company); return `<span class="mono ${img ? "has-logo" : ""}" ${img ? `role="img" aria-label="${esc(company)} logo"` : ""}>${esc(t)}${img}</span>`; };
+const match = ([k, t]) => `<span class="match ${k}">${esc(t)}</span>`;
+const check = (on, label, a, v) => `<button class="check-row" role="checkbox" aria-checked="${!!on}" data-a="${a}" data-v="${esc(v)}"><span class="check ${on ? "on" : ""}"></span><span class="t-body-14">${esc(label)}</span></button>`;
+const select = (opts, val, a, label) => `<label class="select-wrap"><span class="sr-only">${esc(label)}</span><select class="select" data-a="${a}" data-change>${opts.map((o) => `<option ${o === val ? "selected" : ""}>${esc(o)}</option>`).join("")}</select></label>`;
+const ev = (text, k) => `<span class="evidence ${{ s: "strong", r: "reworded", m: "missing" }[k]}">${esc(text)}<span class="mk">${D.MK[k]}</span></span>`;
+const jobById = (id) => D.JOBS.find((j) => j.id === id);
+
+/* ---------------- imported LinkedIn connections ---------------- */
+// Once a file is imported, "who you know" comes from it instead of the sample text.
+const initialsOf = (n) => n.split(/\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase();
+const imported = (company) => knownAt(S.conn, company).map((p) => ({ id: "c" + p.i, ini: initialsOf(p.n), name: p.n, title: p.t || "Position not listed", degree: "1ST CONNECTION", url: p.u, imported: true }));
+const knowsAt = (j) => (S.conn ? imported(j.company) : D.PEOPLE[j.id]?.know || []);
+const wayText = (j) => {
+  if (!S.conn) return j.way;
+  const know = imported(j.company), rest = j.way.split(" · ").filter((s) => !s.startsWith("you know"));
+  const mine = know.length === 1 ? `you know ${know[0].name}` : know.length ? `you know ${know.length} people` : "";
+  return [mine, ...rest].filter(Boolean).join(" · ") || "search alumni and ex-colleagues on LinkedIn";
+};
+/* Illustrative contacts for demos: these people are made up. Only the Demo controls panel says so.
+   They give way to an imported file of your own, and never carry an email address. */
+const SAMPLE_NAMES = ["Sam Ortiz", "Priya Shah", "Alex Rivera", "Mina Kaur", "Jordan Lee", "Dev Thomas", "Nina Brooks", "Omar Haddad", "Grace Lin", "Theo Okafor"];
+const sampleOn = () => !S.conn || S.conn.list.every((p) => p.u.startsWith("https://example.com/"));
+function samplePeople(j) {
+  const start = [...j.company].reduce((n, c) => n + c.charCodeAt(0), 0);
+  const field = /engineer|developer/i.test(j.title) ? "Engineering" : /design/i.test(j.title) ? "Design" : "Product";
+  const person = (k, title, extra) => { const name = SAMPLE_NAMES[(start + k) % SAMPLE_NAMES.length]; return { id: "s" + k, ini: initialsOf(name), name, title, where: "Seattle", imported: true, ...extra }; };
+  return {
+    know: [person(0, field === "Design" ? "Product Designer" : field === "Engineering" ? "Software Engineer" : "Product Manager", { degree: "1ST" }), person(1, "Program Manager", { degree: "1ST" })],
+    team: [person(2, "Recruiter", { tag: "RECRUITER" }), person(3, `${field} Manager`, { tag: "HIRING MANAGER" }), person(4, `${field} Director`, { tag: "TEAM" })],
+  };
+}
+const liveWay = (j) => { const mine = imported(j.company); return mine.length ? { know: mine, team: [] } : sampleOn() ? samplePeople(j) : { know: [], team: [] }; };
+const anyJob = (id) => { const j = jobById(id); if (j) return j; const l = live.find(id) || (S.target?.id === id ? S.target : null); return l && { ...l, live: true, meta: "" }; };
+const currentJob = () => anyJob(S.current) || jobById("northstar");
+const jobPath = (id) => (jobById(id) ? "job/" : "live/") + id;
+const connCount = () => (S.conn ? S.conn.list.length : 412);
+const filePick = (label, cls = "") => `<label class="btn file-btn ${cls}">${label}<input type="file" class="sr-only" accept=".csv,text/csv" data-a="csvfile" data-change></label>`;
+function readConnections(file) {
+  if (!file) return;
+  if (file.size > 3e6) return toast("That file is too large. Choose LinkedIn’s Connections.csv.");
+  file.text().then((text) => {
+    const list = parseConnections(text);
+    if (!list?.length) return toast("No connections found. Choose LinkedIn’s Connections.csv.");
+    const before = S.conn;
+    S.conn = { file: file.name, list }; S.onb.csv = true; S.compose = null;
+    try { save(); } catch { S.conn = before; return toast("That file is too big to keep in this browser."); }
+    toast(`${list.length} connections imported. They stay in this browser.`);
+  }).catch(() => toast("Couldn’t read that file."));
+}
+const jobStatus = (j) => S.jobState[j.id] || j.status;
+const route = () => (location.hash.replace(/^#\/?/, "") || "today").split("/");
+const go = (h) => { location.hash = "#/" + h; };
+const toast = (msg, undo) => { ui.toast = { msg, undo }; render(); clearTimeout(toast.t); toast.t = setTimeout(() => { ui.toast = null; render(); }, 3500); };
+const download = (name, text, type = "application/msword") => {
+  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; a.click();
+};
+
+const printDoc = (title, body) => {
+  const f = document.createElement("iframe"); f.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0";
+  document.body.appendChild(f); const d = f.contentWindow.document;
+  d.open(); d.write(`<html><head><title>${esc(title)}</title><style>body{font:14px/1.6 Arial,sans-serif;margin:48px}h1{font-size:20px}p{margin:6px 0}</style></head><body>${body}</body></html>`); d.close();
+  setTimeout(() => { f.contentWindow.focus(); f.contentWindow.print(); setTimeout(() => f.remove(), 1500); }, 200);
+};
+const resumeName = () => { const j = currentJob(); return tailorInfo().state === "done" && (!S.tailor.job || S.tailor.job === j.id) ? `Ritika Jossan – Resume – ${j.company}` : "Ritika Jossan – Resume"; };
+const resumeHtml = () => `<h1>Ritika Jossan</h1>${resumeText().map((l) => `<p>${esc(l)}</p>`).join("")}`;
+const letterHtml = () => Object.values(coverText()).map((l) => `<p>${esc(l)}</p>`).join("");
+
+/* ---------------- tailoring logic ---------------- */
+// For a live posting, suggestions only reword lines already in the resume, using skills the posting names.
+const REWORDS = [
+  ["Interaction design", 4, "Interaction design: designed complex product workflows."],
+  ["Prototyping", 5, "Prototyping: explored product ideas with prototypes in Figma."],
+  ["Usability testing", 6, "Usability testing: used it to inform product decisions."],
+  ["Design systems", 7, "Design systems: maintained a shared component library for product teams."],
+  ["Accessibility (WCAG)", 8, "Accessibility: collaborated with engineers on accessible product interfaces."],
+  ["B2B SaaS", 12, "B2B SaaS: designed workflows for B2B SaaS products."],
+];
+const IN_RESUME = ["Figma", "Cross-functional collaboration", ...REWORDS.map(([s]) => s)];
+const SKILL_LINE = D.RESUME_LINES.length - 1;
+function kit() {
+  const j = currentJob();
+  if (!j.live) return { changes: D.CHANGES, ask: D.TAILOR_SKILLS };
+  const named = skillsIn(j.text), ask = named.filter((n) => !IN_RESUME.includes(n)).map((n) => [n, "Named in the posting"]);
+  const changes = REWORDS.filter(([skill]) => named.includes(skill)).map(([skill, line, after]) => ({ id: "lv" + line, skill, line, after, note: "The posting names this. Uses experience already in your resume." }));
+  const have = D.RESUME_LINES[SKILL_LINE].split(" · "), first = have.filter((s) => named.includes(s)), added = ask.map(([s]) => s).filter((s) => S.tailor.skills[s] === "have");
+  const after = [...first, ...have.filter((s) => !first.includes(s)), ...added].join(" · ");
+  if (after !== D.RESUME_LINES[SKILL_LINE]) changes.push({ id: "lvskills", skill: "Skills order", line: SKILL_LINE, after, note: added.length ? "Puts the posting’s skills first and adds the ones you confirmed." : "Puts the skills this posting names first." });
+  return { changes, ask, named, live: true };
+}
+// Each job keeps its own tailoring and cover letter.
+function useJob(id) {
+  if (S.tailor.job === id) return;
+  if (S.tailor.job) S.stash[S.tailor.job] = { t: S.tailor, c: S.cover };
+  else if (!S.stash[id]) return;
+  const kept = S.stash[id], blank = fresh();
+  S.tailor = kept?.t || blank.tailor; S.cover = kept?.c || blank.cover;
+}
+const visibleChanges = () => kit().changes.filter((c) => !c.requires || S.tailor.skills[c.requires] === "have");
+const chStatus = (c) => S.tailor.status[c.id] || "waiting";
+const tailorInfo = () => {
+  const ch = visibleChanges(), done = ch.filter((c) => chStatus(c) !== "waiting").length;
+  const req = 6 + ch.filter((c) => c.required && ["accepted", "edited"].includes(chStatus(c))).length;
+  const pendingSkills = kit().ask.filter(([s]) => !S.tailor.skills[s]).length;
+  const any = done > 0 || Object.keys(S.tailor.skills).length > 0;
+  const state = ch.length && done === ch.length ? "done" : any ? "part" : "none";
+  return { ch, done, req, pendingSkills, state, left: ch.length - done };
+};
+const resumeText = () => {
+  const { ch } = tailorInfo();
+  return D.RESUME_LINES.map((l, i) => {
+    if (S.tailor.lineEdits[i] != null) return S.tailor.lineEdits[i];
+    const c = ch.find((x) => x.line === i);
+    if (c && chStatus(c) === "accepted") return c.after;
+    if (c && chStatus(c) === "edited") return S.tailor.edits[c.id];
+    return l;
+  });
+};
+
+/* Resume actions on a live posting */
+function liveResume(j) {
+  S.current = j.id; useJob(j.id); S.target = { id: j.id, company: j.company, title: j.title, location: j.location, text: j.text };
+  const t = tailorInfo(), apply = (cls) => btn("Apply on company site ↗", { a: "liveapply", v: j.id, cls });
+  if (t.state !== "done") return `<p class="t-body-14">Your resume: <b>Original</b> · Ritika_Jossan_Resume.docx</p><div class="foot-actions">${btn(t.state === "part" ? "Continue tailoring" : "Tailor resume", { a: "nav", v: "tailor", cls: "primary full" })}${btn("Create cover letter", { a: "nav", v: "cover", cls: "full" })}</div>`;
+  return `<p class="t-body-14"><b>Your tailored resume for this job is ready.</b> You apply on ${esc(j.company)}’s site.</p><div class="foot-actions">${apply("primary full")}${btn("View", { a: "viewresume", cls: "sm" })}${btn("Word", { a: "dlresume", cls: "sm" })}${btn("PDF", { a: "pdfresume", cls: "sm" })}${btn("Edit resume", { a: "nav", v: "tailor", cls: "sm span" })}${btn("Create cover letter", { a: "nav", v: "cover", cls: "sm span2" })}</div>`;
+}
+
+/* ---------------- shell ---------------- */
+const header = (cur) => `
+<header class="header">
+  <a class="logo" href="#/today"><img src="assets/logo-mark.svg" alt=""><span>Seek<b>Folio</b></span></a>
+  <nav class="nav" aria-label="Main navigation">
+    ${["Today", "Jobs", "Applied", "Profile"].map((t) => `<a class="tab ${cur === t.toLowerCase() ? "active" : ""}" href="#/${t.toLowerCase()}" style="text-decoration:none">${t}</a>`).join("")}
+  </nav>
+  <div class="header-right"><button class="avatar" aria-label="Ritika Jossan profile" data-a="nav" data-v="profile">RJ</button></div>
+</header>`;
+
+const visaOn = () => S.auth !== D.AUTH[0];
+const salFloor = () => parseInt(S.salary.replace(/\D/g, ""), 10);
+const salUpper = (j) => parseInt((j.meta.match(/\$\d+k–\$(\d+)k/) || [0, 999])[1], 10) * 1000;
+const titleOk = (j) => matchesTitle(j.title, S.titles);
+const ruleInfo = (j) => {
+  let fit = j.rules.startsWith("All") ? 5 : parseInt(j.rules), total = j.rules.startsWith("All") ? 5 : parseInt(j.rules.split(" of ")[1]);
+  const misses = j.miss ? [j.miss] : [];
+  if (visaOn() && j.sponsor) { total++; if (j.sponsor === "says" || (j.sponsor === "past" && S.h1b)) fit++; else misses.push(j.sponsor === "no" ? "Says no sponsorship" : "Sponsorship not stated"); }
+  return { fit, total, misses };
+};
+const visaNote = (j) => !visaOn() || !j.sponsor ? "" : { says: "Sponsors H-1B · says so in the posting", past: "Past H-1B filings · public records", no: "Posting says no sponsorship", unknown: "Posting doesn’t mention sponsorship" }[j.sponsor];
+const visaHidden = (j) => visaOn() && j.sponsor && !(j.sponsor === "says" || (j.sponsor === "past" && S.h1b));
+const jobsFor = (tab) => {
+  const map = { New: "new", Saved: "saved", "In progress": "progress" };
+  let l = D.JOBS.filter((j) => jobStatus(j) === map[tab] && titleOk(j));
+  if (tab === "New") l = l.filter((j) => salUpper(j) >= salFloor());
+  return l;
+};
+const ava = (p) => `<span class="ava" aria-hidden="true">${esc(p.ini)}</span>`;
+
+/* ---------------- screens ---------------- */
+function today() {
+  const prompts = [];
+  if (S.prompts.lumen) prompts.push(`
+    <div class="todo">${mono("LH", "Lumen Health")}<div class="grow">
+      <div class="t-heading-16">Heard back from Lumen Health?</div>
+      <div class="t-body-14 muted">Product Designer II · applied Nov 27, 7 days ago</div>
+      <p class="t-body-14 muted hint" style="margin-top:12px">One tap updates the status. SeekFolio can’t see your inbox, so it asks.</p>
+      <div class="row wrap-row" style="margin-top:16px">${["Interview", "Replied", "Rejected"].map((s) => btn(s, { a: "lumenstatus", v: s })).join("")}${btn("Nothing yet", { a: "dismiss", v: "lumen", cls: "ghost" })}</div>
+    </div></div>`);
+  if (S.prompts.fernway) prompts.push(`
+    <div class="todo">${mono("F", "Fernway")}<div class="grow">
+      <div class="t-heading-16">Follow up with Fernway? · day 6</div>
+      <div class="t-body-14 muted">Senior Product Designer · you emailed their recruiter on Nov 28 · no reply marked</div>
+      <div class="row wrap-row" style="margin-top:16px">${btn("Draft follow-up", { a: "followup", id: "fernway", cls: "primary" })}${btn("Snooze 3 days", { a: "dismiss", v: "fernway" })}${btn("Let it go", { a: "dismiss", v: "fernway", cls: "ghost" })}</div>
+    </div></div>`);
+  const asks = S.opened.filter((o) => !jobById(o.id)).map((o) => [o.id, o.company, o.company.slice(0, 2).toUpperCase(), "You opened the posting"]);
+  asks.forEach(([id, co, m, sub]) => { prompts.push(`
+    <div class="todo">${mono(m, co)}<div class="grow">
+      <div class="t-heading-16">Did you apply to ${esc(co)}?</div><div class="t-body-14 muted">${esc(sub)}</div>
+      <div class="row wrap-row" style="margin-top:16px">${btn("Yes, mark applied", { a: "markapplied", v: id, cls: "primary" })}${btn("Not yet", { a: "dismiss", v: id })}${btn("Not interested", { a: "dismiss", v: id, cls: "ghost" })}</div>
+    </div></div>`); });
+  const top = live.top(5), news = top.rows;
+  const n = prompts.length;
+  return `<div class="wrap">
+    <div class="row between" style="align-items:flex-start"><div><h1 class="t-display-40">Good morning, Ritika</h1>
+    <p class="t-body-15 muted" style="margin-top:8px">Thursday, Dec 4 · ${n} thing${n === 1 ? "" : "s"} need${n === 1 ? "s" : ""} you today · about 15 minutes</p></div>
+    <div class="weekpill"><span class="eyebrow">This week</span><span class="t-body-14">${S.week.replies} replies · ${S.week.interviews} interview</span><span class="t-body-14 muted">↑ 1 vs last week</span></div></div>
+    <div class="today-grid"><div class="stack" style="margin:0">
+      <section class="panel"><div class="row between"><h2 class="t-heading-20">Needs you · ${n}</h2><span class="eyebrow">Sorted by what gets a reply soonest</span></div>
+        <div style="margin-top:24px">${prompts.join("") || `<p class="muted">Nothing needs you right now.</p>`}</div></section>
+      <section class="panel"><div class="row between"><h2 class="t-heading-20">Top matches${news.length ? ` · ${news.length}` : ""}</h2><a class="link" href="#/jobs">See all in Jobs →</a></div>
+        <div style="margin-top:24px">${news.map(({ j, summary }) => { const w = liveWay(j); return `<div class="todo"><button class="row grow" style="text-align:left" data-a="liveopen" data-v="${esc(j.id)}">${mono(j.company.slice(0, 2).toUpperCase(), j.company)}<div class="grow"><div class="t-heading-16">${esc(j.company)} · ${esc(j.title)}</div><div class="row wrap-row t-body-14 muted" style="gap:16px;margin-top:4px"><span>${summary}</span>${w.know.length ? `<span>You know ${w.know.length} ${w.know.length === 1 ? "person" : "people"}</span>` : ""}</div></div></button>${btn(S.liveSaved[j.id] ? "Saved ✓" : "Save", { a: "livesave", v: j.id })}${btn("Not interested", { a: "livehide", v: j.id, cls: "ghost u" })}</div>`; }).join("") || `<p class="muted" role="status">${top.status === "ready" ? "No postings match your job titles." : top.status === "error" ? "Couldn’t load live jobs. Check your connection." : "Loading real postings…"}</p>`}</div></section>    </div>
+    <aside class="stack" style="margin:0">
+      <section class="panel"><h2 class="t-heading-20">This week</h2>
+        <div class="stat"><div><b>${S.week.replies}</b><span class="eyebrow">Replies</span></div><div><b>${S.week.interviews}</b><span class="eyebrow">Interview</span></div><div><b>${S.apps.length}</b><span class="eyebrow">Applied</span></div></div>
+        <p class="t-body-14 muted" style="margin-top:24px">Outreach sent for 4 of 6 applications. Counts come from your updates.</p>
+        <p class="t-body-14 muted" style="margin-top:12px">Reached someone: 2 replies from 4 jobs. No outreach: 0 replies from 2 jobs.</p></section>
+      <section class="panel"><h2 class="t-heading-20">Working for you</h2>
+        ${[["Gmail · sends only when you click", "Connected"], [`LinkedIn connections · ${connCount()}`, S.conn ? "From your file" : "Imported Nov 30"], [`Job sources · ${BOARDS.length} company boards`, top.at ? `Fetched ${top.at}` : "Loading"]].map(([a, b]) => `<div class="bul" style="margin-top:16px"><div class="t-body-14">${a}</div><div class="eyebrow">${b}</div></div>`).join("")}
+        <a class="t-body-14" style="display:inline-block;margin-top:24px;text-decoration:none" href="#/profile/accounts">Manage in Profile → Connected accounts</a></section>
+    </aside></div><p class="eyebrow" style="text-align:center;margin-top:48px">More replies, less busywork.</p></div>`;
+}
+
+const fitFields = () => {
+  const sel = Object.values(S.titles).filter(Boolean).length, skillsSel = Object.values(S.skills).filter(Boolean).length;
+  return `
+  <div class="row between t-body-14-m"><span>Job titles</span><span class="t-body-14 muted">${sel} selected</span></div>
+  <p class="t-body-14 muted" style="margin-top:4px">Show jobs with any of these titles. Select none to see all jobs.</p>
+  <div class="chip-stack" style="margin-top:12px">
+    ${D.TITLES.map((t) => `<button class="chip ${S.titles[t] ? "selected" : ""}" data-a="title" data-v="${esc(t)}">${S.titles[t] ? "✓" : "+"} ${esc(t)}</button>`).join("")}
+    <button class="chip add" data-a="addtitle">+ Add title</button></div>
+  <div class="divider" style="margin-top:24px"></div>
+  <label class="field-label t-body-14">Level</label>${select(D.LEVELS, S.level, "level", "Level")}
+  <label class="field-label t-body-14">Experience</label>${select(D.EXPERIENCE, S.exp, "exp", "Experience")}
+  <label class="field-label t-body-14">Location</label>${select(D.LOCATIONS, S.loc, "loc", "Location")}
+  <label class="field-label t-body-14">Salary floor</label>${select(D.SALARY, S.salary, "salary", "Salary floor")}
+  <label class="field-label t-body-14">Work authorization</label>${select(D.AUTH, S.auth, "auth", "Work authorization")}
+  ${S.auth !== D.AUTH[0] ? `<div style="margin-top:8px">${check(S.h1b, "Also show companies with past H-1B filings (public records)", "h1b", "")}</div>` : ""}
+  <div class="row between t-body-14-m" style="margin-top:24px"><span>Must-have skills</span><span class="t-body-14 muted">${skillsSel} selected</span></div>
+  <p class="t-body-14 muted" style="margin-top:4px">A job must mention every skill you check.</p>
+  <div style="margin-top:8px">${D.SKILLS.map((k) => check(S.skills[k], k, "skill", k)).join("")}</div>
+  <button class="btn ghost" data-a="addskill">+ Add skill</button>
+  <p class="t-body-14 muted" style="margin-top:8px">Skills come from your resume and the postings you view.</p>
+  <div class="divider" style="margin-top:24px;padding-top:16px"><button class="row between brand-text t-body-14-m" style="width:100%;min-height:44px" data-a="more"><span>More rules: deal-breakers</span><span>${S.more ? "⌃" : "⌄"}</span></button>
+  ${S.more ? `<div>${check(S.moreRules.onsite, "Hide jobs that need 5 days on-site", "moreRule", "onsite")}${check(S.moreRules.nosalary, "Hide jobs with no salary listed", "moreRule", "nosalary")}${check(S.moreRules.agency, "Hide staffing agencies", "moreRule", "agency")}</div>` : ""}</div>
+  <div class="divider t-body-14 muted" style="margin-top:24px;padding-top:16px">Changes apply right away.</div>`;
+};
+
+const jobCard = (j) => {
+  const st = jobStatus(j);
+  return `<article class="panel jobcard" data-a="openjob" data-v="${j.id}">
+  <div class="row" style="align-items:flex-start;gap:16px">
+    <button class="opener grow" data-a="openjob" data-v="${j.id}" aria-label="Open ${esc(j.title)} at ${esc(j.company)}">${mono(j.mono, j.company)}<span class="grow"><span class="t-heading-16" style="display:block">${esc(j.title)}</span><span class="t-body-14 muted" style="display:block;margin-top:4px">${esc(j.company)}</span></span></button>
+    <div class="row">${btn(st === "saved" ? "Saved ✓" : "Save", { a: "savejob", v: j.id })}${btn("Not interested", { a: "hidejob", v: j.id, cls: "ghost u" })}</div>
+  </div>
+  <p class="meta t-body-14">${esc(j.meta)}</p>
+  <div class="foot">${(() => { const r = ruleInfo(j); return r.misses.length ? `<span class="t-body-14-m">${r.fit} of ${r.total} rules · <span class="bad">✕</span> ${esc(r.misses.join(" · "))}</span>` : `<span class="t-body-14-m ok">✓ All ${r.total} rules fit</span>`; })()}${match(j.match)}</div>${visaNote(j) ? `<p class="t-body-14 muted" style="margin-top:8px">${esc(visaNote(j))}</p>` : ""}
+  <p class="way t-body-14">Your way in: <b>${esc(wayText(j))}</b></p></article>`;
+};
+
+function jobs() {
+  const all = D.JOBS.filter((j) => jobStatus(j) !== "hidden");
+  const newBase = jobsFor("New"), visaCut = newBase.filter(visaHidden);
+  const newShown = S.showVisa ? newBase : newBase.filter((j) => !visaHidden(j));
+  const cnt = { New: newShown.length, Saved: jobsFor("Saved").length, "In progress": jobsFor("In progress").length };
+  let list = S.tab === "New" ? newShown : jobsFor(S.tab);
+  const q = S.query.trim().toLowerCase(); if (q) list = list.filter((j) => (j.title + " " + j.company).toLowerCase().includes(q));
+  if (S.filters["Work setup"]) list = list.filter((j) => j.meta.includes(S.filters["Work setup"] === "Remote" ? "Remote" : "Hybrid"));
+  if (S.filters.Posted) list = list.filter((j) => (S.filters.Posted === "Today" ? j.meta.includes("Posted today") : !j.meta.includes("5 days")));
+  if (S.sort === "Best match") list = [...list].sort((a, b) => (b.match[0] === "strong") - (a.match[0] === "strong"));
+  const rules = 5 + (visaOn() ? 1 : 0);
+  const rawNew = D.JOBS.filter((j) => jobStatus(j) === "new");
+  const byTitle = rawNew.filter((j) => !titleOk(j)).length, bySalary = rawNew.filter((j) => titleOk(j) && salUpper(j) < salFloor()).length;
+  const empty = S.tab === "New" ? (newShown.length === 0 && !q && !S.filters["Work setup"] && !S.filters.Posted ? `<div class="panel"><h3 class="t-heading-16">No jobs match your rules right now.</h3><p class="t-body-14 muted" style="margin-top:8px">${bySalary >= byTitle ? `Salary floor is hiding the most jobs (${bySalary}).` : `Job titles are hiding the most jobs (${byTitle}).`} Loosen a rule to see more.</p><div class="row" style="margin-top:16px">${btn(bySalary >= byTitle ? "Loosen salary floor" : "Select all titles", { a: bySalary >= byTitle ? "loosen" : "alltitles", cls: "primary" })}${btn("Edit fit rules", { a: "editrules" })}</div></div>` : `<div class="panel muted">No jobs match this search or filter.</div>`) : S.tab === "Saved" ? `<div class="panel"><h3 class="t-heading-16">Nothing saved yet</h3><p class="t-body-14 muted" style="margin-top:8px">Jobs you save show up here. Save a job to come back and apply later.</p><div style="margin-top:16px">${btn("Browse jobs", { a: "jobtab", v: "New", cls: "primary" })}</div></div>` : `<div class="panel muted">Jobs you open on a company site show up here until you mark them applied.</div>`;
+  const fopts = { "Work setup": ["", "Remote", "Hybrid"], Posted: ["", "Today", "Past week"], Industry: [], "Company size": [] };
+  return `<div class="wrap">
+    <h1 class="t-heading-28">Jobs</h1>
+    <p class="t-body-15 muted" style="margin-top:8px">${cnt.New} new matches since yesterday · <a class="link" href="#/today">${Object.values(S.prompts).filter(Boolean).length + S.opened.length} things need you in Today →</a></p>
+    <div class="row" style="padding-top:24px;gap:16px"><div class="grow" style="position:relative"><input class="input" data-a="query" data-input placeholder="Search by role or company" value="${esc(S.query)}" aria-label="Search jobs"></div><div class="sort-w">${select(["Newest", "Best match"], S.sort, "sort", "Sort")}</div></div>
+    <div class="row filters-row" style="padding-top:16px;gap:12px;position:relative"><span class="eyebrow">Filters</span>
+      ${Object.keys(fopts).map((f) => `<span style="position:relative"><button class="chip filter-chip ${S.filters[f] ? "selected" : ""}" data-a="filter" data-v="${f}">${esc(f)}${S.filters[f] ? ": " + esc(S.filters[f]) : ""}<img src="assets/chevron.svg" width="16" height="16" style="transform:rotate(90deg);${S.filters[f] ? "filter:invert(1)" : ""}" alt=""></button>
+        ${S.openFilter === f && fopts[f].length ? `<div class="panel" style="position:absolute;top:48px;left:0;z-index:5;padding:8px;min-width:160px">${fopts[f].map((o) => `<button class="btn ghost" style="width:100%;justify-content:flex-start" data-a="setfilter" data-v="${f}|${o}">${o || "Any"}</button>`).join("")}</div>` : ""}</span>`).join("")}
+      <span class="t-body-14 muted">Quick filters only. Your saved rules are in Fit rules.</span></div>
+    <div class="jobs-grid" style="margin-top:24px">
+      <button class="btn rules-toggle" data-a="rulestoggle" aria-expanded="${!!ui.rulesOpen}">${ui.rulesOpen ? "Hide fit rules" : "Edit fit rules"} · ${rules} rules</button>
+      <aside class="panel rules-panel ${ui.rulesOpen ? "open" : ""}"><div class="row between"><h2 class="t-heading-16">Your fit rules</h2><span class="eyebrow">${rules} rules</span></div><div style="margin-top:24px">${fitFields()}</div></aside>
+      <section><div class="row between"><div class="segmented">${["New", "Saved", "In progress"].map((t) => `<button class="tab ${S.tab === t ? "active" : ""}" data-a="jobtab" data-v="${t}">${t} · ${cnt[t]}</button>`).join("")}</div><span class="t-body-14 muted">From 3 job boards · updated 6:00 AM</span></div>
+        <p class="t-body-14 muted" style="padding-top:12px">${S.tab === "New" && visaOn() ? `New · ${newShown.length} of ${newBase.length} · ` : ""}${all.length} jobs match your titles and must-have skills</p>
+        ${S.tab === "New" && visaOn() && (visaCut.length || S.showVisa) ? `<div class="banner" style="margin-top:0;margin-bottom:12px"><span class="t-body-14 grow">${S.showVisa ? "Showing jobs your visa rule would hide." : `${visaCut.length} more job${visaCut.length === 1 ? " is" : "s are"} hidden by your visa rule: ${[["no", "says no sponsorship"], ["unknown", "doesn’t say"], ["past", "has past filings only"]].map(([k, l]) => [visaCut.filter((j) => j.sponsor === k).length, l]).filter(([n]) => n).map(([n, l]) => `${n} ${l}`).join(", ")}.`}</span>${btn(S.showVisa ? "Hide them" : "Show them", { a: "showvisa" })}</div>` : ""}
+        <div class="stack" style="margin-top:16px">${list.map(jobCard).join("") || empty}</div>
+        <p class="t-body-14 muted" style="padding-top:24px">Fictional jobs · Prototype. Saves and application records stay in this browser only.</p></section>
+    </div></div>`;
+}
+
+const postingHtml = (co, src = D.POSTING) => src.map((s) => `<h3 class="t-heading-16">${esc(s.h)}</h3>` + s.p.map((p) => `<p class="t-body-15">${Array.isArray(p) ? p.map((x) => (Array.isArray(x) ? ev(x[0], x[1]) : esc(x.replace("Haven", co)))).join("") : esc(p.replace("Haven", co))}</p>`).join("")).join("");
+
+function jobDetail(id) {
+  const j = jobById(id) || jobById("northstar"); S.current = j.id; useJob(j.id);
+  const co = j.company, t0 = tailorInfo(), st = jobStatus(j);
+  const mine = !S.tailor.job || S.tailor.job === j.id, t = mine ? t0 : { ...t0, state: "none" };
+  const fit = j.id === "northstar" ? D.FIT_NS : D.FIT, post = D.DETAIL[j.id] || D.POSTING;
+  const pp = D.PEOPLE[j.id], added = S.addedPeople[j.id] || [];
+  const know = knowsAt(j), team = pp ? pp.team : [];
+  const nPeople = know.length + team.length + added.length;
+  const isApplied = S.apps.some((a) => a.id === j.id + "-app");
+  const asking = !isApplied && (S.opened.some((o) => o.id === j.id) || (j.id === "northstar" && S.prompts.northstar));
+  const bars = (items) => `<div class="bars">${items.map(([, k]) => `<span class="bar ${k}"></span>`).join("")}</div>`;
+  const first = co.split(" ")[0];
+  const resumeBar = t.state === "done"
+    ? `<p class="t-body-14"><b>Your tailored resume for this job is ready.</b> Apply on the company site when you are.</p>
+      <div class="eyebrow" style="margin-top:12px">Apply with</div>
+      ${[["tailored", `Tailored for ${first}`, `${t.ch.length} changes · Dec 2`], ["original", "Original", "Ritika_Jossan_Resume.docx · Nov 20"]].map(([k, a, b]) => `<button class="radio-row" role="radio" aria-checked="${S.applyWith === k}" data-a="applywith" data-v="${k}"><span class="radio ${S.applyWith === k ? "on" : ""}"></span><span class="t-body-14"><b>${a}</b> <span class="muted">· ${b}</span></span></button>`).join("")}
+      <div class="foot-actions">${btn("Apply on company site", { a: "apply", cls: "primary full" })}${btn("View", { a: "viewresume", cls: "sm" })}${btn("Word", { a: "dlresume", cls: "sm" })}${btn("PDF", { a: "pdfresume", cls: "sm" })}${btn("Edit resume", { a: "nav", v: "tailor", cls: "sm span" })}${btn("Create cover letter", { a: "nav", v: "cover", cls: "sm span2" })}</div>`
+    : `<p class="t-body-14">Your resume: <b>Original</b> · Ritika_Jossan_Resume.docx · Nov 20</p><div class="foot-actions">${btn(t.state === "part" ? "Continue tailoring" : "Tailor resume", { a: "nav", v: "tailor", cls: "primary full" })}${btn("Create cover letter", { a: "nav", v: "cover", cls: "full" })}</div>`;
+  const banners = `
+    ${j.closed && !S.closedDismissed[j.id] ? `<div class="banner warn"><span class="t-body-14-m grow">This posting may be closed.</span>${btn("Open company site ↗", { a: "toast", v: "Opens the company site in a new tab (simulated)." })}${btn("Hide job", { a: "hidejob", v: j.id, cls: "ghost u" })}<button class="btn ghost sm" data-a="closedx" data-v="${j.id}" aria-label="Dismiss">✕</button></div>` : ""}
+    ${asking ? `<div class="banner"><div class="grow"><div class="t-body-14-m">Did you apply to ${esc(co)}?</div><div class="t-body-14 muted">You opened the company site 4 minutes ago.</div></div>${btn("Yes, mark applied", { a: "markapplied", v: j.id, cls: "primary" })}${btn("Not yet", { a: "dismiss", v: j.id })}${btn("Not interested", { a: "dismiss", v: j.id, cls: "ghost u" })}</div><p class="t-body-14 muted" style="margin-top:8px">Skip it and this waits in Today. Nothing is marked without your answer.</p>` : ""}`;
+  const strip = `<div class="strip row" style="gap:16px"><span class="eyebrow">Your way in</span>${know.length + team.length ? `<span class="row" style="gap:0">${[...know, ...team].slice(0, 3).map(ava).join("")}</span>` : ""}<span class="grow t-body-14">${esc(wayText(j)[0].toUpperCase() + wayText(j).slice(1))}${j.people || j.id === "haven" ? "" : " at " + esc(co)}</span>${btn("Reach out" + (nPeople ? " · " + nPeople : ""), { a: "people", id: j.id })}</div>`;
+  const fitLine = j.miss ? `${j.rules.replace(" rules", "")} rules fit · <span class='bad'>✕</span> ${esc(j.miss)}` : esc(j.rules);
+  return `<div class="wrap">
+    <div class="row between"><a class="back t-body-14" href="#/jobs">← Back</a><span class="eyebrow">Found Dec 1 · ${esc("Posted " + j.meta.split("Posted ")[1])}</span></div>
+    <div class="two job-two" style="margin-top:8px">
+      <article class="panel posting">
+        <div class="row" style="gap:16px">${mono(j.mono, j.company)}<h1 class="t-heading-20 grow">${esc(j.title)}</h1>${btn(st === "saved" ? "🔖 Saved" : "Save", { a: "savejob", v: j.id })}${btn("Apply on company site ↗", { a: "apply" })}</div>
+        <p class="t-body-14 muted" style="margin-top:16px">${esc(co)} · ${esc(j.meta.replace(/ · Posted.*/, ""))} · ${esc(j.meta.split("· ").pop())}</p>
+        ${banners}${strip}
+        <p class="eyebrow" style="margin-top:16px">Highlighted: ✓ 7 you match · ~ 2 in other words · ⊘ 3 missing</p>
+        <div class="divider" style="margin:16px -24px 0"></div>
+        <p class="eyebrow" style="margin-top:16px">${esc(co)} / Product &amp; design</p>${postingHtml(co, post)}</article>
+      <aside class="panel side-fit">
+        <div class="side-scroll skill-groups">
+          <h2 class="t-heading-20">Does this job fit you?</h2>
+          <button class="coll t-body-14" data-a="fitopen"><span class="ok">${fitLine}</span><span>${ui.fitOpen ? "⌃" : "⌄"}</span></button>
+          ${ui.fitOpen ? `<ul class="t-body-14 muted" style="margin:0 0 8px;padding-left:20px"><li>Level: ${esc(S.level)}</li><li>Experience: ${esc(S.exp)}</li><li>Location: ${esc(S.loc)}</li><li>Salary floor: ${esc(S.salary)}</li><li>Must-have skills: ${Object.keys(S.skills).filter((k) => S.skills[k]).join(", ") || "none"}</li>${j.miss ? `<li class="bad">${esc(j.miss)}</li>` : ""}</ul>` : ""}
+          <div class="divider" style="margin-top:8px"></div>
+          <h2 class="t-heading-20" style="margin-top:24px">Skills match: ${fit.total || "9 of 12"}</h2><p class="t-body-14 muted" style="margin-top:4px">Counted from the skills this posting names, compared with your resume. Required skills matter most.</p>
+          ${fit.groups.map(([g, n, items]) => `<div style="margin-top:16px"><div class="meter t-body-14"><span>${g}</span><span class="t-body-14-m">${n}</span></div>${bars(items)}</div>`).join("")}
+          <p class="eyebrow" style="margin-top:24px;text-transform:none;letter-spacing:.2px">Filled = strong · Outlined = partial · Empty = missing. Confirmed ≠ mentioned in your resume.</p>
+          ${[["Strong", "s"], ["In other words", "r"], ["Missing from resume", "m"]].map(([lab, k]) => `<div class="grp"><span class="eyebrow">${lab}</span><div class="items">${fit.groups.flatMap(([g, , items]) => items.filter((i) => i[1] === k).map((i) => `<span class="tile">${D.MK[k]} ${esc(i[0])}${k === "m" ? `<span class="req">${g.startsWith("Preferred") ? "Preferred" : "Required"}</span>` : ""}</span>`)).join("")}</div></div>`).join("")}
+          <p class="t-body-14 muted" style="margin-top:24px">Based on this fictional posting and your resume. Your answers stay in this browser. You apply on the company site.</p>
+        </div>
+        <div class="side-foot"><button class="coll t-body-14" data-a="readsopen"><span>Reads cleanly · 6 of 6 checks</span><span>${ui.readsOpen ? "⌃" : "⌄"}</span></button>${ui.readsOpen ? `<p class="t-body-14 muted" style="margin:0 0 8px">Plain headings, standard dates, no tables or images. Your file parses as text.</p>` : ""}${resumeBar}</div>
+      </aside></div></div>`;
+}
+
+function applyModal() {
+  const t = tailorInfo();
+  return `<div class="scrim" data-a="closemodal"><div class="modal" role="dialog" aria-modal="true" aria-label="Apply with your original resume?" data-stop>
+    <div class="row between" style="align-items:flex-start"><h2 class="t-heading-28">Apply with your original resume?</h2><button class="btn ghost sm" data-a="closemodal" aria-label="Close">✕</button></div>
+    <p class="t-body-15 muted" style="margin-top:16px">Employers often search resumes for the exact words in the posting. Right now your resume says some of them differently.</p>
+    <div class="row statbox" style="gap:48px;margin-top:24px"><div><div class="eyebrow">Required skills, as is</div><div class="t-heading-20">6 of 9</div></div><div><div class="eyebrow">After tailoring</div><div class="t-heading-20">8 of 9</div></div></div>
+    <p class="t-body-14 muted" style="margin-top:24px">Example: “component library” becomes “design systems”, because the posting says so.</p>
+    <p class="t-body-14 muted" style="margin-top:16px">No one can promise a shortlist, but matching the posting’s words helps your resume get found. You approve every change, and nothing untrue is added.</p>
+    <div class="row wrap-row" style="margin-top:24px">${btn("Tailor resume", { a: "modaltailor", cls: "primary" })}${btn("Apply anyway ↗", { a: "applyanyway" })}<span class="grow"></span>${btn("Don’t show this again", { a: "noask", cls: "ghost u" })}</div></div></div>`;
+}
+
+function tailor() {
+  useJob(S.current); S.tailor.job = S.current;
+  const t = tailorInfo(), j = currentJob(), k = kit();
+  const lines = resumeText();
+  const changeCard = (c, i) => {
+    const s = chStatus(c), before = D.RESUME_LINES[c.line];
+    const body = S.tailor.editing === c.id
+      ? `<textarea data-a="editdraft" data-input data-id="${c.id}" rows="2" aria-label="Edit this line">${esc(S.tailor.edits[c.id] ?? c.after)}</textarea><div class="chg-actions">${btn("Save edit", { a: "saveedit", id: c.id, cls: "primary" })}${btn("Cancel", { a: "canceledit", cls: "ghost" })}</div>`
+      : `<p class="before t-body-14 ${s === "accepted" ? "struck" : ""}" style="margin-top:12px">${esc(before)}</p><p class="t-body-15" style="margin-top:8px">${esc(s === "edited" ? S.tailor.edits[c.id] : c.after)}</p><p class="t-body-14 muted" style="margin-top:8px">${esc(c.note)}</p>
+        <div class="chg-actions">${btn("Accept", { a: "accept", id: c.id, cls: s === "accepted" ? "primary" : "" })}${btn("Reject", { a: "reject", id: c.id, cls: s === "rejected" ? "primary" : "" })}${btn("Edit", { a: "startedit", id: c.id })}${btn("Ask AI to edit", { a: "askai", id: c.id })}${s !== "waiting" ? btn("Undo", { a: "undochg", id: c.id, cls: "ghost u" }) : ""}</div>`;
+    return `<article class="panel chg ${s === "waiting" ? "dashed" : ""}"><div class="row between"><span class="eyebrow">Change ${String(i + 1).padStart(2, "0")} · ${esc(c.skill)}</span><span class="badge ${s === "edited" ? "accepted" : s}">${s}</span></div>${body}</article>`;
+  };
+  return `<div class="wrap">
+    <div class="row between"><a class="back t-body-14" href="#/${jobPath(S.current)}">← Back to job</a><span class="eyebrow">${esc(j.company)} / ${esc(j.title)}</span></div>
+    <p class="eyebrow brand" style="margin-top:16px">Tailor resume / You approve</p>
+    <h1 class="t-heading-28" style="margin-top:8px">A stronger resume. Still your experience.</h1>
+    <p class="t-body-15 muted" style="margin-top:8px">${t.ch.length} suggested changes · ${t.pendingSkills} skill${t.pendingSkills === 1 ? "" : "s"} to confirm. ${k.live ? `The posting names ${k.named.length} skill${k.named.length === 1 ? "" : "s"} SeekFolio checks for; your resume shows ${k.named.filter((n) => IN_RESUME.includes(n)).length}.` : `Required skills <b style="color:var(--text-primary)">6 of 9 → ${t.req} of 9</b> as you approve changes.`}</p>
+    <div class="two" style="margin-top:24px">
+      <div>
+        ${k.ask.length ? `<section class="panel"><h2 class="t-heading-20">Not in your resume. Which of these are true?</h2><p class="t-body-14 muted" style="margin-top:8px">Nothing is added until you approve the change. These questions are optional and never block download.</p>
+          ${k.ask.map(([s, kind], i) => { const a = S.tailor.skills[s]; return `<div class="row between" style="padding:${i ? "2px" : "0"} 0;${i ? "border-top:1px solid var(--border-default);" : ""}margin-top:${i ? "2px" : "16px"}"><span class="t-body-15">${s} <span class="t-body-14 muted">${kind}</span></span>${a ? `<span class="t-body-14">${a === "have" ? "✓ You have this" : "Not added"} · <button class="link" data-a="undoskill" data-v="${esc(s)}">Undo</button></span>` : `<span class="row" style="gap:8px">${btn("I have this", { a: "skillhave", v: s, cls: "sm" })}${btn("I don’t", { a: "skillno", v: s, cls: "sm" })}</span>`}</div>`; }).join("")}</section>` : ""}
+        ${t.ch.length ? "" : `<section class="panel"><p class="t-body-14">There’s nothing in your resume to reword for this posting. SeekFolio won’t add experience you don’t have.</p></section>`}
+        <p class="t-body-14-m" style="margin:24px 0 16px">${t.done} of ${t.ch.length} reviewed</p>
+        <div class="stack" style="margin:0">${t.ch.map(changeCard).join("")}</div>
+      </div>
+      <div class="stack" style="margin:0">
+        <section class="panel"><div class="row between"><h2 class="t-heading-20">Resume preview</h2>${check(S.tailor.hl, "Highlight changes", "hlchanges", "").replace('class="check-row"', 'class="check-row" style="width:auto"')}</div>
+          <p class="t-body-14 muted" style="margin-top:8px">Click any line to edit it yourself. Dashed lines are waiting. Highlighted lines are accepted or edited.</p>
+          <div class="resume-paper" style="margin-top:16px"><h4>Ritika Jossan</h4>${lines.map((l, i) => { const c = t.ch.find((x) => x.line === i); const waiting = c && chStatus(c) === "waiting"; const hl = S.tailor.hl && (S.tailor.lineEdits[i] != null || (c && ["accepted", "edited"].includes(chStatus(c)))); return `<div class="ln ${waiting ? "waiting" : ""} ${hl ? "hl" : ""}" contenteditable="true" spellcheck="false" data-a="lineedit" data-i="${i}" data-input>${esc(l)}</div>`; }).join("")}</div>
+          <p class="t-body-14 muted" style="margin-top:12px">Only your words change. Your layout, fonts and spacing stay as you uploaded them.</p></section>
+        <section class="panel row" style="gap:16px">${btn("Download PDF", { a: "pdfresume", cls: t.state === "done" ? "primary" : "", dis: t.state !== "done" })}${btn("Download Word", { a: "dlresume", dis: t.state !== "done" })}<span class="t-body-14 muted">${t.state === "done" ? "Every change is decided. Your tailored resume is saved for this job." : `${t.left} change${t.left === 1 ? "" : "s"} left to review. Download unlocks when each one is accepted, edited or rejected.`}</span></section>
+      </div></div></div>`;
+}
+
+function coverText() {
+  const c = S.cover, w = c.tone === "Warm";
+  const sent = { "Accessibility (WCAG)": "collaborated with engineers on accessible product interfaces", "Design systems": "maintained a shared component library for product teams", Prototyping: "prototyped in Figma to explore product ideas" };
+  const picks = Object.keys(sent).filter((k) => c.hl[k]).map((k) => sent[k]);
+  const jb = currentJob(), co = jb.company;
+  const base = {
+    hi: w ? "Hi Hiring team," : "Dear Hiring team,",
+    intro: w ? `I’m excited to apply for the ${jb.title} role at ${co}. ${co}’s ${jb.blurb || "work"} is the kind of work I want to do next.` : `I am writing to apply for the ${jb.title} role at ${co}. ${co}’s ${jb.blurb || "work"} is work I would like to do next.`,
+    body: `With five years as a product designer, I have ${picks.length ? picks.join(". I have ") : "worked on complex product workflows"}.` + (c.length === "Standard" ? " I am comfortable working with product and engineering and communicating design decisions." : ""),
+    links: "You can see my work at ritikajossan.design.",
+    close: `Thank you for reading. I’d love to talk about how I can help.  ${w ? "Warmly" : "Sincerely"}, Ritika Jossan`,
+  };
+  return Object.fromEntries(Object.entries(base).map(([k, v]) => [k, c.edits[k] ?? v]));
+}
+
+function cover() {
+  useJob(S.current); S.tailor.job = S.current;
+  const c = S.cover, tx = coverText(), j = currentJob(), ok = c.approved;
+  const left = kit().ask.map(([s]) => s).filter((s) => S.tailor.skills[s] !== "have");
+  const P = (k, src) => `<p class="t-body-15" contenteditable="true" spellcheck="false" data-a="coveredit" data-k="${k}" data-input>${esc(tx[k])}</p>${src ? `<p class="eyebrow src">${src}</p>` : ""}`;
+  const seg = (name, opts) => `<div class="row" style="gap:8px;margin-top:8px">${opts.map((o) => `<button class="chip ${c[name] === o ? "selected" : ""}" style="height:40px;min-height:40px" data-a="cover" data-v="${name}|${o}">${o}</button>`).join("")}</div>`;
+  return `<div class="wrap"><a class="back t-body-14" href="#/${jobPath(S.current)}">← Back to job</a>
+    <h1 class="t-heading-28" style="margin-top:16px">Cover letter</h1><p class="t-body-15 muted" style="margin-top:4px">${esc(j.title)} · ${esc(j.company)} · Optional</p>
+    <div class="cover-grid">
+      <section class="panel letter dashed"><p class="eyebrow">AI draft · You approve · Click any paragraph to edit</p><p class="t-body-14 muted" style="margin-top:16px">Ritika Jossan · Seattle · ritika.jossan@example.com · ritikajossan.design</p>
+        <div style="margin-top:24px">${P("hi")}${P("intro")}${P("body", j.live ? "From: your resume" : "From: the job posting")}${P("links", "From: your work links")}${P("close")}</div></section>
+      <aside class="stack" style="margin:0"><section class="panel"><div class="eyebrow">Addressed to</div><div style="margin-top:8px"><span class="chip selected" style="height:40px;min-height:40px">Hiring team</span></div>
+        <div class="eyebrow" style="margin-top:24px">Length</div>${seg("length", ["Short", "Standard"])}
+        <div class="eyebrow" style="margin-top:24px">Tone</div>${seg("tone", ["Warm", "Formal"])}
+        <div class="eyebrow" style="margin-top:24px">Highlight</div><div class="row wrap-row" style="margin-top:8px">${Object.keys(c.hl).map((k) => `<button class="chip ${c.hl[k] ? "selected" : ""}" style="height:40px;min-height:40px" data-a="coverhl" data-v="${esc(k)}">${c.hl[k] ? "✓" : "+"} ${esc(k)}</button>`).join("")}</div></section>
+        <section class="panel"><h2 class="t-heading-16">Only true things go in</h2><p class="t-body-14 muted" style="margin-top:8px">Only your resume, the posting and skills you confirmed. No made-up numbers or referrals.</p>${left.length ? `<p class="t-body-14" style="margin-top:12px">Left out: ${esc(left.join(", "))}. You haven’t confirmed ${left.length === 1 ? "it" : "them"}.</p>` : ""}</section>
+        <section class="panel"><div class="row">${btn(ok ? "Approved ✓" : "Approve letter", { a: "approveletter", cls: "primary" })}${btn("Ask AI to edit", { a: "askai" })}</div>
+          <div class="divider" style="margin-top:16px"></div><div class="row wrap-row" style="margin-top:16px">${btn("Copy text", { a: "copyletter", dis: !ok })}${btn("Download PDF", { a: "pdfletter", dis: !ok })}${btn("Download Word", { a: "dlletter", dis: !ok })}</div>
+          <p class="t-body-14 muted" style="margin-top:16px">Copy and download unlock after you approve. Saved for this job only.</p></section></aside></div></div>`;
+}
+
+const ICON = { Waiting: "◷", Replied: "✉", Interview: "✉", Rejected: "✕", "No reply": "○" };
+function applied() {
+  const need = S.apps.filter((a) => a.status === "Waiting" && a.day >= 6).length;
+  return `<div class="wrap"><h1 class="t-heading-28">Applied</h1><p class="t-body-15 muted" style="margin-top:8px">${S.apps.length} applications · ${need} need a follow-up.</p>
+    <div style="margin-top:24px">${D.STATUSES.map((s) => { const l = S.apps.filter((a) => a.status === s); return `<section class="group"><div class="row" style="gap:12px"><span class="spill ${s === "Interview" ? "good" : ""}"><span class="ico">${ICON[s]}</span>${s}</span><span class="eyebrow">${l.length} application${l.length === 1 ? "" : "s"}</span></div>${l.length ? l.map((a) => `<button class="panel app-row" data-a="openapp" data-v="${a.id}"><div class="top">${mono(a.mono, a.company)}<div class="grow"><div class="t-heading-16">${esc(a.title)}</div><div class="t-body-14 muted">${esc(a.company)}</div></div><span class="eyebrow ${a.status === "Waiting" && a.day >= 6 ? "warn" : ""}">Day ${a.day}</span><span class="spill ${a.status === "Interview" ? "good" : ""}"><span class="ico">${ICON[a.status]}</span>${a.status}</span><span class="muted">›</span></div><div class="t-body-14 muted" style="margin-top:8px">Resume used · ${esc(a.resume)} · ${esc(a.company)}</div></button>`).join("") : `<p class="t-body-14 muted" style="margin-top:12px">No applications here yet.</p>`}</section>`; }).join("")}</div>
+    <p class="t-body-14 muted" style="margin-top:32px">Resume versions, messages, and status changes are stored in this browser only.</p></div>`;
+}
+
+function appDetail(id) {
+  const a = S.apps.find((x) => x.id === id); if (!a) return applied();
+  const msgs = [...a.messages, ...S.messages.filter((m) => m.job + "-app" === a.id).map((m) => [m.when, m.to, m.text])];
+  const nudge = a.status === "Waiting" && a.day >= 6 && !S.snoozed[a.id];
+  return `<div class="wrap"><a class="back t-body-14" href="#/applied">← Back to Applied</a>
+    <section class="panel row" style="gap:16px">${mono(a.mono, a.company)}<div class="grow"><h1 class="t-heading-28">${esc(a.title)}</h1><p class="t-body-14 muted">${esc(a.company)}</p></div><div class="status-w"><div class="t-body-14 muted" style="margin-bottom:4px">Change status</div>${select(D.STATUSES, a.status, "appstatus", "Change status")}</div></section>
+    ${nudge ? `<section class="panel warn" style="margin-top:16px"><p class="eyebrow warn">Day ${a.day}</p><p class="t-body-15" style="margin-top:8px">No reply yet. This is a good time to follow up.</p><div class="row" style="margin-top:16px">${btn("Follow up →", { a: "followup", id: a.id, cls: "primary" })}${btn("Snooze 3 days", { a: "snooze", id: a.id })}${btn("Let it go", { a: "letgo", id: a.id, cls: "ghost" })}</div></section>` : ""}
+    <div class="appdet-grid">
+      <section class="panel"><h2 class="t-heading-20">Timeline</h2>${a.timeline.map(([d, t]) => `<div class="row" style="padding:12px 0;border-top:1px solid var(--border-default);margin-top:12px;gap:24px"><span class="eyebrow" style="width:56px">${d}</span><span class="t-body-14">${esc(t)}</span></div>`).join("")}</section>
+      <div class="stack" style="margin:0"><section class="panel"><h2 class="t-heading-20">Resume sent: ${esc(a.resume)}</h2><p class="t-body-14 muted" style="margin-top:8px">Original · ${esc(a.company)}</p><div style="margin-top:16px">${btn("Open saved version →", { a: "dlresume" })}</div></section>
+        <section class="panel"><h2 class="t-heading-20">Messages sent</h2>${msgs.length ? msgs.map(([d, to, tx]) => `<div style="margin-top:16px;padding-top:16px;border-top:1px solid var(--border-default)"><div class="eyebrow">${d}</div><div class="t-body-14-s" style="margin-top:8px">${esc(to)}</div><p class="t-body-14 muted" style="margin-top:8px">${esc(tx)}</p></div>`).join("") : `<p class="t-body-14 muted" style="margin-top:12px">Nothing sent yet.</p>`}</section></div></div></div>`;
+}
+
+function followupModal() {
+  const a = S.apps.find((x) => x.id === ui.modal.id);
+  return `<div class="scrim" data-a="closemodal"><div class="modal" role="dialog" aria-modal="true" aria-label="Draft follow-up" data-stop>
+    <h2 class="t-heading-20">Follow up with ${esc(a.company)}</h2><p class="t-body-14 muted" style="margin-top:8px">A draft in your words. Nothing is sent until you click Send, and SeekFolio never reads replies.</p>
+    <textarea data-a="fudraft" data-input rows="6" style="width:100%;margin-top:16px;font:400 15px/22.5px var(--font-sans);padding:12px;border:1px solid var(--border-default);border-radius:6px">${esc(ui.modal.text)}</textarea>
+    <div class="row" style="margin-top:16px">${btn("Send from my Gmail", { a: "fusend", cls: "primary" })}${btn("Copy text", { a: "fucopy" })}${btn("Cancel", { a: "closemodal", cls: "ghost" })}</div></div></div>`;
+}
+
+function profile(tab) {
+  if (tab === "links") tab = "resume";
+  S.profileTab = tab;
+  const tabs = [["fit", "Fit rules"], ["resume", "Resume and links"], ["accounts", "Connected accounts"], ["settings", "Settings"]];
+  const cur = tabs.find((t) => t[0] === tab) || tabs[0];
+  const row = (i, inner) => `<div class="row between" style="padding:16px 0;${i ? "border-top:1px solid var(--border-default);" : ""}align-items:flex-start;gap:24px">${inner}</div>`;
+  const t = tailorInfo(), nsApplied = S.apps.some((a) => a.id === "northstar-app");
+  const vers = [["northstar", "Northstar Studio", nsApplied ? "Sent · applied Dec 4" : "Not applied yet", t.state === "done" ? `${t.ch.length} changes · Dec 2` : "in progress"], ["lumen", "Lumen Health", "Sent · applied Nov 27", "2 changes · Nov 27"], ["fernway", "Fernway", "Sent · applied Nov 24", "4 changes · Nov 24"]].filter((v) => !S.versionsDeleted[v[0]]);
+  const hunterLeft = 18 - Object.keys(S.lookups).filter((k) => k !== "northstar").length;
+  const body = {
+    fit: `<p class="t-body-14 muted">The same settings as the rules on Jobs: titles, level, experience, location, salary, authorization, and skills.</p><div class="panel" style="margin-top:16px;max-width:608px">${fitFields()}</div>`,
+    resume: `<div class="eyebrow">Original</div><div class="panel row" style="margin-top:8px;gap:16px"><div class="grow"><div class="t-heading-16">Ritika_Jossan_Resume.docx</div><div class="t-body-14 muted">1 page · Updated Nov 20 · Your original. Tailoring never changes it.</div></div>${btn("Open PDF", { a: "pdfresume" })}${btn("Word", { a: "dlresume" })}${btn("Replace file", { a: "toast", v: "Replacing the file is simulated in this prototype." })}</div>
+      <div class="eyebrow" style="margin-top:32px">Tailored versions · ${vers.length}</div>
+      <div class="panel" style="margin-top:8px;padding-top:0;padding-bottom:0">${vers.length ? vers.map(([id, co, st, n], i) => row(i, `<div class="grow"><div class="row" style="gap:12px"><span class="t-heading-16">${co}</span><span class="badge ${st.startsWith("Not") ? "waiting" : ""}">${st}</span></div><div class="t-body-14 muted" style="margin-top:4px">${n}</div></div><div class="row">${btn("Open", { a: "openver", v: id })}${btn("Delete", { a: "delver", v: id, cls: "ghost u" })}</div>`)).join("") : `<p class="t-body-14 muted" style="padding:16px 0">No tailored versions yet.</p>`}</div>
+      <div class="row between" style="margin-top:32px"><div class="eyebrow">My work links · ${S.links.length} of 3</div></div>
+      <div class="panel" style="margin-top:8px;padding-top:0;padding-bottom:16px">${S.links.map((l, i) => row(i, `<div class="grow"><div class="row" style="gap:12px"><span class="t-heading-16">${esc(l.label)}</span>${l.def ? `<span class="badge accepted">On by default in messages</span>` : ""}</div><div class="t-body-14">${esc(l.url)}</div>${l.note ? `<div class="t-body-14 muted">${esc(l.note)}</div>` : ""}</div><div class="row">${btn("Edit", { a: "toast", v: "Editing links is simulated in this prototype.", cls: "ghost u" })}${btn("Remove", { a: "dellink", v: i, cls: "ghost u" })}</div>`)).join("")}
+      ${S.addingLink ? `<div style="border-top:1px solid var(--border-default);padding-top:16px"><div class="fieldrow"><label class="eyebrow" for="lk-l">Label</label><input id="lk-l" class="fieldbox" data-a="lklabel" data-input placeholder="Portfolio, Case study…"></div><div class="fieldrow"><label class="eyebrow" for="lk-u">URL</label><input id="lk-u" class="fieldbox" data-a="lkurl" data-input placeholder="yoursite.com"></div><div class="row" style="margin-top:8px">${btn("Save link", { a: "savelink", cls: "primary" })}${btn("Cancel", { a: "addlink", cls: "ghost" })}</div></div>` : btn("+ Add a link", { a: "addlink" })}</div>`,
+    accounts: `<p class="t-body-14 muted">Gmail sends only when you click. SeekFolio never reads your inbox.</p><div class="panel" style="margin-top:16px;padding-top:0;padding-bottom:0">
+      ${row(0, `<div style="max-width:520px"><div class="row" style="gap:12px"><span class="t-heading-16">Gmail · ritika.jossan@example.com</span><span class="badge ${S.gmail ? "accepted" : ""}">${S.gmail ? "Connected" : "Not connected"}</span></div>
+        ${S.gmail ? `<div class="row" style="gap:12px;margin-top:12px"><span class="grow"><b class="t-body-14-m">✓ Send emails you approve</b><br><span class="t-body-14 muted">Only when you click Send or Schedule</span></span><button class="toggle ${S.gmailSend ? "on" : ""}" role="switch" aria-checked="${S.gmailSend}" aria-label="Send emails you approve" data-a="gmailsend"></button></div>` : ""}
+        <p class="t-body-14 muted" style="margin-top:12px">Send-only access. SeekFolio can’t read your inbox, labels or contacts. Replies arrive in your Gmail.</p></div>${btn(S.gmail ? "Disconnect" : "Connect Gmail", { a: "gmailtoggle" })}`)}
+      ${row(1, `<div style="max-width:520px"><div class="row" style="gap:12px"><span class="t-heading-16">LinkedIn connections</span><span class="badge accepted">${S.conn ? "From your file" : "Imported Nov 30"}</span></div><p class="t-body-14 muted" style="margin-top:4px">${connCount()} connections${S.conn ? ` from ${esc(S.conn.file)}, kept in this browser only` : " (sample)"}. Used to show who you know at each company. You copy each message and open LinkedIn yourself.</p>
+        <div class="eyebrow" style="margin-top:16px">Your background for LinkedIn searches · from your resume</div><p class="t-body-14" style="margin-top:4px">University of Washington · Outline Systems · Brightline</p></div><div class="row">${filePick("Update file")}${S.conn ? btn("Remove", { a: "delconn", cls: "ghost u" }) : ""}${btn("Edit", { a: "toast", v: "Editing your search background is simulated.", cls: "ghost u" })}</div>`)}
+      ${row(2, `<div style="max-width:520px"><div class="row" style="gap:12px"><span class="t-heading-16">Email lookups (Hunter)</span><span class="badge">Built in</span></div><p class="t-body-14 muted" style="margin-top:4px">${hunterLeft} of 25 lookups left this month. Runs only when you open a hiring team. Only verified emails are shown.</p></div>`)}
+      ${row(3, `<div style="max-width:520px"><div class="t-heading-16">Job sources</div><p class="t-body-14 muted" style="margin-top:4px">3 job boards, updated 6:00 AM.</p></div><span class="badge">Active</span>`)}
+      ${row(4, `<div style="max-width:520px"><div class="t-heading-16">Your data</div><p class="t-body-14 muted" style="margin-top:4px">Everything stays in this browser.</p></div><div class="row">${btn("Download my data", { a: "dldata" })}${btn("Delete my data", { a: "delask", cls: "ghost u" })}</div>`)}
+      </div><p class="t-body-14 muted" style="margin-top:16px">This is a prototype. Gmail, LinkedIn, and Hunter are simulated with sample data. Nothing is really sent.</p>`,
+    settings: `<p class="t-body-14 muted">Your local workspace and demo preferences.</p><div class="panel" style="margin-top:16px"><div class="row between" style="align-items:flex-start;gap:24px"><div><div class="t-body-15-m">Ask before applying with a resume that isn’t tailored</div><p class="t-body-14 muted" style="margin-top:4px">Shows a short reminder when you choose Apply on company site. You can turn it off from the popup too.</p></div><button class="toggle ${S.prefs.askApply ? "on" : ""}" role="switch" aria-checked="${S.prefs.askApply}" aria-label="Ask before applying" data-a="toggleask"></button></div>
+      <div class="divider" style="margin-top:24px;padding-top:24px"><div class="t-heading-16">Stored in this browser</div><p class="t-body-15" style="margin-top:8px">Saved jobs, applications, resume versions, and messages stay on this device. Use Demo controls to show screen IDs or reset all starting data.</p><div style="margin-top:16px">${btn("Reset demo data", { a: "reset" })}${btn("Replay onboarding", { a: "nav", v: "welcome", cls: "ghost" })}</div></div></div>`,
+  }[cur[0]];
+  return `<div class="wrap"><h1 class="t-heading-28">Profile</h1><p class="t-body-15 muted" style="margin-top:8px">Your preferences, original resume, and work links.</p>
+    <div class="profile-grid" style="margin-top:32px"><nav class="panel" style="padding:12px" aria-label="Profile sections">${tabs.map(([k, l]) => `<a class="side-tab ${k === cur[0] ? "active" : ""}" href="#/profile/${k}"><span>${l}</span><span>›</span></a>`).join("")}</nav><section><h2 class="t-heading-20" style="margin-bottom:8px">${cur[1]}</h2>${body}</section></div></div>`;
+}
+
+/* ---------------- side sheets ---------------- */
+function peopleSheet() {
+  const sh = ui.sheet, j = anyJob(sh.id), lw = j.live ? liveWay(j) : null, pp = lw || D.PEOPLE[sh.id] || { know: [], team: [] };
+  const home = j.meta.includes("New York") ? "New York" : j.meta.includes("Seattle") ? "Seattle" : "Remote US";
+  const f = j.live ? "any" : sh.loc || "near";
+  const team = [...pp.team, ...(S.addedPeople[j.id] || [])];
+  const inHome = (p) => p.where === home || p.added;
+  // An imported file has no locations, so the location filter doesn't apply to it.
+  const know = j.live ? pp.know : S.conn ? imported(j.company) : pp.know.filter((p) => f === "any" || (f === "near" ? p.where === home : p.where === "Seattle"));
+  const knowShown = sh.allKnow ? know : know.slice(0, 8);
+  const shown = f === "any" ? team : f === "near" ? team.filter(inHome) : team.filter((p) => p.where === "Seattle");
+  const others = f === "near" ? team.filter((p) => !inHome(p)) : [];
+  const card = (p, ask) => `<div class="person">${ava(p)}<div class="grow"><div class="row" style="gap:8px;flex-wrap:wrap"><b class="t-heading-16">${esc(p.name)}</b><span class="eyebrow">${esc(p.degree || p.tag || "")}</span></div>
+      <div class="t-body-14 muted">${esc(p.title)}${p.where ? " · Based in " + esc(p.where) : ""}</div>${p.note ? `<div class="t-body-14 muted">${esc(p.note)}</div>` : ""}
+      ${ask ? "" : p.email ? `<div class="eyebrow verified" style="margin-top:4px">✓ Verified · Hunter ${p.hunter}%</div>` : `<div class="eyebrow noverify" style="margin-top:4px">No verified email</div>`}</div>
+    <div class="row" style="gap:8px;flex-wrap:wrap;justify-content:flex-end">${btn(ask ? "Ask for referral" : "Message", { a: "msg", id: j.id, v: p.id })}${!ask ? "" : p.url ? `<a class="btn ghost" style="text-decoration:none" target="_blank" rel="noopener noreferrer" href="${esc(p.url)}" aria-label="Open ${esc(p.name)}’s profile">in ↗</a>` : btn("in ↗", { a: "toast", v: "Opens their LinkedIn profile in your account (simulated).", cls: "ghost" })}</div></div>`;
+  const co = j.company;
+  return `<div class="scrim right" data-a="closesheet"><aside class="sheet" role="dialog" aria-modal="true" aria-label="Your way in" data-stop>
+    <div class="row between" style="align-items:flex-start"><div><h2 class="t-heading-28">Your way in</h2><p class="t-body-14 muted" style="margin-top:4px">${esc(co)} · ${esc(j.title)} · ${esc(j.live ? j.location || "Location not stated" : j.meta.split(" · ")[2])}</p></div><button class="btn ghost sm" data-a="closesheet" aria-label="Close">✕</button></div>
+    <div class="row wrap-row" style="margin-top:16px">${j.live ? "" : [["near", `Near this role · ${home}`], ["me", "Near me · Seattle"], ["any", "Anywhere"]].map(([k, l]) => `<button class="chip ${f === k ? "selected" : ""}" style="height:40px;min-height:40px" data-a="peopleloc" data-v="${k}">${l}</button>`).join("")}</div>
+    <div class="eyebrow" style="margin-top:24px">You know · ${know.length} · from your LinkedIn import</div>
+    ${know.length ? knowShown.map((p) => card(p, true)).join("") + (know.length > knowShown.length ? `<div style="margin-top:8px">${btn(`Show all ${know.length}`, { a: "allknow" })}</div>` : "") : `<p class="t-body-14 muted" style="margin-top:8px">${S.conn ? `No one at ${esc(co)} in your imported file.` : "No one you know here yet. Import connections in Profile → Connected accounts."}</p>`}
+    <div class="eyebrow" style="margin-top:24px">Hiring team · ${shown.length}${f === "near" ? " in " + home : ""}</div>
+    ${shown.length ? shown.map((p) => card(p)).join("") : `<p class="t-body-14 muted" style="margin-top:8px">No hiring team found for this filter yet. Try the LinkedIn searches below or add someone you found.</p>`}
+    ${others.length ? `<div class="row between" style="margin-top:8px"><p class="t-body-14 muted">${others.length} more outside ${home}: ${others.map((p) => `${esc(p.name)} (${esc(p.title === "Recruiter" ? "Recruiter, " + p.where : p.where)})`).join(" and ")}</p>${btn(sh.more ? "Hide" : "Show", { a: "peoplemore" })}</div>${sh.more ? others.map((p) => card(p)).join("") : ""}` : ""}
+    <div class="eyebrow" style="margin-top:24px">Find more on LinkedIn · opens in your account</div>
+    ${[["2nd connections at " + co, "2nd connections"], ["University of Washington alumni at " + co, "UW alumni"], ["People who also worked at Outline Systems", "Outline Systems"]].map(([l]) => `<div class="row between" style="padding:12px 0;border-top:1px solid var(--border-default)"><span class="t-body-14">${esc(l)}</span>${j.live ? `<a class="btn ghost" style="text-decoration:none" target="_blank" rel="noopener noreferrer" href="https://www.linkedin.com/search/results/people/?keywords=${encodeURIComponent(l.replace("2nd connections at ", "").replace("People who also worked at ", ""))}">Open ↗</a>` : btn("Open ↗", { a: "toast", v: "Opens a LinkedIn search in your own account (simulated). SeekFolio doesn’t read LinkedIn.", cls: "ghost" })}</div>`).join("")}
+    <div style="margin-top:16px">${sh.adding ? `<div class="panel"><div class="t-body-14-m">Add a person</div><input class="fieldbox" style="margin-top:12px" placeholder="Name" aria-label="Name" data-a="addpname" data-input value="${esc(sh.nm || "")}"><input class="fieldbox" style="margin-top:8px" placeholder="Title (optional)" aria-label="Title" data-a="addptitle" data-input value="${esc(sh.tt || "")}"><div class="row" style="margin-top:12px">${btn("Add", { a: "addperson", cls: "primary" })}${btn("Cancel", { a: "addpcancel", cls: "ghost" })}</div></div>` : btn("+ Add a person", { a: "addpstart" })}</div>
+    <p class="t-body-14 muted" style="margin-top:24px">Locations are “Based in”, from LinkedIn profiles. Emails come from Hunter and show only when verified.</p></aside></div>`;
+}
+
+function resumeSheet() {
+  const t = tailorInfo(), j = currentJob(), lines = resumeText(), first = j.company.split(" ")[0];
+  return `<div class="scrim right" data-a="closesheet"><aside class="sheet" role="dialog" aria-modal="true" aria-label="Tailored resume preview" data-stop>
+    <div class="row between" style="align-items:flex-start"><div><h2 class="t-heading-28">Tailored for ${esc(first)}</h2><p class="t-body-14 muted" style="margin-top:4px">${t.ch.length} changes · Dec 2 · same layout as your original</p></div><button class="btn ghost sm" data-a="closesheet" aria-label="Close">✕</button></div>
+    <div style="margin-top:16px">${check(S.tailor.hl, "Highlight changes", "hlchanges", "")}</div>
+    <div class="resume-paper" style="margin-top:12px"><h4>Ritika Jossan</h4>${lines.map((l, i) => { const c = t.ch.find((x) => x.line === i); const hl = S.tailor.hl && c && ["accepted", "edited"].includes(chStatus(c)); return `<div class="ln ${hl ? "hl" : ""}">${esc(l)}</div>`; }).join("")}</div>
+    <div class="row" style="margin-top:16px">${btn("Download PDF", { a: "pdfresume", cls: "primary" })}${btn("Download Word", { a: "dlresume" })}${btn("Edit changes", { a: "editchanges" })}</div>
+    <p class="t-body-14 muted" style="margin-top:12px">Saves as “Ritika Jossan – Resume – ${esc(j.company)}” in PDF or Word. Upload this file on the company site.</p></aside></div>`;
+}
+
+/* ---------------- compose (Send from Gmail) ---------------- */
+const allPeople = (jid) => { const j = anyJob(jid); if (!j) return []; const pp = j.live ? liveWay(j) : { know: knowsAt(j), team: D.PEOPLE[jid]?.team || [] }; return [...pp.know, ...pp.team, ...(S.addedPeople[jid] || [])]; };
+function initCompose(j, p) {
+  const first = p.name.split(" ")[0], isApp = S.apps.some((a) => a.id === j.id + "-app");
+  const lead = isApp ? `I just applied for the ${j.title} role.` : `I’m planning to apply for the ${j.title} role.`;
+  // For imported people the file only says you're connected, so the draft claims nothing more.
+  const body = p.imported
+    ? `Hi ${first},\n\n${lead} We’re connected on LinkedIn, and I’d value your view of the team. If it feels right, would you be open to a referral or a short chat?\n\nThanks,\nRitika`
+    : p.degree
+    ? `Hi ${first},\n\n${lead} We worked together at Outline Systems, and I’d value your view of the team. If it feels right, would you be open to a referral or a short chat?\n\nThanks,\nRitika`
+    : `Hi ${first},\n\n${lead} ${j.company}’s ${j.blurb || "work"} is close to my work: at Outline Systems I maintained a shared component library and worked with engineers on accessible interfaces.\n\nI’d love to hear what the team is focused on.\n\nThanks,\nRitika`;
+  return { job: j.id, person: p.id, tab: p.email ? "email" : "linkedin", subject: j.id === "northstar" ? `${j.title} role · accessibility work` : `${j.title} role at ${j.company}`, body, inc: { Portfolio: true, "Case study": false, Resume: false }, liOpened: false };
+}
+function compose(jid, pid) {
+  const j = anyJob(jid), p = allPeople(jid).find((x) => x.id === pid);
+  if (!j && jid && !jobById(jid)) return live.detailView(jid);
+  if (!j || !p) return jobDetail(jid || "northstar");
+  if (!S.compose || S.compose.job !== jid || S.compose.person !== pid) S.compose = initCompose(j, p);
+  const c = S.compose, first = p.name.split(" ")[0], t = tailorInfo(), tailored = (!S.tailor.job || S.tailor.job === jid) && t.state === "done";
+  const home = p.where || "New York", tz = home !== "Seattle" && p.where;
+  const links = [c.inc.Portfolio && "Portfolio: " + S.links[0]?.url, c.inc["Case study"] && "Case study: " + S.links[1]?.url].filter(Boolean);
+  const canEmail = S.gmail && p.email;
+  const li = `${c.body.split("\n\n")[1] || c.body}`.slice(0, 280);
+  return `<div class="wrap" style="max-width:760px"><a class="back t-body-14" data-a="backway" data-v="${jid}" href="#/${jobPath(jid)}">← Your way in</a>
+    <h1 class="t-heading-28" style="margin-top:16px">Message ${esc(p.name)}</h1><p class="t-body-14 muted" style="margin-top:4px"><span class="eyebrow">${esc(p.tag || p.degree || "")}</span> · ${esc(p.title)} · ${esc(j.company)}</p>
+    <div class="segmented" style="margin-top:24px">${[["email", "Email · send from Gmail"], ["linkedin", "LinkedIn · copy and open"]].map(([k, l]) => `<button class="tab ${c.tab === k ? "active" : ""}" data-a="ctab" data-v="${k}">${l}</button>`).join("")}</div>
+    <section class="panel" style="margin-top:16px">
+    ${c.tab === "email" ? `
+      <div class="fieldrow"><span class="eyebrow">From</span><span class="t-body-14">ritika.jossan@example.com · <span class="eyebrow ${S.gmail ? "verified" : "noverify"}">${S.gmail ? "Gmail connected" : "Gmail not connected"}</span></span></div>
+      <div class="fieldrow"><span class="eyebrow">To</span><span class="t-body-14">${p.email ? `${esc(p.email)} · <span class="eyebrow verified">✓ Verified · Hunter ${p.hunter}%</span>` : `<span class="noverify">No verified email for ${esc(first)}. SeekFolio only shows emails it can verify.</span> <button class="link" data-a="ctab" data-v="linkedin">Use LinkedIn instead</button>`}</span></div>
+      <div class="fieldrow"><span class="eyebrow">Subject</span><input class="fieldbox" aria-label="Subject" data-a="csub" data-input value="${esc(c.subject)}"></div>` : `<p class="t-body-14 muted">SeekFolio copies this note and opens LinkedIn in your account. You paste it and send it yourself.</p>`}
+      <div class="eyebrow" style="margin-top:16px">AI draft · You approve <span class="muted">· Based on: your resume + the posting</span></div>
+      <textarea class="fieldbox" style="margin-top:8px" rows="${c.tab === "email" ? 9 : 5}" aria-label="Message" data-a="cbody" data-input>${esc(c.tab === "email" ? c.body : li)}</textarea>
+      ${c.tab === "email" && links.length ? `<p class="t-body-14 muted" style="margin-top:8px">${links.map(esc).join(" · ")}</p>` : ""}
+      <div class="row wrap-row" style="margin-top:12px">${btn("Shorter", { a: "cshort" })}${btn("More formal", { a: "cformal" })}${btn("Ask AI to edit", { a: "askai" })}</div>
+      ${c.tab === "email" ? `<div class="eyebrow" style="margin-top:24px">Include</div><div class="row wrap-row" style="margin-top:8px">${[["Portfolio", "Portfolio"], ["Case study", "Case study"], ["Resume", tailored ? "Tailored resume (PDF)" : "Original resume (PDF)"]].map(([k, l]) => `<button class="chip ${c.inc[k] ? "selected" : ""}" style="height:40px;min-height:40px" data-a="cinc" data-v="${k}">${c.inc[k] ? "✓" : "+"} ${l}</button>`).join("")}</div>` : ""}
+      ${tz && c.tab === "email" ? `<p class="t-body-14 muted" style="margin-top:16px">It’s 7:40 PM in ${esc(home)}. Best time: 9:00 AM their time, tomorrow.</p>` : ""}
+      <div class="row wrap-row" style="margin-top:24px">${c.tab === "email"
+        ? `${btn("Schedule · 9:00 AM ET", { a: "csend", v: "sched", cls: tz ? "primary" : "", dis: !canEmail })}${btn("Send now", { a: "csend", v: "now", cls: tz ? "" : "primary", dis: !canEmail })}${btn("Save draft", { a: "csave", cls: "ghost u" })}`
+        : `${btn("Copy and open LinkedIn ↗", { a: "cli", cls: "primary" })}${c.liOpened ? btn("I sent it", { a: "lisent" }) : ""}${btn("Save draft", { a: "csave", cls: "ghost u" })}`}</div>
+      <p class="t-body-14 muted" style="margin-top:16px">${c.tab === "email" ? "Nothing is sent until you click. It goes from your Gmail and shows in your Sent folder. Replies arrive in your Gmail. SeekFolio never reads them." : "Nothing is sent by SeekFolio. After you send it on LinkedIn, tap “I sent it” so Applied can show it."}</p>
+    </section></div>`;
+}
+
+/* ---------------- onboarding ---------------- */
+const STEPS = ["resume", "check", "rules", "people"];
+function onbShell(step, inner, opts = {}) {
+  const n = STEPS.indexOf(step) + 1;
+  return `<div class="onb"><header class="onb-head"><a class="logo" href="#/welcome"><img src="assets/logo-mark.svg" alt=""><span>Seek<b>Folio</b></span></a>${n ? `<button class="btn ghost u" data-a="finishlater">Save and finish later</button>` : ""}</header>
+    <main class="onb-body ${opts.wide ? "wide" : ""}">${n ? `<div class="eyebrow">Step ${n} of 4${step === "people" ? " · Optional" : ""}</div><div class="stepbar" aria-hidden="true">${STEPS.map((_, i) => `<span class="${i < n ? "on" : ""}"></span>`).join("")}</div>` : ""}${inner}</main></div>`;
+}
+const promises = ["Gmail sends only when you click, and SeekFolio never reads your inbox.", "You approve every resume change. Nothing untrue is added.", "You apply on the company site. SeekFolio never submits for you."];
+function onboarding(step) {
+  const o = S.onb, pf = o.profile;
+  const nav = (back, next, label = "Continue", dis = false) => `<div class="row between" style="margin-top:32px">${btn("Back", { a: "nav", v: back, cls: "ghost" })}${btn(label, { a: "nav", v: next, cls: "primary", dis })}</div>`;
+  if (step === "welcome") return onbShell("welcome", `<div class="eyebrow brand">For tech job seekers</div><h1 class="t-display-40" style="margin-top:12px">Find the right jobs. Apply with your real experience.</h1>
+      <p class="t-body-15 muted" style="margin-top:16px">SeekFolio finds jobs that fit your rules, helps tailor your resume with your own words, and shows who you know.</p>
+      <div style="margin-top:32px;display:flex;flex-direction:column;gap:12px;max-width:360px">${btn("Continue with Google", { a: "nav", v: "onb/resume", cls: "primary" })}${btn("Continue with email", { a: "nav", v: "onb/resume" })}</div>
+      <p class="t-body-14 muted" style="margin-top:12px">Signing in does not connect Gmail. You choose that later, and it is send-only.</p>
+      <div style="margin-top:32px">${promises.map((p) => `<div class="row" style="gap:12px;padding:6px 0"><span class="brand-text">✓</span><span class="t-body-15">${p}</span></div>`).join("")}</div>
+      <p class="t-body-14 muted" style="margin-top:32px">By continuing you agree to the Terms and Privacy policy. · <a class="link" href="#/today">Already have an account? Log in</a></p>`);
+  if (step === "resume") return onbShell("resume", `<h1 class="t-heading-28">Upload your resume</h1><p class="t-body-15 muted" style="margin-top:8px">We read it to fill in your profile. You can fix anything next.</p>
+      <div class="dropzone ${o.file ? "done" : ""}" style="margin-top:24px">${o.file ? `<div class="t-heading-16">✓ ${esc(o.file === "typed" ? "Typed experience" : "Ritika_Jossan_Resume.docx")}</div><p class="t-body-14 muted" style="margin-top:4px">${o.file === "typed" ? "Sample text used in this prototype." : "1 page · parsed as text"}</p>` : `<div class="t-body-15">Drop your resume here</div><p class="t-body-14 muted" style="margin-top:4px">PDF or Word, up to 5 MB</p><div style="margin-top:16px">${btn("Choose file", { a: "onbfile", v: "file", cls: "primary" })}</div>`}</div>
+      <div style="margin-top:12px"><button class="link t-body-14" data-a="onbfile" data-v="typed">Type your experience instead</button></div>${nav("welcome", "onb/check", "Continue", !o.file)}`);
+  if (step === "check") return onbShell("check", `<h1 class="t-heading-28">Is this you?</h1><p class="t-body-15 muted" style="margin-top:8px">We filled this in from your resume. Change anything that’s off.</p>
+      <section class="panel" style="margin-top:24px">${[["name", "Name"], ["title", "Current title"], ["loc", "Location"], ["years", "Years"], ["site", "Portfolio"], ["email", "Email"]].map(([k, l]) => `<div class="fieldrow"><label class="eyebrow" for="pf-${k}">${l}</label><input id="pf-${k}" class="fieldbox" data-a="onbfield" data-k="${k}" data-input value="${esc(pf[k])}"></div>`).join("")}</section>
+      <section class="panel" style="margin-top:16px"><div class="row between"><h2 class="t-heading-16">Skills we found</h2><span class="eyebrow">${o.skills.length} found</span></div><p class="t-body-14 muted" style="margin-top:4px">Only skills from your resume. Remove any that aren’t right.</p>
+        <div class="chip-stack" style="margin-top:12px">${o.skills.map((s) => `<button class="chip selected" data-a="onbskilldel" data-v="${esc(s)}" aria-label="Remove ${esc(s)}">${esc(s)}<span class="x">✕</span></button>`).join("")}</div>
+        <div class="row" style="margin-top:12px;gap:8px"><input class="fieldbox" style="max-width:260px" placeholder="Add a skill you really have" aria-label="Add a skill" data-a="onbnewskill" data-input value="${esc(o.newSkill)}">${btn("+ Add a skill", { a: "onbaddskill" })}</div></section>${nav("onb/resume", "onb/rules", "Looks right, continue")}`);
+  if (step === "rules") { let f = fitFields().split('<div class="divider" style="margin-top:24px;padding-top:16px"><button')[0];
+    f = f.replace('<label class="field-label t-body-14">Salary floor</label>', `<div class="row between t-body-14-m" style="margin-top:16px"><span>Work setup</span></div><div class="row wrap-row" style="gap:16px">${["Remote", "Hybrid", "On-site"].map((k) => check(o.setup[k], k, "onbsetup", k)).join("")}</div><label class="field-label t-body-14">Salary floor</label>`);
+    return onbShell("rules", `<h1 class="t-heading-28">What are you looking for?</h1><p class="t-body-15 muted" style="margin-top:8px">These five rules decide which jobs fit. Job titles decide which jobs appear. You can change them any time.</p><section class="panel" style="margin-top:24px">${f}</section>${nav("onb/check", "onb/people")}`, { wide: true }); }
+  if (step === "people") return onbShell("people", `<h1 class="t-heading-28">People you know</h1><p class="t-body-15 muted" style="margin-top:8px">Import your LinkedIn connections to see who you know at each company. This is optional.</p>
+      <section class="panel" style="margin-top:24px">${[["Open LinkedIn", "Go to Settings → Data privacy → Get a copy of your data."], ["Request Connections", "Choose Connections and request the archive."], ["Download Connections.csv", "LinkedIn emails you a link when it’s ready."]].map(([a, b], i) => `<div class="row" style="gap:12px;padding:8px 0;align-items:flex-start"><span class="dot">${i + 1}</span><div><div class="t-body-14-m">${a}</div><div class="t-body-14 muted">${b}</div></div></div>`).join("")}<div style="margin-top:8px">${btn("Open LinkedIn ↗", { a: "toast", v: "Opens LinkedIn in a new tab (simulated)." })}</div></section>
+      <div class="dropzone ${o.csv ? "done" : ""}" data-drop="csv" style="margin-top:16px">${o.csv ? `<div class="t-heading-16">✓ ${esc(S.conn?.file || "Connections.csv")} · ${connCount()} connections</div><p class="t-body-14 muted" style="margin-top:4px">${S.conn ? "Read in this browser. Nothing is uploaded." : "Sample data in this prototype."}</p><div style="margin-top:12px">${filePick("Choose another file")}</div>` : `<div class="t-body-15">Drop Connections.csv here</div><div style="margin-top:12px">${filePick("Choose file")}</div><div style="margin-top:12px"><button class="link t-body-14" data-a="onbfile" data-v="csv">Use sample data instead</button></div>`}</div>
+      <div class="row between" style="margin-top:32px">${btn("Back", { a: "nav", v: "onb/rules", cls: "ghost" })}<div class="row">${btn("Skip for now", { a: "nav", v: "onb/finding" })}${btn("Continue", { a: "nav", v: "onb/finding", cls: "primary", dis: !o.csv })}</div></div>`);
+  if (step === "finding") { const items = [["Read your resume", ""], ["Set your fit rules", ""], ["Searching 3 job boards", `Checked ${Math.min(ui.prog, 3)} of 3`], ["Checking each posting", ""], ["Looking for people you know", ""]];
+    return onbShell("finding", `<h1 class="t-heading-28">Finding matches…</h1><p class="t-body-15 muted" style="margin-top:8px">This takes a moment. You can leave this page open.</p><section class="panel" style="margin-top:24px">${items.map(([l, sub], i) => `<div class="prog"><span class="dot ${i < ui.prog ? "done" : i === ui.prog ? "now" : ""}">${i < ui.prog ? "✓" : i === ui.prog ? "●" : ""}</span><span class="t-body-15 grow">${l}</span>${i === ui.prog && sub ? `<span class="eyebrow">${sub}</span>` : ""}</div>`).join("")}</section>`); }
+  if (step === "ready") { const news = D.JOBS.filter((j) => j.status === "new"), know = news.filter((j) => wayText(j).startsWith("you know")).length;
+    return onbShell("ready", `<h1 class="t-heading-28">You’re set</h1><p class="t-body-15" style="margin-top:8px">We found ${news.length} matches for you, ${esc(pf.name.split(" ")[0])}. All ${news.length} fit your 5 rules. ${know} of them ${know === 1 ? "has" : "have"} people you know.</p>
+      <div class="stack" style="margin-top:24px">${["kestrel", "tidepool"].map(jobById).map((j) => `<div class="panel"><div class="row" style="gap:16px">${mono(j.mono, j.company)}<div class="grow"><div class="t-heading-16">${esc(j.company)}</div><div class="t-body-14 muted">${esc(j.title)}${wayText(j).startsWith("you know") ? " · " + esc(wayText(j)) : ""}</div></div>${match(j.match)}</div></div>`).join("")}<p class="t-body-14 muted">+ ${news.length - 2} more in your list</p></div>
+      <section class="panel" style="margin-top:24px"><h2 class="t-heading-16">How SeekFolio works with you</h2>${promises.map((p) => `<div class="row" style="gap:12px;padding:6px 0"><span class="brand-text">✓</span><span class="t-body-14">${p}</span></div>`).join("")}</section>
+      <div style="margin-top:32px">${btn("See my matches →", { a: "nav", v: "jobs", cls: "primary" })}</div>`); }
+  return onboarding("welcome");
+}
+
+function confirmModal() {
+  const m = ui.modal;
+  return `<div class="scrim" data-a="closemodal"><div class="modal" role="dialog" aria-modal="true" aria-label="${esc(m.title)}" data-stop><h2 class="t-heading-20">${esc(m.title)}</h2><p class="t-body-15 muted" style="margin-top:12px">${esc(m.body)}</p><div class="row" style="margin-top:24px">${btn(m.ok, { a: m.act, id: m.id, v: m.id, cls: "primary" })}${btn("Cancel", { a: "closemodal", cls: "ghost" })}</div></div></div>`;
+}
+
+function fitSide() {
+  const el = document.querySelector(".job-two .side-fit"); if (!el) return;
+  if (window.innerWidth <= 1100) { el.style.height = ""; return; }
+  const top = Math.max(16, el.getBoundingClientRect().top);
+  el.style.height = Math.max(360, window.innerHeight - top - 16) + "px";
+}
+window.addEventListener("scroll", fitSide, { passive: true }); window.addEventListener("resize", fitSide);
+
+/* ---------------- render ---------------- */
+function render() {
+  const [r, p, p2] = route(); const y = window.scrollY;
+  const onb = r === "welcome" || r === "onb";
+  if (onb && p === "finding" && !ui.findTimer) { ui.prog = 0; ui.findTimer = setInterval(() => { ui.prog++; if (ui.prog >= 6) { clearInterval(ui.findTimer); ui.findTimer = null; if (route()[1] === "finding") go("onb/ready"); } else render(); }, 700); }
+  if (!(onb && p === "finding") && ui.findTimer) { clearInterval(ui.findTimer); ui.findTimer = null; }
+  const cur = { today: "today", jobs: "jobs", job: "jobs", message: "jobs", tailor: "jobs", cover: "jobs", live: "jobs", applied: "applied", app: "applied", profile: "profile" }[r] || "today";
+  const view = { today: today, jobs: () => live.jobsView(), live: () => live.detailView(p), job: () => jobDetail(p), message: () => compose(p, p2), tailor, cover, applied, app: () => appDetail(p), profile: () => profile(p || S.profileTab) }[r] || today;
+  document.getElementById("app").innerHTML = (onb ? onboarding(r === "welcome" ? "welcome" : p || "resume") : header(cur) + `<main class="page">${view()}</main>`)
+    + (ui.modal?.type === "apply" ? applyModal() : ui.modal?.type === "followup" ? followupModal() : ui.modal?.type === "confirm" ? confirmModal() : "")
+    + (ui.sheet?.type === "people" ? peopleSheet() : ui.sheet?.type === "resume" ? resumeSheet() : "")
+    + (ui.toast ? `<div class="toast" role="status">${esc(ui.toast.msg)} ${ui.toast.undo ? `<button class="link" style="color:#fff;margin-left:12px" data-a="undo">Undo</button>` : ""}</div>` : "")
+    + `<button class="demo-btn" data-a="demo" aria-label="Demo controls"><img src="assets/grid.svg" alt=""></button>${ui.demo ? `<div class="panel" style="position:fixed;left:16px;bottom:56px;z-index:11;padding:12px"><div class="eyebrow" style="margin-bottom:8px">Demo controls</div><p class="t-body-14 muted" style="max-width:220px;margin-bottom:8px">Job postings are real. People, resume and history are sample data.</p><div class="stack" style="gap:8px;margin:0">${btn("Replay onboarding", { a: "nav", v: "welcome" })}${btn("Reset demo data", { a: "reset" })}</div></div>` : ""}`;
+  window.scrollTo(0, y); fitSide(); save();
+}
+
+/* ---------------- actions ---------------- */
+const A = {
+  nav: (el) => go(el.dataset.v === "tailor" || el.dataset.v === "cover" ? el.dataset.v : el.dataset.v),
+  fitopen: () => { ui.fitOpen = !ui.fitOpen; render(); },
+  readsopen: () => { ui.readsOpen = !ui.readsOpen; render(); },
+  toast: (el) => toast(el.dataset.v),
+  demo: () => { ui.demo = !ui.demo; render(); },
+  reset: () => { S = fresh(); ui = { modal: null, sheet: null, toast: null, demo: false, prog: 0, findTimer: null }; go("today"); render(); toast("Demo data reset."); },
+  title: (el) => { S.titles[el.dataset.v] = !S.titles[el.dataset.v]; render(); },
+  addtitle: () => toast("Adding custom titles is simulated in this prototype."),
+  addskill: () => toast("New skills come from your resume and the postings you view."),
+  skill: (el) => { S.skills[el.dataset.v] = !S.skills[el.dataset.v]; render(); },
+  more: () => { S.more = !S.more; render(); },
+  moreRule: (el) => { S.moreRules[el.dataset.v] = !S.moreRules[el.dataset.v]; render(); },
+  h1b: () => { S.h1b = !S.h1b; render(); },
+  level: (el) => { S.level = el.value; render(); }, exp: (el) => { S.exp = el.value; render(); }, loc: (el) => { S.loc = el.value; render(); },
+  salary: (el) => { S.salary = el.value; render(); }, auth: (el) => { S.auth = el.value; render(); }, sort: (el) => { S.sort = el.value; render(); },
+  query: (el) => { S.query = el.value; clearTimeout(A.qt); A.qt = setTimeout(() => { render(); const i = document.querySelector("[data-a=query]"); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }, 250); },
+  filter: (el) => { const f = el.dataset.v; if (["Industry", "Company size"].includes(f)) return toast(`The sample jobs have no ${f.toLowerCase()} data.`); S.openFilter = S.openFilter === f ? null : f; render(); },
+  setfilter: (el) => { const [f, o] = el.dataset.v.split("|"); S.filters[f] = o; S.openFilter = null; render(); },
+  jobtab: (el) => { S.tab = el.dataset.v; render(); },
+  openjob: (el) => go("job/" + el.dataset.v),
+  savejob: (el) => { const j = jobById(el.dataset.v); S.jobState[j.id] = jobStatus(j) === "saved" ? "new" : "saved"; render(); },
+  hidejob: (el) => { const j = jobById(el.dataset.v), prev = jobStatus(j); S.jobState[j.id] = "hidden"; A._undo = () => { S.jobState[j.id] = prev; }; toast(`${j.company} hidden.`, true); },
+  undo: () => { A._undo?.(); ui.toast = null; render(); },
+  people: (el) => { const id = el.dataset.id; if (jobById(id)) S.lookups[id] = true; ui.sheet = { type: "people", id, loc: "near", more: false }; render(); },
+  closesheet: () => { ui.sheet = null; render(); },
+  peopleloc: (el) => { ui.sheet.loc = el.dataset.v; render(); },
+  peoplemore: () => { ui.sheet.more = !ui.sheet.more; render(); },
+  addpstart: () => { ui.sheet.adding = true; render(); }, addpcancel: () => { ui.sheet.adding = false; render(); },
+  addpname: (el) => { ui.sheet.nm = el.value; }, addptitle: (el) => { ui.sheet.tt = el.value; },
+  addperson: () => { const sh = ui.sheet, n = (sh.nm || "").trim(); if (!n) return toast("Add a name first."); (S.addedPeople[sh.id] ||= []).push({ id: "add" + Date.now(), ini: n.split(/\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase(), name: n, title: (sh.tt || "").trim() || "Added by you", tag: "ADDED BY YOU", added: true, note: "No email on file. Message them on LinkedIn." }); sh.adding = false; sh.nm = sh.tt = ""; render(); },
+  msg: (el) => { const j = anyJob(el.dataset.id), p = allPeople(j.id).find((x) => x.id === el.dataset.v); S.compose = initCompose(j, p); ui.sheet = null; go(`message/${j.id}/${p.id}`); },
+  backway: (el, e) => { e.preventDefault(); ui.sheet = { type: "people", id: el.dataset.v, loc: "near", more: false }; go(jobPath(el.dataset.v)); render(); },
+  ctab: (el) => { S.compose.tab = el.dataset.v; render(); },
+  csub: (el) => { S.compose.subject = el.value; }, cbody: (el) => { if (S.compose.tab === "email") S.compose.body = el.value; },
+  cinc: (el) => { S.compose.inc[el.dataset.v] = !S.compose.inc[el.dataset.v]; render(); },
+  cshort: () => { const c = S.compose, ps = c.body.split("\n\n"); if (ps.length > 3) c.body = [ps[0], ps[1].split(/(?<=\.) /)[0], ps[ps.length - 1]].join("\n\n"); render(); },
+  cformal: () => { const c = S.compose; c.body = c.body.replace(/^Hi /, "Dear ").replace(/Thanks,/, "Sincerely,"); render(); },
+  csave: () => toast("Draft saved in this browser. Nothing was sent."),
+  csend: (el) => { const c = S.compose, j = anyJob(c.job), p = allPeople(c.job).find((x) => x.id === c.person), sched = el.dataset.v === "sched"; if (!S.gmail || !p.email) return;
+    const extra = [c.inc.Portfolio && "Portfolio: " + S.links[0]?.url, c.inc["Case study"] && "Case study: " + S.links[1]?.url].filter(Boolean).join(" · ");
+    const m = { job: c.job, to: `To ${p.name} · ${p.tag || p.title}`, when: sched ? "Dec 5 · 9:00 AM ET (scheduled)" : "Dec 4", text: (c.body + (extra ? " " + extra : "")).replace(/\n+/g, " "), channel: "Gmail" };
+    S.messages.push(m); S.compose = null; go("job/" + c.job);
+    if (sched) { A._undo = () => { S.messages = S.messages.filter((x) => x !== m); }; toast(`Scheduled to ${p.name} · 9:00 AM ET from your Gmail`, true); } else toast(`Sent to ${p.name} from your Gmail (simulated). You clicked Send.`); },
+  cli: () => { const c = S.compose; navigator.clipboard?.writeText(c.body.split("\n\n")[1] || c.body); c.liOpened = true; toast("Copied. Opening LinkedIn in your account (simulated). Paste it and send it yourself."); },
+  lisent: () => { const c = S.compose, p = allPeople(c.job).find((x) => x.id === c.person); S.messages.push({ job: c.job, to: `To ${p.name} · LinkedIn`, when: "Dec 4", text: (c.body.split("\n\n")[1] || c.body).replace(/\n+/g, " "), channel: "LinkedIn" }); S.compose = null; go(jobPath(c.job)); toast("Logged as sent on LinkedIn."); },
+  viewresume: () => { ui.sheet = { type: "resume" }; render(); },
+  editchanges: () => { ui.sheet = null; go("tailor"); },
+  applywith: (el) => { S.applyWith = el.dataset.v; render(); },
+  closedx: (el) => { S.closedDismissed[el.dataset.v] = true; render(); },
+  showvisa: () => { S.showVisa = !S.showVisa; render(); },
+  loosen: () => { S.salary = D.SALARY[0]; render(); }, alltitles: () => { D.TITLES.forEach((t) => { S.titles[t] = true; }); render(); },
+  editrules: () => { ui.rulesOpen = true; render(); document.querySelector(".rules-panel")?.scrollIntoView({ behavior: "smooth", block: "start" }); },
+  rulestoggle: () => { ui.rulesOpen = !ui.rulesOpen; render(); },
+  gmailtoggle: () => { S.gmail = !S.gmail; render(); }, gmailsend: () => { S.gmailSend = !S.gmailSend; render(); },
+  openver: (el) => { if (el.dataset.v === "northstar") { S.current = "northstar"; go("tailor"); } else toast("Saved version opened (simulated)."); },
+  delver: (el) => { S.versionsDeleted[el.dataset.v] = true; render(); },
+  dldata: () => download("seekfolio-data.json", JSON.stringify(S, null, 2), "application/json"),
+  delask: () => { ui.modal = { type: "confirm", title: "Delete my data?", body: "This clears saved jobs, applications, resume versions and messages stored in this browser. It can’t be undone.", ok: "Delete my data", act: "reset", id: "" }; render(); },
+  onbfile: (el) => { S.onb[el.dataset.v === "csv" ? "csv" : "file"] = el.dataset.v === "csv" ? true : el.dataset.v; render(); },
+  csvfile: (el) => readConnections(el.files[0]),
+  delconn: () => { S.conn = null; S.onb.csv = false; S.compose = null; toast("Imported connections removed."); },
+  allknow: () => { ui.sheet.allKnow = true; render(); },
+  onbfield: (el) => { S.onb.profile[el.dataset.k] = el.value; },
+  onbskilldel: (el) => { S.onb.skills = S.onb.skills.filter((x) => x !== el.dataset.v); render(); },
+  onbnewskill: (el) => { S.onb.newSkill = el.value; },
+  onbaddskill: () => { const v = S.onb.newSkill.trim(); if (v && !S.onb.skills.includes(v)) S.onb.skills.push(v); S.onb.newSkill = ""; render(); },
+  onbsetup: (el) => { S.onb.setup[el.dataset.v] = !S.onb.setup[el.dataset.v]; render(); },
+  finishlater: () => { go("today"); toast("Progress saved. You can finish setup any time."); },
+  apply: () => { if ((tailorInfo().state !== "done" || S.applyWith === "original") && S.prefs.askApply) { ui.modal = { type: "apply" }; render(); } else A.applyanyway(); },
+  modaltailor: () => { ui.modal = null; go("tailor"); },
+  noask: () => { S.prefs.askApply = false; A.applyanyway(); },
+  applyanyway: () => { const j = jobById(S.current); ui.modal = null; if (!S.opened.some((o) => o.id === j.id)) S.opened.push({ id: j.id, company: j.company, title: j.title }); S.jobState[j.id] = "progress"; window.open(`company.html?job=${j.id}`, "_blank", "noopener"); toast(`Opened ${j.company}’s application page (sample). SeekFolio will ask if you applied.`); },
+  closemodal: () => { ui.modal = null; render(); },
+  dismiss: (el) => { const id = el.dataset.v; if (id in S.prompts) S.prompts[id] = false; S.opened = S.opened.filter((o) => o.id !== id); render(); },
+  lumenstatus: (el) => { const a = S.apps.find((x) => x.id === "lumen"); a.status = el.dataset.v; a.timeline.push(["Dec 4", `Marked ${el.dataset.v.toLowerCase()}`]); S.prompts.lumen = false; if (el.dataset.v !== "Rejected") S.week.replies++; if (el.dataset.v === "Interview") S.week.interviews++; render(); },
+  markapplied: (el) => { const id = el.dataset.v, j = jobById(id), o0 = S.opened.find((x) => x.id === id); const co = j ? j.company : o0?.company, ti = j ? j.title : o0?.title || "Product Designer"; ui.modal = { type: "confirm", title: "Mark this job as applied?", body: `We’ll save the resume you used (${co} – ${ti} – ${tailorInfo().state === "done" && (!S.tailor.job || S.tailor.job === id) && S.applyWith === "tailored" ? "tailored" : "original"}) and start counting days. Day 0 is today.`, ok: "Mark applied", act: "confirmmark", id }; render(); },
+  confirmmark: (el) => { ui.modal = null; const id = el.dataset.id || el.dataset.v; const o = S.opened.find((x) => x.id === id); const co = o ? o.company : "Northstar Studio"; S.apps.unshift({ id: id + "-app", mono: co.slice(0, 2).toUpperCase(), title: o ? o.title : "Product Designer", company: co, day: 0, status: "Waiting", resume: tailorInfo().state === "done" && (!S.tailor.job || S.tailor.job === id) && S.applyWith === "tailored" ? `Tailored · ${tailorInfo().ch.length} changes` : "Original", timeline: [["Dec 4", "Applied"]], messages: [] }); S.jobState[id] = "applied"; if (id in S.prompts) S.prompts[id] = false; S.opened = S.opened.filter((x) => x.id !== id); toast(`${co} added to Applied.`); },
+  followup: (el) => { const a = S.apps.find((x) => x.id === el.dataset.id); ui.modal = { type: "followup", id: a.id, text: `Hi there,\n\nI applied for the ${a.title} role at ${a.company} and wanted to follow up. I’d love to hear about the team’s priorities and any next steps.\n\nThanks,\nRitika` }; render(); },
+  fudraft: (el) => { ui.modal.text = el.value; },
+  fusend: () => { const a = S.apps.find((x) => x.id === ui.modal.id); a.messages.push(["Dec 4", `To ${a.company} recruiter`, ui.modal.text.replace(/\n+/g, " ")]); a.timeline.push(["Dec 4", "Follow-up sent from your Gmail (simulated)"]); S.prompts[a.id] = false; ui.modal = null; toast("Follow-up sent from your Gmail (simulated). You clicked Send."); },
+  fucopy: () => { navigator.clipboard?.writeText(ui.modal.text); toast("Copied."); },
+  snooze: (el) => { S.snoozed[el.dataset.id] = true; toast("Snoozed for 3 days."); },
+  letgo: (el) => { const a = S.apps.find((x) => x.id === el.dataset.id); a.status = "No reply"; toast("Moved to No reply."); },
+  openapp: (el) => go("app/" + el.dataset.v),
+  appstatus: (el) => { const a = S.apps.find((x) => x.id === route()[1]); a.status = el.value; a.timeline.push(["Dec 4", `Status changed to ${el.value}`]); render(); },
+  /* tailor */
+  skillhave: (el) => { S.tailor.skills[el.dataset.v] = "have"; render(); }, skillno: (el) => { S.tailor.skills[el.dataset.v] = "no"; render(); },
+  undoskill: (el) => { delete S.tailor.skills[el.dataset.v]; D.CHANGES.filter((c) => c.requires === el.dataset.v).forEach((c) => delete S.tailor.status[c.id]); render(); },
+  accept: (el) => { S.tailor.status[el.dataset.id] = "accepted"; render(); }, reject: (el) => { S.tailor.status[el.dataset.id] = "rejected"; render(); },
+  undochg: (el) => { delete S.tailor.status[el.dataset.id]; render(); },
+  startedit: (el) => { S.tailor.editing = el.dataset.id; render(); }, canceledit: () => { S.tailor.editing = null; render(); },
+  editdraft: (el) => { S.tailor.edits[el.dataset.id] = el.value; },
+  saveedit: (el) => { S.tailor.status[el.dataset.id] = "edited"; S.tailor.editing = null; render(); },
+  askai: () => toast("AI edits are simulated in this prototype. Your own wording always wins."),
+  hlchanges: () => { S.tailor.hl = !S.tailor.hl; render(); },
+  lineedit: (el) => { S.tailor.lineEdits[el.dataset.i] = el.textContent; save(); },
+  dlresume: () => download(resumeName() + ".doc", `<html><body>${resumeHtml()}</body></html>`),
+  pdfresume: () => printDoc(resumeName(), resumeHtml()),
+  /* cover */
+  cover: (el) => { const [k, v] = el.dataset.v.split("|"); S.cover[k] = v; S.cover.edits = {}; S.cover.approved = false; render(); },
+  coverhl: (el) => { S.cover.hl[el.dataset.v] = !S.cover.hl[el.dataset.v]; S.cover.edits = {}; S.cover.approved = false; render(); },
+  coveredit: (el) => { S.cover.edits[el.dataset.k] = el.textContent; save(); },
+  approveletter: () => { S.cover.approved = !S.cover.approved; render(); },
+  copyletter: () => { navigator.clipboard?.writeText(Object.values(coverText()).join("\n\n")); toast("Letter copied."); },
+  dlletter: () => download("Cover_letter_Ritika_Jossan.doc", `<html><body>${Object.values(coverText()).map((l) => `<p>${esc(l)}</p>`).join("")}</body></html>`),
+  pdfletter: () => printDoc("Cover letter – Ritika Jossan", letterHtml()),
+  /* profile */
+  toggleask: () => { S.prefs.askApply = !S.prefs.askApply; render(); },
+  dellink: (el) => { S.links.splice(+el.dataset.v, 1); render(); },
+  addlink: () => { if (!S.addingLink && S.links.length >= 3) return toast("You can keep up to 3 work links."); S.addingLink = !S.addingLink; A._lk = {}; render(); },
+  lklabel: (el) => { (A._lk ||= {}).label = el.value; }, lkurl: (el) => { (A._lk ||= {}).url = el.value; },
+  savelink: () => { const l = A._lk || {}; if (!l.label || !l.url) return toast("Add a label and a URL."); S.links.push({ label: l.label, url: l.url, note: "", def: false }); S.addingLink = false; render(); },
+};
+
+const live = createLive({ resumeBar: liveResume, known: imported, way: liveWay, ava, S: () => S, ui: () => ui, render: () => render(), esc, btn, mono, select, fitFields, toast, go, visaOn, setUndo: (fn) => { A._undo = fn; } });
+Object.assign(A, live.actions);
+
+document.addEventListener("click", (e) => {
+  const el = e.target.closest("[data-a]"); if (!el) { if (S.openFilter) { S.openFilter = null; render(); } return; }
+  if (el.hasAttribute("data-change") || el.hasAttribute("data-input")) return;
+  if (el.classList.contains("scrim") && e.target.closest("[data-stop]")) return;
+  A[el.dataset.a]?.(el, e);
+});
+document.addEventListener("change", (e) => { const el = e.target.closest("[data-change]"); if (el) A[el.dataset.a]?.(el, e); });
+document.addEventListener("input", (e) => { const el = e.target.closest("[data-input]"); if (el) A[el.dataset.a]?.(el, e); });
+document.addEventListener("dragover", (e) => { if (e.target.closest("[data-drop]")) e.preventDefault(); });
+document.addEventListener("drop", (e) => { if (e.target.closest("[data-drop]")) { e.preventDefault(); readConnections(e.dataTransfer.files[0]); } });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && (ui.modal || ui.sheet)) { ui.modal = null; ui.sheet = null; render(); } });
+window.addEventListener("hashchange", () => { window.scrollTo(0, 0); S.openFilter = null; if (!location.hash.startsWith("#/message")) { /* keep sheet only when returning to the job */ } render(); });
+if (!location.hash) location.hash = "#/today";
+render();

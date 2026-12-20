@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+#
+# SeekFolio pre-commit hook: the unit tests must pass before anything is
+# committed. Installed to .git/hooks/pre-commit (git hooks are not themselves
+# version-controlled, so the canonical copy lives here).
+#
+# Install with: make hooks
+# Bypass only with a deliberate: git commit --no-verify
+
+set -euo pipefail
+
+REPO_ROOT="$(git rev-parse --show-toplevel)"
+cd "$REPO_ROOT"
+
+echo "pre-commit: running make check ..."
+if ! make check; then
+    echo >&2
+    echo "pre-commit: FAILED — unit tests did not pass, commit aborted." >&2
+    echo "pre-commit: fix the tests, or bypass deliberately with --no-verify." >&2
+    exit 1
+fi
+
+echo "pre-commit: ok"

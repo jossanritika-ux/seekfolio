@@ -1,0 +1,28 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "seekfolio",
+      "runtimeExecutable": "python3",
+      "runtimeArgs": [
+        "-B",
+        "seekfolio-prototype/server.py"
+      ],
+      "port": 5173
+    },
+    {
+      "name": "seekfolio-site",
+      "runtimeExecutable": "python3",
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "5180",
+        "--bind",
+        "127.0.0.1",
+        "--directory",
+        "seekfolio-site"
+      ],
+      "port": 5180
+    }
+  ]
+}
