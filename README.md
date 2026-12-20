@@ -221,11 +221,16 @@ the migrations on startup.
 ```bash
 # Example: PostgreSQL via Docker. Runs from anywhere — no repo files involved.
 docker run -d --name seekfolio-db \
+  -v seekfolio-pgdata:/var/lib/postgresql/data \
   -e POSTGRES_DB=seekfolio \
   -e POSTGRES_USER=seekfolio \
   -e POSTGRES_PASSWORD=<choose-one> \
   -p 5432:5432 postgres:17
 ```
+
+The `-v seekfolio-pgdata:...` flag keeps the data in a **named Docker volume**, so it
+survives `docker rm -f seekfolio-db` (re-running the command above re-attaches it).
+Without it Docker creates an anonymous volume that is easy to lose.
 
 Set these to match whatever database you created. The application reads them as
 environment variables; the defaults apply when a variable is unset and suit local
