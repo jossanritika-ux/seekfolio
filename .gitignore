@@ -34,3 +34,6 @@ tools/proxy-ca.pem
 
 # Output of make probe-boards
 tools/out/
+
+# local database dumps (contain job data; never committed)
+db-backups/

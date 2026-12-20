@@ -32,7 +32,7 @@ MVN := MAVEN_OPTS="$(MAVEN_TLS) $$MAVEN_OPTS" ./mvnw
 # (empty on a normal network, where no truststore exists).
 RUN_TLS := $(if $(MAVEN_TLS),-Dspring-boot.run.jvmArguments="$(MAVEN_TLS)")
 
-.PHONY: check verify audit run crawl trust hooks hooks-test goldens record-fixtures probe-boards clean
+.PHONY: check verify audit run crawl trust hooks hooks-test goldens record-fixtures probe-boards db-backup db-restore clean
 
 ## check: unit tests and the hook tests — fast, no Docker required, no secrets loaded
 check: hooks-test
@@ -57,6 +57,14 @@ run:
 ## crawl: run ONE crawl against the configured database, then exit (0 unless the crawl could not run). Loads .env. Reaches the real job boards; this is what an external scheduler runs every 6 hours (README, "Scheduling the crawl")
 crawl:
 	@$(LOAD_ENV) cd $(API_DIR) && SEEKFOLIO_MODE=crawl $(MVN) -q $(RUN_TLS) spring-boot:run
+
+## db-backup: dump the local database to db-backups/ (this Mac's disk, outside the Docker VM; newest 10 kept). Needs the seekfolio-db container running
+db-backup:
+	./tools/db-backup.sh
+
+## db-restore: recreate the seekfolio-db container if missing and load the newest dump (or FILE=db-backups/x.dump); refuses a non-empty database unless FORCE=1
+db-restore:
+	./tools/db-restore.sh $(FILE)
 
 ## trust: build the local Java truststore for TLS-intercepting networks
 trust:

@@ -233,6 +233,16 @@ The `-v seekfolio-pgdata:...` flag keeps the data in a **named Docker volume**, 
 survives `docker rm -f seekfolio-db` (re-running the command above re-attaches it).
 Without it Docker creates an anonymous volume that is easy to lose.
 
+**A named volume still lives inside the Docker VM**, and a Rancher Desktop update can
+recreate that VM and delete it (this happened on 2026-12-20). So keep dumps on the Mac's
+own disk:
+
+```bash
+make db-backup              # writes db-backups/seekfolio-<time>.dump (git-ignored; newest 10 kept)
+make db-restore             # recreates the container on seekfolio-pgdata if missing, loads the newest dump
+make db-restore FILE=db-backups/x.dump FORCE=1   # a specific dump, overwriting a non-empty database
+```
+
 Set these to match whatever database you created. The application reads them as
 environment variables; the defaults apply when a variable is unset and suit local
 development only. Put the password in `./.env` at the repo root — see
