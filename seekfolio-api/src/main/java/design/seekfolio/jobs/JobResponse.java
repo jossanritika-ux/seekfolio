@@ -11,7 +11,8 @@ import com.fasterxml.jackson.annotation.JsonInclude.Include;
 
 /**
  * The wire shape of {@code GET /api/jobs} (spec §4.1): what {@code live.js} consumes, plus the
- * additive {@code pay} and {@code country}. A field that has no value is {@code null}, never absent,
+ * additive {@code pay}, {@code country} and {@code logoDomain} (the company's website host, from the
+ * board's configuration). A field that has no value is {@code null}, never absent,
  * and nothing outside this list (raw payloads, hashes, source ids, {@code closedAt}) is exposed.
  */
 @JsonInclude(Include.ALWAYS)
@@ -35,9 +36,10 @@ public record JobResponse(
             String url,
             String text,
             LegacySalary salary,
-            Pay pay) {
+            Pay pay,
+            String logoDomain) {
 
-        static Item from(Job job) {
+        static Item from(Job job, String logoDomain) {
             Salary pay = job.salary();
             boolean yearlyDollars = pay != null && "USD".equals(pay.currency()) && pay.period() == PayPeriod.YEAR;
             return new Item(
@@ -45,7 +47,8 @@ public record JobResponse(
                     job.country(), posted(job), job.postedPrecision() == null ? null : job.postedPrecision().name(),
                     job.url(), job.descriptionText(),
                     yearlyDollars ? new LegacySalary(amount(pay.min()), amount(pay.max())) : null,
-                    pay == null ? null : new Pay(amount(pay.min()), amount(pay.max()), pay.currency(), pay.period().name()));
+                    pay == null ? null : new Pay(amount(pay.min()), amount(pay.max()), pay.currency(), pay.period().name()),
+                    logoDomain);
         }
 
         /** A date-only source is sent as {@code YYYY-MM-DD}, which is what live.js tests for; otherwise an instant. */

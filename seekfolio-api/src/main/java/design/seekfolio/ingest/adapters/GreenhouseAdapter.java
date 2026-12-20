@@ -11,6 +11,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import design.seekfolio.ingest.Board;
 import design.seekfolio.ingest.BoardResult;
 import design.seekfolio.ingest.HtmlToText;
+import design.seekfolio.ingest.JobFamilies;
 import design.seekfolio.ingest.KnownPosting;
 import design.seekfolio.ingest.KnownPostings;
 import design.seekfolio.ingest.PoliteHttpClient;
@@ -23,7 +24,7 @@ import static design.seekfolio.ingest.adapters.Payloads.*;
 
 /**
  * {@code SOURCES.greenhouse} in live.js: the board list, then one detail request per posting
- * that is a design role or one of up to 15 fresh others. A detail request is skipped when the
+ * whose title fits an enabled job family. A detail request is skipped when the
  * list's {@code updated_at} equals the stored one: nothing changed, so there is nothing to read.
  * Every URL is built from the board token and a validated numeric-or-slug id.
  */
@@ -35,10 +36,17 @@ public final class GreenhouseAdapter implements SourceAdapter {
 
     private final PoliteHttpClient http;
     private final Clock clock;
+    private final JobFamilies families;
 
+    /** With the pre-families rule ({@link JobFamilies#legacy()}), which the parity tests rely on. */
     public GreenhouseAdapter(PoliteHttpClient http, Clock clock) {
+        this(http, clock, JobFamilies.legacy());
+    }
+
+    public GreenhouseAdapter(PoliteHttpClient http, Clock clock, JobFamilies families) {
         this.http = http;
         this.clock = clock;
+        this.families = families;
     }
 
     @Override
@@ -56,10 +64,12 @@ public final class GreenhouseAdapter implements SourceAdapter {
         List<JsonNode> all = postingArray(doc.get("jobs"), root);
         Instant now = clock.instant();
 
-        List<JsonNode> chosen = new ArrayList<>(all.stream().filter(j -> isDesign(text(j, "title"))).toList());
-        chosen.addAll(all.stream()
-                .filter(j -> !isDesign(text(j, "title")) && fresh(instant(text(j, "first_published")), now))
-                .limit(FRESH_NON_DESIGN_LIMIT).toList());
+        List<JsonNode> chosen = new ArrayList<>(all.stream().filter(j -> families.matches(text(j, "title"))).toList());
+        if (families.legacyFreshExtras()) {
+            chosen.addAll(all.stream()
+                    .filter(j -> !families.matches(text(j, "title")) && fresh(instant(text(j, "first_published")), now))
+                    .limit(FRESH_NON_DESIGN_LIMIT).toList());
+        }
 
         List<RawPosting> postings = new ArrayList<>();
         List<String> unchanged = new ArrayList<>();

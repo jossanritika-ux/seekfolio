@@ -9,6 +9,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import design.seekfolio.ingest.Board;
 import design.seekfolio.ingest.BoardResult;
 import design.seekfolio.ingest.CountryResolver;
+import design.seekfolio.ingest.JobFamilies;
 import design.seekfolio.ingest.KnownPostings;
 import design.seekfolio.ingest.PoliteHttpClient;
 import design.seekfolio.ingest.RawPosting;
@@ -24,10 +25,17 @@ public final class AshbyAdapter implements SourceAdapter {
 
     private final PoliteHttpClient http;
     private final Clock clock;
+    private final JobFamilies families;
 
+    /** With the pre-families rule ({@link JobFamilies#legacy()}), which the parity tests rely on. */
     public AshbyAdapter(PoliteHttpClient http, Clock clock) {
+        this(http, clock, JobFamilies.legacy());
+    }
+
+    public AshbyAdapter(PoliteHttpClient http, Clock clock, JobFamilies families) {
         this.http = http;
         this.clock = clock;
+        this.families = families;
     }
 
     @Override
@@ -48,7 +56,9 @@ public final class AshbyAdapter implements SourceAdapter {
         for (JsonNode j : jobs) {
             JsonNode listed = j.get("isListed");
             boolean unlisted = listed != null && listed.isBoolean() && !listed.asBoolean();
-            if (unlisted || !(isDesign(text(j, "title")) || fresh(instant(text(j, "publishedAt")), now))) {
+            boolean wanted = families.matches(text(j, "title"))
+                    || (families.legacyFreshExtras() && fresh(instant(text(j, "publishedAt")), now));
+            if (unlisted || !wanted) {
                 continue;
             }
             String id = idText(j, "id");

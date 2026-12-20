@@ -2,6 +2,8 @@ package design.seekfolio.ingest;
 
 import java.time.Duration;
 import java.util.List;
+import java.util.regex.Pattern;
+import java.util.regex.PatternSyntaxException;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.bind.ConstructorBinding;
@@ -17,10 +19,14 @@ import org.springframework.util.unit.DataSize;
  * @param http                limits of the polite HTTP client
  * @param schedule            the scheduled crawl
  * @param closure             when a vanished posting is closed
+ * @param families            which job titles are kept; a posting is kept when it fits any enabled family
+ * @param legacyFreshExtras   the pre-families rule: also keep postings of any title that are under 24 hours
+ *                            old (up to 15 per Greenhouse board). Off; it exists so the parity tests that
+ *                            were captured from live.js can still run it
  */
 @ConfigurationProperties("seekfolio.ingest")
 public record IngestProperties(List<Board> boards, Integer maxPostingsPerBoard, Integer workdayRefreshDays,
-        Http http, Schedule schedule, Closure closure) {
+        Http http, Schedule schedule, Closure closure, Families families, Boolean legacyFreshExtras) {
 
     @ConstructorBinding
     public IngestProperties {
@@ -30,6 +36,14 @@ public record IngestProperties(List<Board> boards, Integer maxPostingsPerBoard, 
         http = http == null ? new Http(null, null, null, null, null, null, null, null, null, null, null, null, null, null, null) : http;
         schedule = schedule == null ? new Schedule(null, null, null, null) : schedule;
         closure = closure == null ? new Closure(null, null) : closure;
+        families = families == null ? Families.designOnly() : families;
+        legacyFreshExtras = legacyFreshExtras != null && legacyFreshExtras;
+    }
+
+    /** The default families and no fresh extras. */
+    public IngestProperties(List<Board> boards, Integer maxPostingsPerBoard, Integer workdayRefreshDays, Http http,
+            Schedule schedule, Closure closure) {
+        this(boards, maxPostingsPerBoard, workdayRefreshDays, http, schedule, closure, null, null);
     }
 
     /** Every closure limit takes its default. */
@@ -41,6 +55,69 @@ public record IngestProperties(List<Board> boards, Integer maxPostingsPerBoard, 
     /** Only the boards; every limit takes its default. */
     public IngestProperties(List<Board> boards) {
         this(boards, null, null, null, null, null);
+    }
+
+    /**
+     * The job families ({@code seekfolio.ingest.families.*}). Absent altogether, only the design
+     * family is on, with the rule live.js has always used; the shipped application.yml turns all
+     * four on. A family missing from the configuration is off.
+     */
+    public record Families(Family design, Family tech, Family sales, Family marketing) {
+
+        public Families {
+            design = validated("design", design);
+            tech = validated("tech", tech);
+            sales = validated("sales", sales);
+            marketing = validated("marketing", marketing);
+        }
+
+        /** Only design, as live.js's {@code isDesign} reads it. */
+        static Families designOnly() {
+            return new Families(new Family(true, List.of("design"), List.of(
+                    "engineer|instructional|learning design|recruiter|program manager|chip|silicon|asic|physical|mechanical|electrical")),
+                    null, null, null);
+        }
+
+        private static Family validated(String name, Family family) {
+            Family f = family == null ? new Family(false, null, null) : family;
+            f.validate(name);
+            return f;
+        }
+    }
+
+    /**
+     * One family of job titles.
+     *
+     * @param enabled whether a posting can be kept because of this family
+     * @param include case-insensitive regular expressions; a title containing a match of any of them fits
+     * @param exclude case-insensitive regular expressions; a title containing a match of any of them does not
+     *                fit, even when it matches an include
+     */
+    public record Family(Boolean enabled, List<String> include, List<String> exclude) {
+
+        public Family {
+            enabled = enabled != null && enabled;
+            include = include == null ? List.of() : List.copyOf(include);
+            exclude = exclude == null ? List.of() : List.copyOf(exclude);
+        }
+
+        /** Fails with the family and the position of the bad expression; the expression itself is not echoed. */
+        private void validate(String name) {
+            check(name, "include", include);
+            check(name, "exclude", exclude);
+        }
+
+        private static void check(String name, String list, List<String> patterns) {
+            for (int i = 0; i < patterns.size(); i++) {
+                try {
+                    Pattern.compile(patterns.get(i), Pattern.CASE_INSENSITIVE);
+                } catch (PatternSyntaxException | NullPointerException e) {
+                    String why = e instanceof PatternSyntaxException p ? ": " + p.getDescription() : "";
+                    throw new IllegalArgumentException("seekfolio.ingest.families." + name + "." + list + "[" + i
+                            + "] is not a valid regular expression" + why);
+                }
+            }
+        }
     }
 
     /**
