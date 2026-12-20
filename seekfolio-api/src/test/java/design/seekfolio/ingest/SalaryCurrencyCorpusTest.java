@@ -229,6 +229,8 @@ class SalaryCurrencyCorpusTest {
                 c("$100,000 - $120,000 US citizens only", "CA", "USD YEAR 100000 120000"),
                 c("$100,000 - $120,000 in US dollars per year", "CA", "USD YEAR 100000 120000"),
                 c("$100,000 - $120,000 CAD (US)", null, "CAD YEAR 100000 120000"),
+                c("£100,000 - £120,000 in United States dollars", null, "-"),
+                c("£100,000 - £120,000 in Canadian dollars", null, "-"),
                 // unchanged from before
                 c("$100,000 - $150,000", null, "USD YEAR 100000 150000"),
                 c("£90,000 - £110,000", null, "GBP YEAR 90000 110000"),
