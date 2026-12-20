@@ -59,6 +59,19 @@ globalThis.fetch = async (url) => {
 // Import after the shims are in place. SOURCES is exported from live.js for this script (the
 // export is removed again together with SOURCES when the Java backend replaces it).
 const { SOURCES, BOARDS } = await import(pathToFileURL(path.join(ROOT, "seekfolio-site/live.js")).href);
+
+// The browser computes `foreign` at fit time (live.js: `(job.foreign || ABROAD.test(loc)) && !US.test(loc)`),
+// so SOURCES output does not carry it. Load the real ABROAD and US literals out of live.js's own
+// source text so the golden uses the frontend's regexes, never a copy that could drift.
+const liveSource = await readFile(path.join(ROOT, "seekfolio-site/live.js"), "utf8");
+const literal = (name) => {
+  const m = liveSource.match(new RegExp(`^const ${name} = (/.+/[a-z]*);$`, "m"));
+  if (!m) throw new Error(`live.js: could not find the \`const ${name} = /.../;\` literal`);
+  return new Function("return " + m[1])();
+};
+const ABROAD = literal("ABROAD");
+const US = literal("US");
+const foreignOf = (loc) => ABROAD.test(loc) && !US.test(loc);
 const companyOf = (src, token) => BOARDS.find((b) => b[0] === src && b[1] === token)?.[2] ?? token;
 
 // One board per raw file: greenhouse-<token>-list.json, ashby-<token>.json, lever-<token>.json.
@@ -74,7 +87,8 @@ for (const f of files) {
 await rm(GOLDEN, { recursive: true, force: true });
 await mkdir(GOLDEN, { recursive: true });
 for (const [src, token] of boards) {
-  const jobs = await SOURCES[src](token, companyOf(src, token));
+  const jobs = (await SOURCES[src](token, companyOf(src, token)))
+    .map((j) => ({ ...j, foreign: foreignOf(j.location) }));
   await writeFile(path.join(GOLDEN, `normalized-${src}-${token}.json`), JSON.stringify(jobs, null, 2) + "\n");
   console.log(`${src}-${token}: ${jobs.length} job(s)`);
 }

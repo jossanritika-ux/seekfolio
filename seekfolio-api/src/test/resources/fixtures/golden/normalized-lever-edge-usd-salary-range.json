@@ -11,6 +11,7 @@
     "salary": {
       "min": 120000,
       "max": 150000
-    }
+    },
+    "foreign": false
   }
 ]

@@ -27,6 +27,7 @@
         <testcontainers.version>1.21.4</testcontainers.version>
         <wiremock.version>3.13.3</wiremock.version>
         <archunit.version>1.5.1</archunit.version>
+        <jsoup.version>1.24.1</jsoup.version>
     </properties>
 
     <dependencies>
@@ -55,6 +56,12 @@
             <groupId>org.postgresql</groupId>
             <artifactId>postgresql</artifactId>
             <scope>runtime</scope>
+        </dependency>
+        <!-- HTML to text for posting descriptions; see HtmlToText. -->
+        <dependency>
+            <groupId>org.jsoup</groupId>
+            <artifactId>jsoup</artifactId>
+            <version>${jsoup.version}</version>
         </dependency>
 
         <dependency>

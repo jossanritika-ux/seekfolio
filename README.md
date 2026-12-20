@@ -203,6 +203,9 @@ Most are the latest stable release. Two are held back deliberately:
 Testcontainers 1.21.4 happens to be both the BOM's version and the latest stable.
 `wiremock-standalone` is pinned to 3.13.3, the latest release that is not a beta.
 
+jsoup 1.24.1 (the latest 1.x) parses posting HTML to plain text in
+`ingest/HtmlToText`. It is pinned exactly; the Spring Boot BOM does not manage it.
+
 ---
 
 ## Fixtures and goldens
