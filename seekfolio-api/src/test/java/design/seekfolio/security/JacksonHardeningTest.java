@@ -150,15 +150,29 @@ class JacksonHardeningTest {
     }
 
     @Test
-    void theDocumentLimitIsNotBelowTheHttpResponseCap() {
+    void theDocumentLimitIsNotBelowEitherHttpResponseCap() {
         YamlPropertiesFactoryBean yaml = new YamlPropertiesFactoryBean();
         yaml.setResources(new ClassPathResource("application.yml"));
         Properties properties = yaml.getObject();
-        DataSize cap = DataSize.parse(properties.getProperty("seekfolio.ingest.http.max-response-size"));
+        DataSize list = DataSize.parse(properties.getProperty("seekfolio.ingest.http.max-list-response-size"));
+        DataSize detail = DataSize.parse(properties.getProperty("seekfolio.ingest.http.max-detail-response-size"));
 
+        assertThat(list).as("the list cap is the larger one").isGreaterThan(detail);
         assertThat(JacksonConfig.MAX_DOCUMENT_LENGTH)
                 .as("a body the client accepts must be a document the mapper accepts")
-                .isGreaterThanOrEqualTo(cap.toBytes());
+                .isGreaterThanOrEqualTo(list.toBytes());
+        assertThat(JacksonConfig.MAX_DOCUMENT_LENGTH).isGreaterThanOrEqualTo(detail.toBytes());
+    }
+
+    @Test
+    void aValidDocumentAsLargeAsTheListCapIsAccepted() throws Exception {
+        // Many short strings: a list document the size of the largest response the client lets through.
+        String piece = "\"" + "x".repeat(1_000) + "\",";
+        long listCap = 32L * 1024 * 1024;
+        String doc = "[" + piece.repeat((int) (listCap / piece.length())) + "1]";
+
+        assertThat((long) doc.length()).isGreaterThan(listCap - piece.length()).isLessThanOrEqualTo(listCap);
+        assertThat(MAPPER.readTree(doc).size()).isGreaterThan(30_000);
     }
 
     // ---- one mapper everywhere --------------------------------------------------------------

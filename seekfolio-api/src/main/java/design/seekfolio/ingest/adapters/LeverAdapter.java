@@ -40,7 +40,8 @@ public final class LeverAdapter implements SourceAdapter {
             throw new IllegalArgumentException("not a lever board");
         }
         String url = "https://api.lever.co/v0/postings/" + board.token() + "?mode=json";
-        List<JsonNode> jobs = postingArray(getBoardDocument(http, url), url);
+        BoardDocument document = getBoardDocument(http, url);
+        List<JsonNode> jobs = postingArray(document.root(), url);
         Instant now = clock.instant();
         List<RawPosting> postings = new ArrayList<>();
         for (JsonNode j : jobs) {
@@ -63,7 +64,7 @@ public final class LeverAdapter implements SourceAdapter {
                     location == null ? "" : location, workplace, created == null ? null : Long.toString(created),
                     hostedUrl, plainText(j), null, pay(j), null, text(j, "country"), rawPayload(j)));
         }
-        return new BoardResult(board, postings, List.of(), List.of());
+        return new BoardResult(board, postings, List.of(), List.of(), document.bytes());
     }
 
     /** live.js: the plain description, each list as {@code text\n} plus its converted content, then the additional text. */

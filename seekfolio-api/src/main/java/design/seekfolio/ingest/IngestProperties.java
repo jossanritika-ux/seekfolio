@@ -27,7 +27,7 @@ public record IngestProperties(List<Board> boards, Integer maxPostingsPerBoard, 
         boards = boards == null ? List.of() : List.copyOf(boards);
         maxPostingsPerBoard = positive(maxPostingsPerBoard, 2000);
         workdayRefreshDays = positive(workdayRefreshDays, 7);
-        http = http == null ? new Http(null, null, null, null, null, null, null, null, null, null, null, null, null) : http;
+        http = http == null ? new Http(null, null, null, null, null, null, null, null, null, null, null, null, null, null, null) : http;
         schedule = schedule == null ? new Schedule(null, null, null, null) : schedule;
         closure = closure == null ? new Closure(null, null) : closure;
     }
@@ -48,7 +48,13 @@ public record IngestProperties(List<Board> boards, Integer maxPostingsPerBoard, 
      *
      * @param connectTimeout          TCP connect, per attempt
      * @param totalTimeout            connect, handshake, request and the whole response, per attempt
-     * @param maxResponseSize         a longer body is abandoned while it is being read
+     * @param maxListResponseSize     the longest answer to a board's list request; a longer body is
+     *                                abandoned while it is being read. Ashby and Lever lists carry
+     *                                every posting's full text (OpenAI measured 14.9 MB)
+     * @param maxDetailResponseSize   the longest answer to any other request (a posting's detail,
+     *                                robots.txt, Hunter), abandoned the same way
+     * @param sizeWarningRatio        a board whose list is larger than this share of
+     *                                {@code maxListResponseSize} is flagged {@code nearCap}, in (0, 1]
      * @param requestsPerSecond       sustained rate to one host (token bucket refill)
      * @param burst                   bucket size: requests to one host allowed back to back
      * @param maxRetries              retries after a 429 or 5xx answer
@@ -60,15 +66,18 @@ public record IngestProperties(List<Board> boards, Integer maxPostingsPerBoard, 
      * @param robotsTtl               how long a read robots.txt is trusted
      * @param robotsFailureTtl        how long a host whose robots.txt could not be read is treated as disallowed
      */
-    public record Http(Duration connectTimeout, Duration totalTimeout, DataSize maxResponseSize,
-            Double requestsPerSecond, Integer burst, Integer maxRetries, Duration backoffBase,
+    public record Http(Duration connectTimeout, Duration totalTimeout, DataSize maxListResponseSize,
+            DataSize maxDetailResponseSize, Double sizeWarningRatio, Double requestsPerSecond, Integer burst, Integer maxRetries, Duration backoffBase,
             Duration retryAfterCap, Integer circuitFailureThreshold, Duration circuitOpenFor,
             Integer maxRedirects, Duration robotsTtl, Duration robotsFailureTtl) {
 
         public Http {
             connectTimeout = orDefault(connectTimeout, Duration.ofSeconds(5));
             totalTimeout = orDefault(totalTimeout, Duration.ofSeconds(20));
-            maxResponseSize = maxResponseSize == null ? DataSize.ofMegabytes(5) : maxResponseSize;
+            maxListResponseSize = positiveSize(maxListResponseSize, DataSize.ofMegabytes(32));
+            maxDetailResponseSize = positiveSize(maxDetailResponseSize, DataSize.ofMegabytes(2));
+            sizeWarningRatio = sizeWarningRatio == null || !(sizeWarningRatio > 0 && sizeWarningRatio <= 1)
+                    ? 0.5 : sizeWarningRatio;
             requestsPerSecond = requestsPerSecond == null || requestsPerSecond <= 0 ? 2.0 : requestsPerSecond;
             burst = positive(burst, 2);
             maxRetries = maxRetries == null || maxRetries < 0 ? 3 : maxRetries;
@@ -119,6 +128,10 @@ public record IngestProperties(List<Board> boards, Integer maxPostingsPerBoard, 
 
     private static int positive(Integer value, int fallback) {
         return value == null || value <= 0 ? fallback : value;
+    }
+
+    private static DataSize positiveSize(DataSize value, DataSize fallback) {
+        return value == null || value.toBytes() <= 0 ? fallback : value;
     }
 
     private static Duration orDefault(Duration value, Duration fallback) {

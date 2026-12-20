@@ -20,6 +20,7 @@ import org.springframework.test.web.servlet.MockMvc;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 
@@ -55,7 +56,7 @@ class ConfiguredLoggingTest {
 
     @Test
     void aHunterAnswerServedToTheCallerIsNotInTheLogsEvenAtDebug() throws Exception {
-        when(http.getBody(anyString())).thenReturn("{\"data\":{\"emails\":[{\"value\":\"" + EMAIL + "\","
+        when(http.getBody(anyString(), eq(PoliteHttpClient.ResponseKind.DETAIL))).thenReturn("{\"data\":{\"emails\":[{\"value\":\"" + EMAIL + "\","
                 + "\"type\":\"personal\",\"first_name\":\"Canary\",\"last_name\":\"Personname\","
                 + "\"position\":\"Head of Design\",\"verification\":{\"status\":\"valid\"}}]}}");
 

@@ -1,5 +1,6 @@
 package design.seekfolio.ingest.adapters;
 
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -12,6 +13,7 @@ import design.seekfolio.ingest.BoardResult;
 import design.seekfolio.ingest.KnownPosting;
 import design.seekfolio.ingest.KnownPostings;
 import design.seekfolio.ingest.Normalizer;
+import design.seekfolio.ingest.PoliteHttpClient;
 import design.seekfolio.ingest.RawPosting;
 import design.seekfolio.ingest.SourceUnavailableException;
 import design.seekfolio.jobs.Job;
@@ -65,6 +67,22 @@ class WorkdayAdapterTest {
 
     private static List<String> gets(StubHttp http) {
         return http.requests().stream().filter(u -> !u.equals(LIST)).toList();
+    }
+
+    @Test
+    void listPostsUseTheListCapDetailsTheDetailCapAndTheLargestListPageIsReported() {
+        String path = "/job/Seattle-WA/Product-Designer_R-1";
+        String big = "{\"padding\":\"" + "x".repeat(500) + "\"," + page(entry("Product Designer", path)).substring(1);
+        StubHttp http = StubHttp.empty()
+                .servePost(LIST, body -> body.contains("product designer") ? big : page())
+                .serve(detailUrl(path), detail("R-1", "Product Designer", "https://jobs.example/R-1"));
+
+        BoardResult result = fetch(http);
+
+        assertThat(result.postings()).hasSize(1);
+        assertThat(http.kinds()).containsEntry(LIST, PoliteHttpClient.ResponseKind.LIST)
+                .containsEntry(detailUrl(path), PoliteHttpClient.ResponseKind.DETAIL);
+        assertThat(result.listBytes()).isEqualTo(big.getBytes(StandardCharsets.UTF_8).length);
     }
 
     @Test

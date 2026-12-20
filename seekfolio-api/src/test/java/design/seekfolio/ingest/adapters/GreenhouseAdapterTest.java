@@ -1,6 +1,7 @@
 package design.seekfolio.ingest.adapters;
 
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -12,6 +13,7 @@ import design.seekfolio.ingest.Board;
 import design.seekfolio.ingest.BoardResult;
 import design.seekfolio.ingest.KnownPosting;
 import design.seekfolio.ingest.KnownPostings;
+import design.seekfolio.ingest.PoliteHttpClient;
 import design.seekfolio.ingest.RawPosting;
 import design.seekfolio.ingest.SourceUnavailableException;
 import design.seekfolio.jobs.PayPeriod;
@@ -57,6 +59,19 @@ class GreenhouseAdapterTest {
 
     private static BoardResult fetch(StubHttp http, KnownPostings known) {
         return new GreenhouseAdapter(http, RawFixtures.CLOCK).fetch(ACME, known);
+    }
+
+    @Test
+    void theListUsesTheListCapTheDetailsUseTheDetailCapAndOnlyTheListSizeIsReported() {
+        String list = list(entry("1", "Product Designer", OLD, OLD));
+        StubHttp http = StubHttp.empty().serve(ROOT, list).serve(detailUrl("1"), detail("1", "Product Designer", "https://j/1"));
+
+        BoardResult result = fetch(http);
+
+        assertThat(result.postings()).hasSize(1);
+        assertThat(http.kinds()).containsEntry(ROOT, PoliteHttpClient.ResponseKind.LIST)
+                .containsEntry(detailUrl("1"), PoliteHttpClient.ResponseKind.DETAIL);
+        assertThat(result.listBytes()).isEqualTo(list.getBytes(StandardCharsets.UTF_8).length);
     }
 
     @Test

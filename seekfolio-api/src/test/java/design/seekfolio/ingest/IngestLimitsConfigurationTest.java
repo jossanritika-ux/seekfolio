@@ -40,7 +40,9 @@ class IngestLimitsConfigurationTest {
         IngestProperties.Http http = p.http();
         assertThat(http.connectTimeout()).isEqualTo(Duration.ofSeconds(5));
         assertThat(http.totalTimeout()).isEqualTo(Duration.ofSeconds(20));
-        assertThat(http.maxResponseSize()).isEqualTo(DataSize.ofMegabytes(5));
+        assertThat(http.maxListResponseSize()).isEqualTo(DataSize.ofMegabytes(32));
+        assertThat(http.maxDetailResponseSize()).isEqualTo(DataSize.ofMegabytes(2));
+        assertThat(http.sizeWarningRatio()).isEqualTo(0.5);
         assertThat(http.requestsPerSecond()).isEqualTo(2.0);
         assertThat(http.burst()).isEqualTo(2);
         assertThat(http.maxRetries()).isEqualTo(3);
@@ -81,7 +83,9 @@ class IngestLimitsConfigurationTest {
                 "seekfolio.ingest.max-postings-per-board=50",
                 "seekfolio.ingest.workday-refresh-days=3",
                 "seekfolio.ingest.http.requests-per-second=0.5",
-                "seekfolio.ingest.http.max-response-size=1MB",
+                "seekfolio.ingest.http.max-list-response-size=1MB",
+                "seekfolio.ingest.http.max-detail-response-size=64KB",
+                "seekfolio.ingest.http.size-warning-ratio=0.8",
                 "seekfolio.ingest.http.max-retries=1",
                 "seekfolio.ingest.http.circuit-open-for=10m",
                 "seekfolio.ingest.schedule.enabled=true");
@@ -89,7 +93,9 @@ class IngestLimitsConfigurationTest {
         assertThat(p.maxPostingsPerBoard()).isEqualTo(50);
         assertThat(p.workdayRefreshDays()).isEqualTo(3);
         assertThat(p.http().requestsPerSecond()).isEqualTo(0.5);
-        assertThat(p.http().maxResponseSize()).isEqualTo(DataSize.ofMegabytes(1));
+        assertThat(p.http().maxListResponseSize()).isEqualTo(DataSize.ofMegabytes(1));
+        assertThat(p.http().maxDetailResponseSize()).isEqualTo(DataSize.ofKilobytes(64));
+        assertThat(p.http().sizeWarningRatio()).isEqualTo(0.8);
         assertThat(p.http().maxRetries()).isEqualTo(1);
         assertThat(p.http().circuitOpenFor()).isEqualTo(Duration.ofMinutes(10));
         assertThat(p.schedule().enabled()).isTrue();
@@ -101,8 +107,8 @@ class IngestLimitsConfigurationTest {
         assertThat(p.maxPostingsPerBoard()).isEqualTo(2000);
         assertThat(p.workdayRefreshDays()).isEqualTo(7);
 
-        IngestProperties.Http http = new IngestProperties.Http(Duration.ZERO, Duration.ofSeconds(-1), null, -5.0, 0, -1,
-                null, null, 0, null, -2, null, null);
+        IngestProperties.Http http = new IngestProperties.Http(Duration.ZERO, Duration.ofSeconds(-1), null, null, null,
+                -5.0, 0, -1, null, null, 0, null, -2, null, null);
         assertThat(http.connectTimeout()).isEqualTo(Duration.ofSeconds(5));
         assertThat(http.totalTimeout()).isEqualTo(Duration.ofSeconds(20));
         assertThat(http.requestsPerSecond()).isEqualTo(2.0);
@@ -110,5 +116,21 @@ class IngestLimitsConfigurationTest {
         assertThat(http.maxRetries()).isEqualTo(3);
         assertThat(http.circuitFailureThreshold()).isEqualTo(5);
         assertThat(http.maxRedirects()).isEqualTo(3);
+        assertThat(http.maxListResponseSize()).isEqualTo(DataSize.ofMegabytes(32));
+        assertThat(http.maxDetailResponseSize()).isEqualTo(DataSize.ofMegabytes(2));
+        assertThat(http.sizeWarningRatio()).isEqualTo(0.5);
+    }
+
+    @Test
+    void nonsenseSizeLimitsFallBackToTheDefaultsNeverToUnlimited() {
+        for (Double ratio : new Double[] {0.0, -1.0, 1.5, Double.NaN}) {
+            IngestProperties.Http http = new IngestProperties.Http(null, null, DataSize.ofBytes(0),
+                    DataSize.ofBytes(-1), ratio, null, null, null, null, null, null, null, null, null, null);
+            assertThat(http.maxListResponseSize()).isEqualTo(DataSize.ofMegabytes(32));
+            assertThat(http.maxDetailResponseSize()).isEqualTo(DataSize.ofMegabytes(2));
+            assertThat(http.sizeWarningRatio()).isEqualTo(0.5);
+        }
+        assertThat(new IngestProperties.Http(null, null, null, null, 1.0, null, null, null, null, null, null, null,
+                null, null, null).sizeWarningRatio()).isEqualTo(1.0);
     }
 }

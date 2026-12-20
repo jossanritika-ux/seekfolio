@@ -15,9 +15,11 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
 
+import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
+import design.seekfolio.ingest.adapters.AshbyAdapter;
 import design.seekfolio.ingest.adapters.GreenhouseAdapter;
 import design.seekfolio.ingest.adapters.StubHttp;
 import design.seekfolio.jobs.CrawlStatus;
@@ -30,6 +32,7 @@ import design.seekfolio.jobs.PayPeriod;
 import design.seekfolio.jobs.Salary;
 import org.junit.jupiter.api.Test;
 import org.slf4j.LoggerFactory;
+import org.springframework.util.unit.DataSize;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -409,6 +412,85 @@ class CrawlServiceTest {
         BoardQuality quality = service(props(List.of(GH_A)), greenhouse).crawlAll().quality().get(0);
 
         assertThat(quality).isEqualTo(new BoardQuality("greenhouse:alpha", 4, 3, 1, 1, 2, 2));
+    }
+
+    private static final Board ASHBY_D = new Board("ashby", "delta", "Delta");
+    private static final String ASHBY_URL = "https://api.ashbyhq.com/posting-api/job-board/delta";
+
+    /** A valid, empty Ashby list of exactly {@code bytes} bytes. */
+    private static String listOfSize(int bytes) {
+        String shell = "{\"jobs\":[],\"pad\":\"\"}";
+        return "{\"jobs\":[],\"pad\":\"" + "x".repeat(bytes - shell.length()) + "\"}";
+    }
+
+    private static IngestProperties capped(long listCapBytes, Double ratio, List<Board> boards) {
+        IngestProperties.Http http = new IngestProperties.Http(null, null, DataSize.ofBytes(listCapBytes), null, ratio,
+                null, null, null, null, null, null, null, null, null, null);
+        return new IngestProperties(boards, null, null, http,
+                new IngestProperties.Schedule(false, null, null, Duration.ofMillis(1)));
+    }
+
+    /** Crawls one real Ashby adapter whose stubbed list is {@code listBytes} long, against a 10,000 byte cap. */
+    private BoardQuality crawlAshbyList(int listBytes, Double ratio) {
+        StubHttp http = StubHttp.empty().serve(ASHBY_URL, listOfSize(listBytes));
+        SourceAdapter ashby = new AshbyAdapter(http, CLOCK);
+        return service(capped(10_000, ratio, List.of(ASHBY_D)), ashby).crawlAll().quality().get(0);
+    }
+
+    @Test
+    void aBoardWhoseListIsSixtyPercentOfTheCapIsFlaggedAndOneAtFortyPercentIsNot() {
+        BoardQuality near = crawlAshbyList(6_000, null);
+        BoardQuality far = crawlAshbyList(4_000, null);
+
+        assertThat(near.listBytes()).isEqualTo(6_000);
+        assertThat(near.nearCap()).isTrue();
+        assertThat(far.listBytes()).isEqualTo(4_000);
+        assertThat(far.nearCap()).isFalse();
+    }
+
+    @Test
+    void theWarningThresholdIsStrictlyOverTheConfiguredRatioOfTheListCap() {
+        assertThat(crawlAshbyList(5_000, null).nearCap()).as("exactly half is not over half").isFalse();
+        assertThat(crawlAshbyList(5_001, null).nearCap()).isTrue();
+        assertThat(crawlAshbyList(6_000, 0.7).nearCap()).as("ratio 0.7").isFalse();
+        assertThat(crawlAshbyList(7_100, 0.7).nearCap()).isTrue();
+    }
+
+    @Test
+    void aNearCapBoardIsLoggedOnceWithOnlyItsNameBytesAndCap() {
+        Logger logger = (Logger) LoggerFactory.getLogger(CrawlService.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            crawlAshbyList(6_000, null);
+            crawlAshbyList(4_000, null);
+
+            List<String> warnings = appender.list.stream().filter(e -> e.getLevel() == Level.WARN)
+                    .map(ILoggingEvent::getFormattedMessage).toList();
+            assertThat(warnings).containsExactly("board ashby:delta list response is 6000 bytes, limit 10000");
+        } finally {
+            logger.detachAppender(appender);
+        }
+    }
+
+    @Test
+    void theSizeFlagSurvivesTheClosureHold() {
+        BoardQuality held = new BoardQuality("ashby:delta", 0, 0, 0, 0, 0, 0, true, false, 6_000, true).withClosureHeld();
+
+        assertThat(held.closureHeld()).isTrue();
+        assertThat(held.listBytes()).isEqualTo(6_000);
+        assertThat(held.nearCap()).isTrue();
+    }
+
+    @Test
+    void aBoardWhoseAdapterDoesNotKnowItsListSizeIsNeverFlagged() {
+        SourceAdapter greenhouse = new Adapter("greenhouse", b -> read(b, posting(b, "1", "{}")));
+
+        BoardQuality quality = service(props(List.of(GH_A)), greenhouse).crawlAll().quality().get(0);
+
+        assertThat(quality.listBytes()).isZero();
+        assertThat(quality.nearCap()).isFalse();
     }
 
     @Test

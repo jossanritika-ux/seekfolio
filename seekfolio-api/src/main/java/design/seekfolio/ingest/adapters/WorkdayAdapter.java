@@ -77,7 +77,8 @@ public final class WorkdayAdapter implements SourceAdapter {
         Board.Workday w = board.workday();
         String base = "https://" + w.host() + ".myworkdayjobs.com/wday/cxs/" + w.tenant() + "/" + w.site();
 
-        Map<String, JsonNode> candidates = candidates(base + "/jobs");
+        long[] largestList = {0};
+        Map<String, JsonNode> candidates = candidates(base + "/jobs", largestList);
         List<RawPosting> postings = new ArrayList<>();
         List<String> unchanged = new ArrayList<>();
         List<String> failed = new ArrayList<>();
@@ -95,7 +96,7 @@ public final class WorkdayAdapter implements SourceAdapter {
             }
             read(board, candidate.getValue(), detail).ifPresent(postings::add);
         }
-        return new BoardResult(board, postings, unchanged, failed);
+        return new BoardResult(board, postings, unchanged, failed, largestList[0]);
     }
 
     /**
@@ -114,14 +115,18 @@ public final class WorkdayAdapter implements SourceAdapter {
         return KEY.matcher(key).matches() ? Optional.of(key) : Optional.empty();
     }
 
-    /** Safe {@code externalPath}s, in search order, once each, with the list entry that named them. */
-    private Map<String, JsonNode> candidates(String listUrl) {
+    /**
+     * Safe {@code externalPath}s, in search order, once each, with the list entry that named them;
+     * {@code largestList[0]} is raised to the size of the largest list page read.
+     */
+    private Map<String, JsonNode> candidates(String listUrl, long[] largestList) {
         Map<String, JsonNode> paths = new LinkedHashMap<>();
         for (Search search : SEARCHES) {
             for (int offset : search.offsets()) {
                 String body = "{\"appliedFacets\":{},\"limit\":" + PAGE + ",\"offset\":" + offset
                         + ",\"searchText\":\"" + search.words() + "\"}";
-                JsonNode doc = postBoardDocument(http, listUrl, body);
+                BoardDocument doc = postBoardDocument(http, listUrl, body);
+                largestList[0] = Math.max(largestList[0], doc.bytes());
                 List<JsonNode> posts = list(doc.get("jobPostings"));
                 for (JsonNode post : posts) {
                     String title = text(post, "title");
@@ -147,7 +152,7 @@ public final class WorkdayAdapter implements SourceAdapter {
 
     private JsonNode fetchDetail(String url) {
         try {
-            JsonNode doc = parse(http.getBody(url));
+            JsonNode doc = parse(http.getBody(url, PoliteHttpClient.ResponseKind.DETAIL));
             return doc != null && doc.isObject() ? doc : null;
         } catch (RuntimeException e) {
             return null;
