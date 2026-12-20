@@ -66,6 +66,16 @@ class ApplicationDefaultsTest {
     }
 
     @Test
+    void hunterLookupsAreOffByDefaultAndTheKeyComesFromTheEnvironment() {
+        assertThat(resolver.getProperty("seekfolio.contacts.enabled"))
+                .as("every Hunter search spends a credit: the feature ships disabled")
+                .isEqualTo("false");
+        assertThat(resolver.getProperty("seekfolio.contacts.hunter-api-key"))
+                .as("the key is read from HUNTER_API_KEY and has no default")
+                .isEmpty();
+    }
+
+    @Test
     void serverPortIsFixedAt8081() {
         assertThat(resolver.getProperty("server.port")).isEqualTo("8081");
     }

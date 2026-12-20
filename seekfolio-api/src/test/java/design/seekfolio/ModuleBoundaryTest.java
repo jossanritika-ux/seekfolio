@@ -4,10 +4,13 @@ import com.tngtech.archunit.core.domain.JavaClasses;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
 import com.tngtech.archunit.core.importer.ImportOption;
 import design.seekfolio.ingest.PoliteHttpClient;
+import design.seekfolio.ingest.SourceUnavailableException;
 import design.seekfolio.jobs.Job;
 import org.junit.jupiter.api.Test;
 
+import static com.tngtech.archunit.base.DescribedPredicate.not;
 import static com.tngtech.archunit.core.domain.JavaClass.Predicates.equivalentTo;
+import static com.tngtech.archunit.core.domain.JavaClass.Predicates.resideInAPackage;
 import static com.tngtech.archunit.core.domain.JavaCall.Predicates.target;
 import static com.tngtech.archunit.core.domain.properties.HasOwner.Predicates.With.owner;
 import static com.tngtech.archunit.core.domain.JavaClass.Predicates.assignableTo;
@@ -35,6 +38,29 @@ class ModuleBoundaryTest {
                 .that().resideInAPackage("design.seekfolio.jobs..")
                 .should().dependOnClassesThat().resideInAPackage("design.seekfolio.ingest..")
                 .because("ingest depends on jobs, never the reverse")
+                .check(PRODUCTION_CLASSES);
+    }
+
+    @Test
+    void jobsModuleMustNotDependOnContacts() {
+        noClasses()
+                .that().resideInAPackage("design.seekfolio.jobs..")
+                .should().dependOnClassesThat().resideInAPackage("design.seekfolio.contacts..")
+                .because("contacts is a leaf feature; jobs knows nothing of it")
+                .check(PRODUCTION_CLASSES);
+    }
+
+    /** Contacts reaches the network through the {@code PoliteHttpClient} interface and no other ingest class but its exception. */
+    @Test
+    void contactsMayOnlyUseTheIngestHttpInterface() {
+        noClasses()
+                .that().resideInAPackage("design.seekfolio.contacts..")
+                .should().dependOnClassesThat(resideInAPackage("design.seekfolio.ingest..")
+                        .and(not(equivalentTo(PoliteHttpClient.class)))
+                        .and(not(equivalentTo(SourceUnavailableException.class))))
+                .orShould().dependOnClassesThat().resideInAnyPackage("design.seekfolio.jobs..", "java.net.http..",
+                        "org.springframework.web.client..", "org.apache.hc..", "okhttp3..")
+                .because("every outbound request goes through PoliteHttpClient; contacts owns no connection of its own")
                 .check(PRODUCTION_CLASSES);
     }
 

@@ -17,6 +17,10 @@ spring:
     # as missing tables. An existing database must be baselined deliberately.
 
 seekfolio:
+  contacts:
+    # Hunter lookups cost search credits: off until the owner switches them on.
+    enabled: false
+    hunter-api-key: ${HUNTER_API_KEY:}
   ingest:
     # Must equal fixtures/boards.json, which tools/capture-goldens.mjs writes from live.js BOARDS
     # (BoardConfigurationTest). The two Workday boards at the end are not in it.
