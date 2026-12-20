@@ -134,8 +134,16 @@ final class SalaryParser {
      * After the second amount a stated currency may be wrapped: "(USD)", ", USD", " USD)". It is
      * still attached to the range, so it beats a country's reading of a bare dollar sign.
      */
+    /**
+     * Currency named in words: "US", "U.S.", "US dollars", "United States dollar", "Canadian dollars",
+     * "Australian dollars". The bare "US" is upper case only and not part of a word, a hyphenation or
+     * a price ("US-based", "US$").
+     */
+    private static final String PHRASE = "(?:(?:(?-i:U\\.S\\.|US)|United[ \\t]{1,3}States)(?:[ \\t]{1,3}dollars?)?"
+            + "|(?:Canadian|Australian)[ \\t]{1,3}dollars?)";
+    private static final String AFTER_SECOND_PHRASE = "[ \\t\\x{00A0},(]{0,4}(?:in[ \\t]{1,3})?" + PHRASE + "(?![\\w/$:-])[ \\t)]{0,2}";
     private static final String AFTER_SECOND = "(?:[ \\t\\x{00A0},(]{0,4}(?:" + ANY_CODE + "|" + SUFFIX_SIGNS + ")(?![\\w/])[ \\t)]{0,2}"
-            + "|" + HGAP + COLLISION_SUFFIX + ")?";
+            + "|" + HGAP + COLLISION_SUFFIX + "|" + AFTER_SECOND_PHRASE + ")?";
 
     private static final Pattern RANGE = Pattern.compile(
             "(?<![A-Za-z\\d.,])(?<p1>" + PREFIX + ")?" + HGAP + "(?<n1>" + NUMBER + ")(?<u1>" + UNIT + ")?"
@@ -146,7 +154,11 @@ final class SalaryParser {
 
     private static final Pattern INDIAN_UNIT = Pattern.compile("lakhs?|lacs?|lpa|crores?|cr", Pattern.CASE_INSENSITIVE);
     private static final Pattern CURRENCY_TOKEN = Pattern.compile(
-            SIGNS + "|" + ANY_CODE + "|" + COLLISION_RE, Pattern.CASE_INSENSITIVE);
+            SIGNS + "|" + ANY_CODE + "|" + COLLISION_RE + "|" + PHRASE, Pattern.CASE_INSENSITIVE);
+    /** A currency named anywhere in the text in words or as USD in any case: vetoes the CA/AU tie-break. */
+    private static final Pattern STATED_WORD = Pattern.compile(
+            "(?<![A-Za-z$])usd(?![A-Za-z])|(?<![A-Za-z])(?:(?-i:U\\.S\\.|US)|United[ \\t]{1,3}States|American)[ \\t]{1,3}dollars?(?![A-Za-z])"
+                    + "|(?<![A-Za-z])(?:Canadian|Australian)[ \\t]{1,3}dollars?(?![A-Za-z])", Pattern.CASE_INSENSITIVE);
     /** An upper-case code anywhere in the text, other than the tie-break's own, vetoes the tie-break. */
     private static final Pattern STATED_CODE = Pattern.compile(
             "(?<![A-Za-z$])(?:" + String.join("|", CORE_CODES.split("\\|")) + "|" + String.join("|", SAFE_CODES)
@@ -250,6 +262,14 @@ final class SalaryParser {
                 return "USD";
             }
         }
+        Matcher words = STATED_WORD.matcher(head);
+        while (words.find()) {
+            String w = words.group().toLowerCase(Locale.ROOT);
+            String code = w.startsWith("canadian") ? "CAD" : w.startsWith("australian") ? "AUD" : "USD";
+            if (!code.equals(viaCountry)) {
+                return "USD";
+            }
+        }
         return viaCountry;
     }
 
@@ -346,6 +366,12 @@ final class SalaryParser {
                 } else if (ACTIVE_CURRENCIES.contains(t)) {
                     strong.add(t);
                     collision |= COLLISION_PRONE_CODES.contains(t);
+                } else if (t.startsWith("CANADIAN")) {
+                    strong.add("CAD");
+                } else if (t.startsWith("AUSTRALIAN")) {
+                    strong.add("AUD");
+                } else if (t.startsWith("US") || t.startsWith("U.S.") || t.startsWith("UNITED")) {
+                    strong.add("USD");
                 } else {
                     return Optional.empty(); // an unknown currency marker: never a guess
                 }
