@@ -428,30 +428,55 @@ certificate to the git-ignored `tools/proxy-ca.pem` and passes it as
 
 ## 4. Running locally
 
-```bash
-cd ~/code/seekfolio
-make run                     # API on http://localhost:8081
+What runs on your Mac, and on which ports:
+
+```
+┌────────────────────────────────────────────────────────────────────────────────┐
+│ Browser ── http://localhost:8080 ──►  Caddy :8080                              │
+│                                         │                                      │
+│                      ┌──────────────────┴───────────────┐                      │
+│               path  /  and files                     path  /api/*              │
+│                      ▼                                  ▼                      │
+│         seekfolio-site/ (on disk)        Spring Boot API :8081   (make run)    │
+│                                                         │ JDBC                 │
+│                                                         ▼                      │
+│   ┌─ Docker VM (Rancher Desktop) ──────────────────────────────────────────┐   │
+│   │ container seekfolio-db: PostgreSQL 17, published on 127.0.0.1:5433     │   │
+│   │ named volume seekfolio-pgdata (inside the VM's disk)                   │   │
+│   └────────────────────────────────────────────────────────────────────────┘   │
+│                                                         ▲                      │
+│ make crawl (one run, then exits) ── writes jobs ────────┘                      │
+│    │ HTTPS through the polite client                                           │
+│    ▼                                                                           │
+│ the public job boards: Greenhouse, Ashby, Lever, Workday                       │
+│ (only the crawl ever calls them)                                               │
+│                                                                                │
+│ make db-backup ──►  db-backups/*.dump   (Mac's own disk, git-ignored)          │
+└────────────────────────────────────────────────────────────────────────────────┘
 ```
 
-The static site is served separately, and Caddy puts both behind one origin so
-the browser makes same-origin requests to the API:
+| Piece | Port | How it starts | What it does |
+| --- | --- | --- | --- |
+| Caddy | `:8080` | `caddy run` (repo root, reads `./Caddyfile`) | the only address the browser uses: serves `seekfolio-site/` at `/` and proxies `/api/*` to the API |
+| Spring Boot API | `:8081` | `make run` | serves `GET /api/jobs` (and the disabled `/api/hunter`); reads the database; never contacts job boards |
+| PostgreSQL | `127.0.0.1:5433` | `docker run` in section 2 (container `seekfolio-db`) | stores jobs; data lives in the named volume `seekfolio-pgdata` inside the Docker VM |
+| Crawl | none | `make crawl`, on demand only | one run: fetches every configured board, writes jobs, exits |
+
+Start the API and Caddy, each in its own terminal, with the database container running:
 
 ```bash
 # Terminal 1 — the API, from the repo root
 cd ~/code/seekfolio && make run
 
-# Terminal 2 — the static site, served from its own directory
-cd ~/code/seekfolio/seekfolio-site && python3 -m http.server 8080
-
-# Terminal 3 — same-origin reverse proxy, from the repo root (reads ./Caddyfile)
+# Terminal 2 — same-origin reverse proxy, from the repo root (reads ./Caddyfile)
 cd ~/code/seekfolio && caddy run
 ```
 
-Caddy listens on `:8080`, serves `seekfolio-site/` at `/`, and reverse-proxies
-`/api/*` to `localhost:8081`. Terminal 2's `python3 -m http.server` above is
-then redundant — once Caddy is running, load the app from `http://localhost:8080`,
-not `:8080` served by the Python server. The CSP's `connect-src 'self'` means
-the browser must see the API as same-origin; that only happens through Caddy.
+Then open `http://localhost:8080`. Caddy listens on `:8080`, serves `seekfolio-site/`
+at `/` and reverse-proxies `/api/*` to `localhost:8081`. The CSP's
+`connect-src 'self'` means the browser must see the API as same-origin; that only
+happens through Caddy, so do not serve the site with a separate static server on
+`:8080`.
 
 `./Caddyfile` also sets every header in `seekfolio-site/_headers` (CSP, HSTS,
 `X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy`, COOP,
