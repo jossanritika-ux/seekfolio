@@ -147,6 +147,19 @@ class JobTest {
     }
 
     @Test
+    void subMicrosecondPrecisionIsTruncatedBeforeHashing() {
+        Instant nanos = Instant.parse("2026-12-01T09:00:00.123456789Z");
+        Instant micros = Instant.parse("2026-12-01T09:00:00.123456Z");
+        Job b = baseline();
+        java.util.function.Function<Instant, Job> at = t -> Job.of(b.id(), b.source(), b.sourceJobId(),
+                b.company(), b.title(), b.location(), b.workplace(), b.foreignOnly(), t,
+                b.postedPrecision(), b.url(), b.descriptionText(), b.salary(), t, t, t, t);
+
+        assertThat(at.apply(nanos).contentHash()).isEqualTo(at.apply(micros).contentHash());
+        assertThat(at.apply(nanos)).isEqualTo(at.apply(micros));
+    }
+
+    @Test
     void contentHashIsStableAcrossEqualContent() {
         assertThat(baseline().contentHash()).isEqualTo(baseline().contentHash());
     }

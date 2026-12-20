@@ -4,11 +4,11 @@ import com.tngtech.archunit.core.domain.JavaClasses;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
 import com.tngtech.archunit.core.importer.ImportOption;
 import design.seekfolio.jobs.Job;
-import design.seekfolio.jobs.PostedPrecision;
-import design.seekfolio.jobs.Salary;
-import java.time.Instant;
 import org.junit.jupiter.api.Test;
 
+import static com.tngtech.archunit.core.domain.JavaClass.Predicates.equivalentTo;
+import static com.tngtech.archunit.core.domain.JavaCall.Predicates.target;
+import static com.tngtech.archunit.core.domain.properties.HasOwner.Predicates.With.owner;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 
 /**
@@ -45,11 +45,9 @@ class ModuleBoundaryTest {
     void jobsAreOnlyConstructedDirectlyInsideTheJobsPackage() {
         noClasses()
                 .that().resideOutsideOfPackage("design.seekfolio.jobs..")
-                .should().callConstructor(Job.class,
-                        String.class, String.class, String.class, String.class, String.class,
-                        String.class, String.class, boolean.class, Instant.class,
-                        PostedPrecision.class, String.class, String.class, Salary.class,
-                        Instant.class, String.class, Instant.class, Instant.class, Instant.class)
+                // Any constructor of Job, not one signature: a rule pinned to the current
+                // parameter list would silently stop matching when a column is added.
+                .should().callConstructorWhere(target(owner(equivalentTo(Job.class))))
                 .because("the content hash is derived; build postings with Job.of")
                 .check(PRODUCTION_CLASSES);
     }

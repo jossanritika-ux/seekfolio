@@ -4,6 +4,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.HexFormat;
 
 /**
@@ -67,6 +68,11 @@ public record Job(
      * Builds a job with its {@code contentHash} computed from its content. This
      * is the only way ingestion should construct one: the hash is derived, not
      * supplied.
+     *
+     * <p>Every instant is truncated to microseconds first. PostgreSQL
+     * {@code timestamptz} holds microseconds, and the hash covers the instant's
+     * string form, so a nanosecond input would be stored as a row that no longer
+     * re-hashes to its own stored hash.
      */
     public static Job of(
             String id,
@@ -86,12 +92,18 @@ public record Job(
             Instant firstSeenAt,
             Instant lastSeenAt,
             Instant closedAt) {
+        Instant postedAtMicros = micros(postedAt);
         return new Job(
                 id, source, sourceJobId, company, title, location, workplace, foreignOnly,
-                postedAt, postedPrecision, url, descriptionText, salary, sourceUpdatedAt,
-                contentHashOf(company, title, location, workplace, foreignOnly, postedAt,
+                postedAtMicros, postedPrecision, url, descriptionText, salary,
+                micros(sourceUpdatedAt),
+                contentHashOf(company, title, location, workplace, foreignOnly, postedAtMicros,
                         postedPrecision, url, descriptionText, salary),
-                firstSeenAt, lastSeenAt, closedAt);
+                micros(firstSeenAt), micros(lastSeenAt), micros(closedAt));
+    }
+
+    private static Instant micros(Instant instant) {
+        return instant == null ? null : instant.truncatedTo(ChronoUnit.MICROS);
     }
 
     /**

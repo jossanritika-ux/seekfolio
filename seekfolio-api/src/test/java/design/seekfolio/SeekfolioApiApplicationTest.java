@@ -1,5 +1,9 @@
 package design.seekfolio;
 
+import java.util.List;
+
+import design.seekfolio.jobs.JdbcJobRepository;
+import design.seekfolio.jobs.JobRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -32,8 +36,18 @@ class SeekfolioApiApplicationTest {
     @Autowired
     private Environment environment;
 
+    @Autowired
+    private List<JobRepository> jobRepositories;
+
     @Test
     void contextLoads() {
+    }
+
+    @Test
+    void contextExposesExactlyOneJobRepositoryBackedByJdbc() {
+        // Nothing else injects JobRepository yet, so without this a lost
+        // @Repository or an unbuildable constructor would leave contextLoads green.
+        assertThat(jobRepositories).singleElement().isInstanceOf(JdbcJobRepository.class);
     }
 
     @Test

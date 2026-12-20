@@ -2,17 +2,21 @@ package design.seekfolio.jobs;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.time.Clock;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeSet;
 
+import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.jdbc.core.namedparam.SqlParameterSource;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
 
 /**
  * PostgreSQL implementation of {@link JobRepository}. Every value is a bound
@@ -52,7 +56,7 @@ public class JdbcJobRepository implements JobRepository {
                 salary_currency   = CASE WHEN job.content_hash = EXCLUDED.content_hash THEN job.salary_currency   ELSE EXCLUDED.salary_currency   END,
                 source_updated_at = CASE WHEN job.content_hash = EXCLUDED.content_hash THEN job.source_updated_at ELSE EXCLUDED.source_updated_at END,
                 content_hash      = EXCLUDED.content_hash,
-                last_seen_at      = EXCLUDED.last_seen_at,
+                last_seen_at      = GREATEST(job.last_seen_at, EXCLUDED.last_seen_at),
                 closed_at         = NULL
             """;
 
@@ -72,12 +76,15 @@ public class JdbcJobRepository implements JobRepository {
             """;
 
     private final NamedParameterJdbcTemplate jdbc;
+    private final Clock clock;
 
-    public JdbcJobRepository(NamedParameterJdbcTemplate jdbc) {
+    public JdbcJobRepository(NamedParameterJdbcTemplate jdbc, Clock clock) {
         this.jdbc = jdbc;
+        this.clock = clock;
     }
 
     @Override
+    @Transactional
     public void upsertAll(List<Job> jobs) {
         if (jobs.isEmpty()) {
             return;
@@ -91,7 +98,14 @@ public class JdbcJobRepository implements JobRepository {
         SqlParameterSource[] batch = byNaturalKey.values().stream()
                 .map(JdbcJobRepository::toParameters)
                 .toArray(SqlParameterSource[]::new);
-        jdbc.batchUpdate(UPSERT, batch);
+        try {
+            jdbc.batchUpdate(UPSERT, batch);
+        } catch (DataAccessException e) {
+            // Not chained: the driver's message carries the failing row's content.
+            throw new JobPersistenceException("upsert failed: sources=" + new TreeSet<>(
+                    jobs.stream().map(Job::source).toList())
+                    + " batchSize=" + jobs.size() + sqlStateOf(e));
+        }
     }
 
     @Override
@@ -100,11 +114,26 @@ public class JdbcJobRepository implements JobRepository {
     }
 
     @Override
+    @Transactional
     public void closeNotSeenSince(String source, Instant cutoff) {
-        jdbc.update(CLOSE_NOT_SEEN, new MapSqlParameterSource()
-                .addValue("source", source)
-                .addValue("cutoff", utc(cutoff))
-                .addValue("now", utc(Instant.now())));
+        try {
+            jdbc.update(CLOSE_NOT_SEEN, new MapSqlParameterSource()
+                    .addValue("source", source)
+                    .addValue("cutoff", utc(cutoff))
+                    .addValue("now", utc(clock.instant())));
+        } catch (DataAccessException e) {
+            throw new JobPersistenceException("close failed: source=" + source + sqlStateOf(e));
+        }
+    }
+
+    /** {@code " sqlState=XXXXX"} if any cause carries one, else empty. */
+    private static String sqlStateOf(Throwable e) {
+        for (Throwable t = e; t != null; t = t.getCause()) {
+            if (t instanceof SQLException sql && sql.getSQLState() != null) {
+                return " sqlState=" + sql.getSQLState();
+            }
+        }
+        return "";
     }
 
     private static SqlParameterSource toParameters(Job job) {

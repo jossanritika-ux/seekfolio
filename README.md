@@ -56,6 +56,10 @@ java -version        # expect: openjdk version "21.0.8"
 docker --version
 ```
 
+Docker must be reachable on a socket that `docker info` answers over. Docker
+Desktop, Rancher Desktop, Colima and Lima all qualify. `make verify` locates the
+socket itself; see [section 3](#3-build-and-test).
+
 Java 21 is a hard requirement, not a floor: the API targets release 21.
 
 ### Corporate networks that intercept TLS
@@ -145,6 +149,28 @@ cd ~/code/seekfolio
 make check     # unit tests only — fast, no Docker needed, no secrets loaded
 make verify    # full build and all tests, including Testcontainers (Docker must be running)
 ```
+
+**Docker socket for `make verify`.** Testcontainers does not read Docker CLI
+contexts. It uses `DOCKER_HOST`, else `/var/run/docker.sock`, which Rancher
+Desktop, Colima and Lima do not create, so `docker ps` can work while the
+integration tests fail with "Could not find a valid Docker environment".
+`make verify` therefore runs `tools/docker-env.sh` first. It tries these
+sockets in order and takes the first that exists and answers `docker info`:
+
+1. `$DOCKER_HOST`, if set
+2. `/var/run/docker.sock`
+3. `~/.rd/docker.sock` (Rancher Desktop)
+4. `~/.docker/run/docker.sock` (Docker Desktop)
+5. `~/.colima/default/docker.sock` (Colima)
+6. `~/.lima/docker/sock/docker.sock` (Lima)
+
+It then exports `DOCKER_HOST` set to that socket, and
+`TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/var/run/docker.sock`, the socket's path
+inside the runtime's VM, which the Ryuk reaper container must bind-mount. If no
+candidate works, `make verify` stops before Maven and lists every candidate it
+tried. Only `verify` does this; `check` and `run` never touch Docker. To use a
+socket not on the list, set `DOCKER_HOST` yourself:
+`DOCKER_HOST=unix:///path/to/docker.sock make verify`.
 
 `make check` is what the pre-commit hook runs, which is why it deliberately does
 **not** load `./.env` — see [section 5](#5-secrets). `make verify` is the gate

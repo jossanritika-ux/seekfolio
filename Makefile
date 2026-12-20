@@ -35,9 +35,9 @@ MVN := MAVEN_OPTS="$(MAVEN_TLS) $$MAVEN_OPTS" ./mvnw
 check:
 	@cd $(API_DIR) && $(MVN) -q test
 
-## verify: full build and all tests, including Testcontainers integration tests (needs Docker)
+## verify: full build and all tests, including Testcontainers integration tests (needs Docker; socket found by tools/docker-env.sh)
 verify:
-	@$(LOAD_ENV) cd $(API_DIR) && $(MVN) verify
+	@dockerenv="$$($(CURDIR)/tools/docker-env.sh)" || exit 1; eval "$$dockerenv"; $(LOAD_ENV) cd $(API_DIR) && $(MVN) verify
 
 ## run: start the API on port 8081
 run:

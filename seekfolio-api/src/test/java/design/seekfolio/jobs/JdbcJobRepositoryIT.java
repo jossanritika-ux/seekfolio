@@ -1,25 +1,33 @@
 package design.seekfolio.jobs;
 
+import java.time.Clock;
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.List;
 
-import org.flywaydb.core.Flyway;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * Runs against a real PostgreSQL (Testcontainers), migrated by the real Flyway
- * scripts. Schema is never validated against any other database.
+ * scripts, inside a real Spring context so that {@code @Transactional} on the
+ * repository is applied through its proxy. Schema is never validated against any
+ * other database.
  */
 @Testcontainers
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
 class JdbcJobRepositoryIT {
 
     @Container
@@ -32,14 +40,17 @@ class JdbcJobRepositoryIT {
     private static final Instant T2 = Instant.parse("2026-12-03T10:00:00Z");
     private static final Instant POSTED = Instant.parse("2026-12-01T09:00:00Z");
 
-    private static NamedParameterJdbcTemplate jdbc;
-    private JdbcJobRepository repository;
+    @Autowired
+    private NamedParameterJdbcTemplate jdbc;
+
+    @Autowired
+    private JobRepository repository;
 
     /**
      * Some container runtimes (Rancher Desktop) publish a mapped port a moment
      * after the container reports ready, so the first connection can be refused.
      */
-    private static void awaitConnectable() throws Exception {
+    private static void awaitConnectable() {
         long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(30);
         while (true) {
             try (java.sql.Connection ignored = java.sql.DriverManager.getConnection(
@@ -47,26 +58,29 @@ class JdbcJobRepositoryIT {
                 return;
             } catch (java.sql.SQLException e) {
                 if (System.nanoTime() > deadline) {
-                    throw e;
+                    throw new IllegalStateException("postgres never became connectable", e);
                 }
-                Thread.sleep(250);
+                try {
+                    Thread.sleep(250);
+                } catch (InterruptedException ie) {
+                    Thread.currentThread().interrupt();
+                    throw new IllegalStateException(ie);
+                }
             }
         }
     }
 
-    @BeforeAll
-    static void migrate() throws Exception {
+    @DynamicPropertySource
+    static void datasource(DynamicPropertyRegistry registry) {
         awaitConnectable();
-        DriverManagerDataSource ds = new DriverManagerDataSource(
-                POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
-        Flyway.configure().dataSource(ds).locations("classpath:db/migration").load().migrate();
-        jdbc = new NamedParameterJdbcTemplate(ds);
+        registry.add("spring.datasource.url", POSTGRES::getJdbcUrl);
+        registry.add("spring.datasource.username", POSTGRES::getUsername);
+        registry.add("spring.datasource.password", POSTGRES::getPassword);
     }
 
     @BeforeEach
     void cleanTable() {
         jdbc.getJdbcTemplate().update("DELETE FROM job");
-        repository = new JdbcJobRepository(jdbc);
     }
 
     private static Job job(String source, String sourceJobId, String title, Instant seenAt) {
@@ -127,8 +141,13 @@ class JdbcJobRepositoryIT {
     @Test
     void unchangedHashIsAGenuineNoOpOnContentColumns() {
         repository.upsertAll(List.of(job(LYFT, "1", "Engineer", T0)));
+        // Every content column gets a value the incoming job does not carry.
         jdbc.getJdbcTemplate().update(
-                "UPDATE job SET title = 'SENTINEL', description_text = 'SENTINEL', "
+                "UPDATE job SET company = 'S-company', title = 'S-title', location = 'S-location', "
+                        + "workplace = 'S-workplace', foreign_only = true, "
+                        + "posted_at = '2001-02-03T04:05:06.789012Z', posted_precision = 'DATE', "
+                        + "url = 'S-url', description_text = 'S-description', "
+                        + "salary_min = 7, salary_max = 8, salary_currency = 'S-cur', "
                         + "source_updated_at = '2000-01-01T00:00:00Z' WHERE id = 'gh-lyft-1'");
 
         // Same hash, but different source_updated_at: the hash excludes it, so the
@@ -137,10 +156,26 @@ class JdbcJobRepositoryIT {
                 PostedPrecision.TIMESTAMP, new Salary(180_000, 220_000, "USD"), T2, T0, T1)));
 
         Job stored = repository.findAllOpen().get(0);
-        assertThat(stored.title()).isEqualTo("SENTINEL");
-        assertThat(stored.descriptionText()).isEqualTo("SENTINEL");
+        assertThat(stored.company()).isEqualTo("S-company");
+        assertThat(stored.title()).isEqualTo("S-title");
+        assertThat(stored.location()).isEqualTo("S-location");
+        assertThat(stored.workplace()).isEqualTo("S-workplace");
+        assertThat(stored.foreignOnly()).isTrue();
+        assertThat(stored.postedAt()).isEqualTo(Instant.parse("2001-02-03T04:05:06.789012Z"));
+        assertThat(stored.postedPrecision()).isEqualTo(PostedPrecision.DATE);
+        assertThat(stored.url()).isEqualTo("S-url");
+        assertThat(stored.descriptionText()).isEqualTo("S-description");
+        assertThat(stored.salary()).isEqualTo(new Salary(7, 8, "S-cur"));
         assertThat(stored.sourceUpdatedAt()).isEqualTo(Instant.parse("2000-01-01T00:00:00Z"));
         assertThat(stored.lastSeenAt()).isEqualTo(T1);
+    }
+
+    @Test
+    void lastSeenAtNeverMovesBackwards() {
+        repository.upsertAll(List.of(job(LYFT, "1", "Engineer", T2)));
+        repository.upsertAll(List.of(job(LYFT, "1", "Engineer", T1)));
+
+        assertThat(repository.findAllOpen().get(0).lastSeenAt()).isEqualTo(T2);
     }
 
     @Test
@@ -189,24 +224,35 @@ class JdbcJobRepositoryIT {
 
     @Test
     void closeNotSeenSinceOnlyTouchesTheNamedBoard() {
-        repository.upsertAll(List.of(job(LYFT, "1", "A", T0), job(FIGMA, "1", "B", T0)));
+        repository.upsertAll(List.of(job(LYFT, "1", "A", T0), job(FIGMA, "1", "B", T0),
+                // A board whose name merely starts with the closed board's name.
+                job("greenhouse:lyft2", "1", "C", T0)));
         repository.closeNotSeenSince(LYFT, T1);
 
-        assertThat(repository.findAllOpen()).extracting(Job::source).containsExactly(FIGMA);
+        assertThat(repository.findAllOpen()).extracting(Job::source)
+                .containsExactlyInAnyOrder(FIGMA, "greenhouse:lyft2");
+    }
+
+    @Test
+    void closeNotSeenSinceStampsClosedAtFromTheInjectedClock() {
+        Instant stamp = Instant.parse("2026-12-10T08:09:10.123456Z");
+        repository.upsertAll(List.of(job(LYFT, "1", "A", T0)));
+
+        new JdbcJobRepository(jdbc, Clock.fixed(stamp, ZoneOffset.UTC)).closeNotSeenSince(LYFT, T1);
+
+        assertThat(closedAtOf("gh-lyft-1")).isEqualTo(stamp);
     }
 
     @Test
     void closeNotSeenSinceDoesNotRestampAnAlreadyClosedRow() {
+        Instant firstClosure = Instant.parse("2026-12-10T00:00:00Z");
         repository.upsertAll(List.of(job(LYFT, "1", "A", T0)));
-        repository.closeNotSeenSince(LYFT, T1);
-        Instant firstClosure = closedAtOf("gh-lyft-1");
-        // A distinguishable value that a re-stamp would overwrite.
-        jdbc.getJdbcTemplate().update("UPDATE job SET closed_at = '2001-01-01T00:00:00Z'");
+        new JdbcJobRepository(jdbc, Clock.fixed(firstClosure, ZoneOffset.UTC)).closeNotSeenSince(LYFT, T1);
 
-        repository.closeNotSeenSince(LYFT, T2);
+        new JdbcJobRepository(jdbc, Clock.fixed(Instant.parse("2026-12-20T00:00:00Z"), ZoneOffset.UTC))
+                .closeNotSeenSince(LYFT, T2);
 
-        assertThat(closedAtOf("gh-lyft-1")).isEqualTo(Instant.parse("2001-01-01T00:00:00Z"));
-        assertThat(firstClosure).isNotEqualTo(Instant.parse("2001-01-01T00:00:00Z"));
+        assertThat(closedAtOf("gh-lyft-1")).isEqualTo(firstClosure);
     }
 
     @Test
@@ -235,6 +281,63 @@ class JdbcJobRepositoryIT {
     }
 
     @Test
+    void changedHashClearsSalaryAndSourceUpdatedAtWhenTheyDisappear() {
+        repository.upsertAll(List.of(jobFull(LYFT, "1", "Engineer", "d", POSTED,
+                PostedPrecision.TIMESTAMP, new Salary(1, 2, "USD"), T0, T0, T0)));
+        repository.upsertAll(List.of(jobFull(LYFT, "1", "Engineer", "d", POSTED,
+                PostedPrecision.TIMESTAMP, null, null, T0, T1)));
+
+        Job stored = repository.findAllOpen().get(0);
+        assertThat(stored.salary()).isNull();
+        assertThat(stored.sourceUpdatedAt()).isNull();
+    }
+
+    @Test
+    void insertIgnoresAClosedAtCarriedOnTheJob() {
+        Job base = job(LYFT, "1", "Engineer", T0);
+        Job carryingClosedAt = Job.of(base.id(), base.source(), base.sourceJobId(), base.company(),
+                base.title(), base.location(), base.workplace(), base.foreignOnly(), base.postedAt(),
+                base.postedPrecision(), base.url(), base.descriptionText(), base.salary(),
+                base.sourceUpdatedAt(), base.firstSeenAt(), base.lastSeenAt(), T1);
+        repository.upsertAll(List.of(carryingClosedAt));
+
+        assertThat(repository.findAllOpen()).singleElement().satisfies(j -> assertThat(j.closedAt()).isNull());
+    }
+
+    @Test
+    void aBatchWithOneRejectedRowStoresNoRowAndLeaksNoContent() {
+        String secret = "SECRET-DESCRIPTION-9f3a";
+        Job nullCompany = jobFull(FIGMA, "3", "T", secret, POSTED, PostedPrecision.TIMESTAMP, null, null, T0, T0);
+        Job poisoned = Job.of(nullCompany.id(), nullCompany.source(), nullCompany.sourceJobId(), null,
+                nullCompany.title(), nullCompany.location(), nullCompany.workplace(), false, POSTED,
+                PostedPrecision.TIMESTAMP, nullCompany.url(), secret, null, null, T0, T0, null);
+
+        assertThatThrownBy(() -> repository.upsertAll(List.of(
+                job(LYFT, "1", "A", T0), job(LYFT, "2", "B", T0), poisoned)))
+                .isInstanceOf(JobPersistenceException.class)
+                .hasNoCause()
+                .satisfies(e -> assertThat(e.getMessage())
+                        .doesNotContain(secret)
+                        .contains(FIGMA, LYFT, "batchSize=3", "sqlState=23502"));
+
+        assertThat(repository.findAllOpen()).isEmpty();
+    }
+
+    @Test
+    void aFailedCloseNamesTheBoardButNotTheDriverMessage() {
+        DriverManagerDataSource unreachable = new DriverManagerDataSource(
+                "jdbc:postgresql://127.0.0.1:1/none", "u", "SECRET-PASSWORD-77");
+        JdbcJobRepository broken = new JdbcJobRepository(
+                new NamedParameterJdbcTemplate(unreachable), Clock.systemUTC());
+
+        assertThatThrownBy(() -> broken.closeNotSeenSince(LYFT, T1))
+                .isInstanceOf(JobPersistenceException.class)
+                .hasNoCause()
+                .hasMessageContaining(LYFT)
+                .satisfies(e -> assertThat(e.getMessage()).doesNotContain("SECRET-PASSWORD-77"));
+    }
+
+    @Test
     void salaryRoundTripsIncludingNull() {
         Job none = jobFull(LYFT, "1", "A", "d", POSTED, PostedPrecision.TIMESTAMP, null, null, T0, T0);
         Job some = jobFull(LYFT, "2", "B", "d", POSTED, PostedPrecision.TIMESTAMP,
@@ -251,7 +354,7 @@ class JdbcJobRepositoryIT {
     }
 
     @Test
-    void timestampsRoundTripWithoutLosingPrecision() {
+    void microsecondTimestampsAndPostedPrecisionRoundTripExactly() {
         Instant precise = Instant.parse("2026-12-01T09:00:00.123456Z");
         Job ts = jobFull(LYFT, "1", "A", "d", precise, PostedPrecision.TIMESTAMP, null, precise, precise, precise);
         Job date = jobFull(LYFT, "2", "B", "d", Instant.parse("2026-12-01T00:00:00Z"),
@@ -264,6 +367,22 @@ class JdbcJobRepositoryIT {
         assertThat(storedTs.postedPrecision()).isEqualTo(PostedPrecision.TIMESTAMP);
         assertThat(byId(open, "gh-lyft-2").postedPrecision()).isEqualTo(PostedPrecision.DATE);
         assertThat(byId(open, "gh-lyft-2").sourceUpdatedAt()).isNull();
+    }
+
+    @Test
+    void nanosecondInputIsStoredAsARowThatStillRehashesToItsStoredHash() {
+        Instant nanos = Instant.parse("2026-12-01T09:00:00.123456789Z");
+        repository.upsertAll(List.of(jobFull(LYFT, "1", "A", "d", nanos, PostedPrecision.TIMESTAMP,
+                null, nanos, nanos, nanos)));
+
+        Job stored = repository.findAllOpen().get(0);
+        Job rebuilt = Job.of(stored.id(), stored.source(), stored.sourceJobId(), stored.company(),
+                stored.title(), stored.location(), stored.workplace(), stored.foreignOnly(),
+                stored.postedAt(), stored.postedPrecision(), stored.url(), stored.descriptionText(),
+                stored.salary(), stored.sourceUpdatedAt(), stored.firstSeenAt(), stored.lastSeenAt(),
+                stored.closedAt());
+        assertThat(rebuilt.contentHash()).isEqualTo(stored.contentHash());
+        assertThat(stored.postedAt()).isEqualTo(Instant.parse("2026-12-01T09:00:00.123456Z"));
     }
 
     @Test

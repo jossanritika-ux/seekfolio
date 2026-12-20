@@ -25,7 +25,9 @@ public interface JobRepository {
 
     /**
      * Inserts new postings and updates changed ones, matching on
-     * {@code (source, source_job_id)}.
+     * {@code (source, source_job_id)}. The batch is atomic: if any row is
+     * rejected no row of it is stored, and a {@link JobPersistenceException} is
+     * thrown whose message never contains posting content.
      *
      * <p>The no-op-write optimization applies to the <strong>content columns
      * only</strong>: when a posting's {@link Job#contentHash()} matches the
@@ -33,10 +35,16 @@ public interface JobRepository {
      * are always maintained, whether or not the content changed:
      *
      * <ul>
-     *   <li>{@code last_seen_at} is always advanced to this sighting.</li>
+     *   <li>{@code last_seen_at} is advanced to this sighting and never moves
+     *       backwards: an older sighting (a retried or overlapping crawl) does not
+     *       lower it, because that could push a live posting under the next
+     *       sweep's cutoff.</li>
      *   <li>{@code closed_at} is always cleared back to {@code null}. A sighting
      *       means the posting is on its board, so it is open by definition.</li>
      * </ul>
+     *
+     * <p>An insert is a sighting too, so a new row is always stored open: a
+     * {@link Job#closedAt()} carried on an inserted posting is ignored.
      *
      * <p>Clearing {@code closed_at} is not optional. Boards transiently drop and
      * restore postings, and the sweep closes anything missed for long enough. A
