@@ -29,7 +29,7 @@ LOAD_ENV = set -a; [ -f "$(ENV_FILE)" ] && . "$(ENV_FILE)"; set +a;
 
 MVN := MAVEN_OPTS="$(MAVEN_TLS) $$MAVEN_OPTS" ./mvnw
 
-.PHONY: check verify audit run trust hooks hooks-test goldens record-fixtures clean
+.PHONY: check verify audit run trust hooks hooks-test goldens record-fixtures probe-boards clean
 
 ## check: unit tests and the hook tests — fast, no Docker required, no secrets loaded
 check: hooks-test
@@ -68,6 +68,10 @@ record-fixtures:
 	  grep -q 'BEGIN CERTIFICATE' tools/proxy-ca.pem || { echo "No certificate matching '$(PROXY_CA_CN)' in the System keychain" >&2; exit 1; }; \
 	  NODE_EXTRA_CA_CERTS="$(CURDIR)/tools/proxy-ca.pem" node tools/record-fixtures.mjs; \
 	else node tools/record-fixtures.mjs; fi
+
+## probe-boards: find which job boards exist for tools/board-candidates.txt and how many roles are open (REAL read-only requests, 1/s; NOT part of check or verify). `make probe-boards ARGS=--existing` probes the boards already in application.yml
+probe-boards:
+	node tools/probe-boards.mjs $(ARGS)
 
 ## hooks: install the git hooks (git does not version-control .git/hooks)
 hooks:

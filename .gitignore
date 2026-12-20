@@ -31,3 +31,6 @@ __pycache__/
 node_modules/
 # Proxy root exported by make record-fixtures (machine-specific)
 tools/proxy-ca.pem
+
+# Output of make probe-boards
+tools/out/
