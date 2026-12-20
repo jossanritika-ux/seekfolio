@@ -361,6 +361,22 @@ jsoup 1.24.1 (the latest 1.x) parses posting HTML to plain text in
 
 ---
 
+### Finding and checking company boards
+
+`make probe-boards` reads `tools/board-candidates.txt` (one company per line, `#`
+comments allowed) and, for each name, guesses up to three board tokens, then asks
+Greenhouse, Ashby and Lever whether a board exists and how many roles are open
+(`design` counts titles the crawler's design rule would keep). The report is printed
+as a markdown table and saved to `tools/out/probe-report.md` (git-ignored).
+`make probe-boards ARGS=--existing` instead checks the boards already configured in
+`application.yml`, so you can see which current tokens still work (Workday boards are
+listed as "workday: not probed").
+
+This makes **real, read-only requests** to the three provider hosts, at most one per
+second, so 50 companies take several minutes. Tokens are guesses until the probe
+confirms them: a 404 means "no such board", while 429, 5xx, timeouts and redirects are
+reported as `ERROR`, never as "not found". It is not part of `make check` or `make verify`.
+
 ## Fixtures and goldens
 
 The ingestion tests compare the Java normalizer with the output of the JavaScript
