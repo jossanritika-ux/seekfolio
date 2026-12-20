@@ -15,10 +15,10 @@ import static org.assertj.core.api.Assertions.assertThat;
  * properties that matter are which fields it covers, which it must not cover, and
  * that no two different postings can canonicalize to the same string.
  *
- * <p>The exclusions are the subtle half. {@code lastSeenAt} is stamped on every
- * crawl, and {@code sourceUpdatedAt} moves whenever a board touches its own
- * record; if either fed the hash, every crawl would rewrite every row — the exact
- * cost the column exists to avoid.
+ * <p>The invariant under test is that the hash covers every column except the
+ * three lifecycle timestamps and {@code sourceUpdatedAt}. The two parameterized
+ * sources below are the two halves of it, so a new hashed column that nobody adds
+ * a case for is visible as an asymmetry between them rather than as silence.
  */
 class JobTest {
 
@@ -66,6 +66,14 @@ class JobTest {
                 "https://boards.greenhouse.io/figma/jobs/4512003", "Build the thing.", SALARY);
     }
 
+    /** The baseline posting with only its three non-text hashed fields varied. */
+    private static Job baselineWith(boolean foreignOnly, Instant postedAt, PostedPrecision precision) {
+        Job b = baseline();
+        return Job.of(b.id(), b.source(), b.sourceJobId(), b.company(), b.title(), b.location(),
+                b.workplace(), foreignOnly, postedAt, precision, b.url(), b.descriptionText(),
+                b.salary(), b.sourceUpdatedAt(), b.firstSeenAt(), b.lastSeenAt(), b.closedAt());
+    }
+
     /** One case per hashed field, each changing that field and nothing else. */
     private static Stream<Arguments> postingsDifferingInOneHashedField() {
         return Stream.of(
@@ -102,7 +110,13 @@ class JobTest {
                         new Salary(180_000, 220_000, "CAD"))),
                 Arguments.of("salary (absent)", jobWith("Figma", "Senior Backend Engineer",
                         "San Francisco, CA", "hybrid",
-                        "https://boards.greenhouse.io/figma/jobs/4512003", "Build the thing.", null)));
+                        "https://boards.greenhouse.io/figma/jobs/4512003", "Build the thing.", null)),
+                // The UI reads all three: foreignOnly drives filtering, and
+                // postedAt with postedPrecision drives the 24-hour window.
+                Arguments.of("foreignOnly", baselineWith(true, POSTED, PostedPrecision.TIMESTAMP)),
+                Arguments.of("postedAt",
+                        baselineWith(false, POSTED.plusSeconds(3600), PostedPrecision.TIMESTAMP)),
+                Arguments.of("postedPrecision", baselineWith(false, POSTED, PostedPrecision.DATE)));
     }
 
     /**
@@ -129,11 +143,7 @@ class JobTest {
                         b.title(), b.location(), b.workplace(), b.foreignOnly(), b.postedAt(),
                         b.postedPrecision(), b.url(), b.descriptionText(), b.salary(),
                         b.sourceUpdatedAt(), b.firstSeenAt(), b.lastSeenAt(),
-                        FIRST_SEEN.plusSeconds(172_800))),
-                Arguments.of("postedPrecision", Job.of(b.id(), b.source(), b.sourceJobId(), b.company(),
-                        b.title(), b.location(), b.workplace(), b.foreignOnly(), b.postedAt(),
-                        PostedPrecision.DATE, b.url(), b.descriptionText(), b.salary(),
-                        b.sourceUpdatedAt(), b.firstSeenAt(), b.lastSeenAt(), b.closedAt())));
+                        FIRST_SEEN.plusSeconds(172_800))));
     }
 
     @Test

@@ -89,7 +89,8 @@ public record Job(
         return new Job(
                 id, source, sourceJobId, company, title, location, workplace, foreignOnly,
                 postedAt, postedPrecision, url, descriptionText, salary, sourceUpdatedAt,
-                contentHashOf(company, title, location, workplace, url, descriptionText, salary),
+                contentHashOf(company, title, location, workplace, foreignOnly, postedAt,
+                        postedPrecision, url, descriptionText, salary),
                 firstSeenAt, lastSeenAt, closedAt);
     }
 
@@ -97,23 +98,42 @@ public record Job(
      * SHA-256 hex digest over the fields whose change means the posting genuinely
      * changed.
      *
-     * <p>It deliberately excludes {@code lastSeenAt}, and every other lifecycle
-     * timestamp. Every crawl re-sees every open posting and stamps it; if that
-     * stamp fed the hash, the hash would differ on every crawl and the upsert
-     * would rewrite every row instead of skipping the unchanged ones. The
-     * no-op-write optimization is the reason this column exists.
+     * <p>The coverage rule is an invariant, not a list to be maintained by hand:
+     * <strong>the hash covers every column except the lifecycle timestamps
+     * ({@code first_seen_at}, {@code last_seen_at}, {@code closed_at}) and
+     * {@code source_updated_at}.</strong> A new column is hashed unless it is one
+     * of those. The identity columns {@code id}, {@code source} and
+     * {@code source_job_id} sit outside the rule entirely: they are what a row
+     * <em>is</em>, not what it says, and a change to any of them is a different
+     * posting rather than a changed one.
      *
-     * <p>It also excludes {@code sourceUpdatedAt}, which is a different gate on a
-     * different decision: {@code sourceUpdatedAt} decides whether to <em>fetch</em>
-     * a posting's detail, this hash decides whether to <em>write</em> the row. A
-     * source that touches its own stamp without changing anything users see must
-     * still produce no write.
+     * <p>The four exclusions are excluded for two distinct reasons.
+     *
+     * <p>The lifecycle timestamps are ours, not the source's. Every crawl re-sees
+     * every open posting and stamps it; if that stamp fed the hash, the hash would
+     * differ on every crawl and the upsert would rewrite every row instead of
+     * skipping the unchanged ones. The no-op write is the reason this column
+     * exists.
+     *
+     * <p>{@code sourceUpdatedAt} is a different gate on a different decision:
+     * it decides whether to <em>fetch</em> a posting's detail, this hash decides
+     * whether to <em>write</em> the row. A source that touches its own stamp
+     * without changing anything users see must still produce no write.
+     *
+     * <p>Everything else is hashed because the UI reads it. {@code postedAt} and
+     * {@code postedPrecision} drive the 24-hour window, so a corrected date behind
+     * an unchanged hash would have the UI assert a time the source has already
+     * retracted. {@code foreignOnly} drives filtering, so a posting that flips
+     * would keep showing as US-eligible.
      */
     public static String contentHashOf(
             String company,
             String title,
             String location,
             String workplace,
+            boolean foreignOnly,
+            Instant postedAt,
+            PostedPrecision postedPrecision,
             String url,
             String descriptionText,
             Salary salary) {
@@ -122,6 +142,9 @@ public record Job(
         append(canonical, title);
         append(canonical, location);
         append(canonical, workplace);
+        append(canonical, Boolean.toString(foreignOnly));
+        append(canonical, postedAt == null ? null : postedAt.toString());
+        append(canonical, postedPrecision == null ? null : postedPrecision.name());
         append(canonical, url);
         append(canonical, descriptionText);
         if (salary == null) {
