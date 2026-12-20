@@ -17,6 +17,19 @@ spring:
     # as missing tables. An existing database must be baselined deliberately.
 
 seekfolio:
+  api:
+    # The one origin allowed to read /api/jobs from another origin (GET only). The site is meant to be
+    # served same-origin behind a reverse proxy, so this only matters for local development.
+    cors-origin: http://localhost:8080
+    # Read the client address from X-Forwarded-For. Only true behind a proxy that sets it; otherwise
+    # a client could pick its own address and dodge the rate limit.
+    trust-forwarded: false
+    # Longest a built response is reused when the crawl status has not changed.
+    cache-max-age: PT1M
+    # Token bucket per client address: burst requests back to back, refilled at requests-per-minute.
+    rate-limit:
+      burst: 30
+      requests-per-minute: 60
   contacts:
     # Hunter lookups cost search credits: off until the owner switches them on.
     enabled: false
