@@ -286,6 +286,20 @@ faster: put `NVD_API_KEY='...'` in `.env` (single-quoted, like the other values;
 `make audit` loads `.env`). On a TLS-intercepting network run `make trust` first,
 as for any Maven download. Reports land in `seekfolio-api/target/`.
 
+**What the tests cover, in layers.** Unit tests (`make check`) cover the
+normalizer, salary and country parsing, each source adapter against recorded
+payloads, the HTTP client's security rules and the API contract. The integration
+tests (`make verify`) run against a real PostgreSQL started by Testcontainers:
+the repository's upsert and closure rules, the closure sweep, the SQL-injection
+and log-hygiene checks, and `CrawlToApiIT`, the end-to-end test. `CrawlToApiIT`
+starts the real application with only the outbound HTTP to the job boards
+stubbed, runs real crawls, and reads the result back through `GET /api/jobs`. It
+proves that crawled jobs are served, that a posting missing from three crawls
+disappears, and that a failing board is reported in `failedSources` while the
+other boards still serve. A test class that shares one database across its tests
+must clear `crawl_board_success` as well as `job` in its `@BeforeEach`; a row left
+over from another test once caused a false closure.
+
 **Docker socket for `make verify`.** Testcontainers does not read Docker CLI
 contexts. It uses `DOCKER_HOST`, else `/var/run/docker.sock`, which Rancher
 Desktop, Colima and Lima do not create, so `docker ps` can work while the
