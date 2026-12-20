@@ -35,11 +35,11 @@ public class JdbcJobRepository implements JobRepository {
      */
     private static final String UPSERT = """
             INSERT INTO job (id, source, source_job_id, company, title, location, workplace,
-                             foreign_only, posted_at, posted_precision, url, description_text,
+                             foreign_only, country, posted_at, posted_precision, url, description_text,
                              salary_min, salary_max, salary_currency, salary_period, source_updated_at,
                              content_hash, first_seen_at, last_seen_at, closed_at)
             VALUES (:id, :source, :sourceJobId, :company, :title, :location, :workplace,
-                    :foreignOnly, :postedAt, :postedPrecision, :url, :descriptionText,
+                    :foreignOnly, :country, :postedAt, :postedPrecision, :url, :descriptionText,
                     :salaryMin, :salaryMax, :salaryCurrency, :salaryPeriod, :sourceUpdatedAt,
                     :contentHash, :firstSeenAt, :lastSeenAt, NULL)
             ON CONFLICT (source, source_job_id) DO UPDATE SET
@@ -48,6 +48,7 @@ public class JdbcJobRepository implements JobRepository {
                 location          = CASE WHEN job.content_hash = EXCLUDED.content_hash THEN job.location          ELSE EXCLUDED.location          END,
                 workplace         = CASE WHEN job.content_hash = EXCLUDED.content_hash THEN job.workplace         ELSE EXCLUDED.workplace         END,
                 foreign_only      = CASE WHEN job.content_hash = EXCLUDED.content_hash THEN job.foreign_only      ELSE EXCLUDED.foreign_only      END,
+                country           = CASE WHEN job.content_hash = EXCLUDED.content_hash THEN job.country           ELSE EXCLUDED.country           END,
                 posted_at         = CASE WHEN job.content_hash = EXCLUDED.content_hash THEN job.posted_at         ELSE EXCLUDED.posted_at         END,
                 posted_precision  = CASE WHEN job.content_hash = EXCLUDED.content_hash THEN job.posted_precision  ELSE EXCLUDED.posted_precision  END,
                 url               = CASE WHEN job.content_hash = EXCLUDED.content_hash THEN job.url               ELSE EXCLUDED.url               END,
@@ -63,7 +64,7 @@ public class JdbcJobRepository implements JobRepository {
             """;
 
     private static final String FIND_ALL_OPEN = """
-            SELECT id, source, source_job_id, company, title, location, workplace, foreign_only,
+            SELECT id, source, source_job_id, company, title, location, workplace, foreign_only, country,
                    posted_at, posted_precision, url, description_text,
                    salary_min, salary_max, salary_currency, salary_period, source_updated_at,
                    content_hash, first_seen_at, last_seen_at, closed_at
@@ -149,6 +150,7 @@ public class JdbcJobRepository implements JobRepository {
                 .addValue("location", job.location())
                 .addValue("workplace", job.workplace())
                 .addValue("foreignOnly", job.foreignOnly())
+                .addValue("country", job.country(), java.sql.Types.CHAR)
                 .addValue("postedAt", utc(job.postedAt()))
                 .addValue("postedPrecision", job.postedPrecision().name())
                 .addValue("url", job.url())
@@ -178,6 +180,7 @@ public class JdbcJobRepository implements JobRepository {
                 rs.getString("location"),
                 rs.getString("workplace"),
                 rs.getBoolean("foreign_only"),
+                rs.getString("country"),
                 instant(rs, "posted_at"),
                 PostedPrecision.valueOf(rs.getString("posted_precision")),
                 rs.getString("url"),

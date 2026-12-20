@@ -8,7 +8,7 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeParseException;
 import java.util.Optional;
-import java.util.function.Function;
+import java.util.function.BiFunction;
 import java.util.regex.Pattern;
 
 import design.seekfolio.jobs.Job;
@@ -29,14 +29,14 @@ public final class Normalizer {
     private static final Pattern HTTPS = Pattern.compile("^https://", Pattern.CASE_INSENSITIVE);
 
     private final Clock clock;
-    private final Function<String, Optional<Salary>> salaryParser;
+    private final BiFunction<String, String, Optional<Salary>> salaryParser;
 
     public Normalizer(Clock clock) {
         this(clock, SalaryParser::fromText);
     }
 
     /** Test seam: lets a test make the salary parser fail. */
-    Normalizer(Clock clock, Function<String, Optional<Salary>> salaryParser) {
+    Normalizer(Clock clock, BiFunction<String, String, Optional<Salary>> salaryParser) {
         this.clock = clock;
         this.salaryParser = salaryParser;
     }
@@ -73,11 +73,12 @@ public final class Normalizer {
         String location = noNul(raw.location());
         String plain = noNul(raw.descriptionPlain());
         String text = !plain.isEmpty() ? plain : noNul(HtmlToText.convert(noNul(raw.descriptionHtml())));
-        Salary salary = salaryOf(raw.statedSalary(), text);
+        String country = effectiveCountry(raw.country(), location);
+        Salary salary = salaryOf(raw.statedSalary(), text, country);
 
         return Optional.of(Job.of(
                 id, source, sourceJobId, noNul(raw.company()), title, location,
-                noNul(raw.workplace()), LocationClassifier.isForeignOnly(location), postedAt, precision,
+                noNul(raw.workplace()), LocationClassifier.isForeignOnly(location), country, postedAt, precision,
                 safeUrl(noNul(raw.url())), text, salary, raw.sourceUpdatedAt(), now, now, null));
     }
 
@@ -87,15 +88,29 @@ public final class Normalizer {
      * found elsewhere in the description may be about something else. No pay beats wrong pay.
      * A parser failure never fails the posting: it simply has no salary.
      */
-    private Salary salaryOf(Salary stated, String text) {
+    private Salary salaryOf(Salary stated, String text, String country) {
         if (stated != null) {
             return PayPlausibility.validStated(stated) ? stated : null;
         }
         try {
-            return salaryParser.apply(text).orElse(null);
+            return salaryParser.apply(text, country).orElse(null);
         } catch (RuntimeException e) { // never an Error: with bounded patterns it would be a bug to hide
             return null; // deliberately not logged: the message could carry posting content
         }
+    }
+
+    /** A valid structured country wins; otherwise the one country the location text names, if any. */
+    private static String effectiveCountry(String structured, String location) {
+        if (structured != null) {
+            String code = structured.strip().toUpperCase(java.util.Locale.ROOT);
+            if (code.equals("UK")) {
+                code = "GB";
+            }
+            if (code.matches("[A-Z]{2}")) {
+                return code;
+            }
+        }
+        return CountryResolver.resolve(location).orElse(null);
     }
 
     private record Posted(Instant at, PostedPrecision precision) {

@@ -13,6 +13,9 @@ CREATE TABLE job (
     workplace        text        NOT NULL,
     -- Role listed only outside the US.
     foreign_only     boolean     NOT NULL DEFAULT false,
+    -- ISO 3166-1 alpha-2 country of the posting, or null when it names no single country.
+    -- It decides what a bare "$" in the pay means (CA, AU), so it is a content column.
+    country          char(2),
     posted_at        timestamptz NOT NULL,
     -- DATE or TIMESTAMP: some sources give a date with no time, and the 24-hour
     -- "Popping up now" window must not claim an hour it was never told.
@@ -48,6 +51,7 @@ CREATE TABLE job (
         OR (salary_min IS NOT NULL AND salary_max IS NOT NULL AND salary_currency IS NOT NULL
             AND salary_period IS NOT NULL)
     ),
+    CONSTRAINT job_country_valid CHECK (country ~ '^[A-Z]{2}$'),
     CONSTRAINT job_salary_period_valid CHECK (salary_period IN ('HOUR', 'DAY', 'WEEK', 'MONTH', 'YEAR')),
     CONSTRAINT job_salary_currency_valid CHECK (salary_currency ~ '^[A-Z]{3}$'),
     CONSTRAINT job_salary_range_ordered CHECK (salary_max IS NULL OR salary_max >= salary_min)

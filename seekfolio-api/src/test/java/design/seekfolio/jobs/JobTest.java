@@ -50,6 +50,7 @@ class JobTest {
                 location,
                 workplace,
                 false,
+                "US",
                 POSTED,
                 PostedPrecision.TIMESTAMP,
                 url,
@@ -66,11 +67,18 @@ class JobTest {
                 "https://boards.greenhouse.io/figma/jobs/4512003", "Build the thing.", SALARY);
     }
 
+    private static Job jobWithCountry(String country) {
+        Job b = baseline();
+        return Job.of(b.id(), b.source(), b.sourceJobId(), b.company(), b.title(), b.location(), b.workplace(),
+                b.foreignOnly(), country, b.postedAt(), b.postedPrecision(), b.url(), b.descriptionText(),
+                b.salary(), b.sourceUpdatedAt(), b.firstSeenAt(), b.lastSeenAt(), b.closedAt());
+    }
+
     /** The baseline posting with only its three non-text hashed fields varied. */
     private static Job baselineWith(boolean foreignOnly, Instant postedAt, PostedPrecision precision) {
         Job b = baseline();
         return Job.of(b.id(), b.source(), b.sourceJobId(), b.company(), b.title(), b.location(),
-                b.workplace(), foreignOnly, postedAt, precision, b.url(), b.descriptionText(),
+                b.workplace(), foreignOnly, b.country(), postedAt, precision, b.url(), b.descriptionText(),
                 b.salary(), b.sourceUpdatedAt(), b.firstSeenAt(), b.lastSeenAt(), b.closedAt());
     }
 
@@ -117,6 +125,8 @@ class JobTest {
                         "https://boards.greenhouse.io/figma/jobs/4512003", "Build the thing.", null)),
                 // The UI reads all three: foreignOnly drives filtering, and
                 // postedAt with postedPrecision drives the 24-hour window.
+                Arguments.of("country", jobWithCountry("CA")),
+                Arguments.of("country (present versus absent)", jobWithCountry(null)),
                 Arguments.of("foreignOnly", baselineWith(true, POSTED, PostedPrecision.TIMESTAMP)),
                 Arguments.of("postedAt",
                         baselineWith(false, POSTED.plusSeconds(3600), PostedPrecision.TIMESTAMP)),
@@ -131,20 +141,20 @@ class JobTest {
         Job b = baseline();
         return Stream.of(
                 Arguments.of("lastSeenAt", new Job(b.id(), b.source(), b.sourceJobId(), b.company(),
-                        b.title(), b.location(), b.workplace(), b.foreignOnly(), b.postedAt(),
+                        b.title(), b.location(), b.workplace(), b.foreignOnly(), b.country(), b.postedAt(),
                         b.postedPrecision(), b.url(), b.descriptionText(), b.salary(),
                         b.sourceUpdatedAt(), b.contentHash(), b.firstSeenAt(),
                         FIRST_SEEN.plusSeconds(86_400), b.closedAt())),
                 Arguments.of("sourceUpdatedAt", Job.of(b.id(), b.source(), b.sourceJobId(), b.company(),
-                        b.title(), b.location(), b.workplace(), b.foreignOnly(), b.postedAt(),
+                        b.title(), b.location(), b.workplace(), b.foreignOnly(), b.country(), b.postedAt(),
                         b.postedPrecision(), b.url(), b.descriptionText(), b.salary(),
                         SOURCE_UPDATED.plusSeconds(3600), b.firstSeenAt(), b.lastSeenAt(), b.closedAt())),
                 Arguments.of("firstSeenAt", Job.of(b.id(), b.source(), b.sourceJobId(), b.company(),
-                        b.title(), b.location(), b.workplace(), b.foreignOnly(), b.postedAt(),
+                        b.title(), b.location(), b.workplace(), b.foreignOnly(), b.country(), b.postedAt(),
                         b.postedPrecision(), b.url(), b.descriptionText(), b.salary(),
                         b.sourceUpdatedAt(), FIRST_SEEN.minusSeconds(3600), b.lastSeenAt(), b.closedAt())),
                 Arguments.of("closedAt", Job.of(b.id(), b.source(), b.sourceJobId(), b.company(),
-                        b.title(), b.location(), b.workplace(), b.foreignOnly(), b.postedAt(),
+                        b.title(), b.location(), b.workplace(), b.foreignOnly(), b.country(), b.postedAt(),
                         b.postedPrecision(), b.url(), b.descriptionText(), b.salary(),
                         b.sourceUpdatedAt(), b.firstSeenAt(), b.lastSeenAt(),
                         FIRST_SEEN.plusSeconds(172_800))));
@@ -156,7 +166,7 @@ class JobTest {
         Instant micros = Instant.parse("2026-12-01T09:00:00.123456Z");
         Job b = baseline();
         java.util.function.Function<Instant, Job> at = t -> Job.of(b.id(), b.source(), b.sourceJobId(),
-                b.company(), b.title(), b.location(), b.workplace(), b.foreignOnly(), t,
+                b.company(), b.title(), b.location(), b.workplace(), b.foreignOnly(), b.country(), t,
                 b.postedPrecision(), b.url(), b.descriptionText(), b.salary(), t, t, t, t);
 
         assertThat(at.apply(nanos).contentHash()).isEqualTo(at.apply(micros).contentHash());

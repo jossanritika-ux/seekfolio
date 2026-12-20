@@ -22,6 +22,10 @@ import design.seekfolio.jobs.Salary;
  *                        ships it escaped)
  * @param statedSalary    a range the source stated in a structured field, or {@code null}
  * @param sourceUpdatedAt the source's own last-modified stamp, or {@code null}; copied through
+ * @param country         ISO 3166-1 alpha-2 country from a structured field of the payload, or
+ *                        {@code null}. Two letters (any case) are normalised to upper case and "UK"
+ *                        becomes "GB"; anything else is treated as absent. When absent the
+ *                        normalizer reads the country from the location text
  */
 public record RawPosting(
         String id,
@@ -36,5 +40,6 @@ public record RawPosting(
         String descriptionPlain,
         String descriptionHtml,
         Salary statedSalary,
-        Instant sourceUpdatedAt) {
+        Instant sourceUpdatedAt,
+        String country) {
 }

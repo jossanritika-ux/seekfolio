@@ -22,6 +22,9 @@ import java.util.HexFormat;
  *                         e.g. {@code "greenhouse:lyft"} — see {@link JobRepository}
  * @param workplace        on-site / hybrid / remote, as normalized from the source
  * @param foreignOnly      role listed only outside the US
+ * @param country          ISO 3166-1 alpha-2 country of the posting, upper case, or {@code null}
+ *                         when the posting names no single country; decides what a bare
+ *                         {@code $} means in its pay
  * @param postedPrecision  how much of {@code postedAt} the source actually gave
  * @param url              {@code https://...} or the empty string, never another scheme
  * @param salary           {@code null} when the posting stated no range; otherwise min, max,
@@ -42,6 +45,7 @@ public record Job(
         String location,
         String workplace,
         boolean foreignOnly,
+        String country,
         Instant postedAt,
         PostedPrecision postedPrecision,
         String url,
@@ -84,6 +88,7 @@ public record Job(
             String location,
             String workplace,
             boolean foreignOnly,
+            String country,
             Instant postedAt,
             PostedPrecision postedPrecision,
             String url,
@@ -96,9 +101,9 @@ public record Job(
         Instant postedAtMicros = micros(postedAt);
         return new Job(
                 id, source, sourceJobId, company, title, location, workplace, foreignOnly,
-                postedAtMicros, postedPrecision, url, descriptionText, salary,
+                country, postedAtMicros, postedPrecision, url, descriptionText, salary,
                 micros(sourceUpdatedAt),
-                contentHashOf(company, title, location, workplace, foreignOnly, postedAtMicros,
+                contentHashOf(company, title, location, workplace, foreignOnly, country, postedAtMicros,
                         postedPrecision, url, descriptionText, salary),
                 micros(firstSeenAt), micros(lastSeenAt), micros(closedAt));
     }
@@ -137,7 +142,9 @@ public record Job(
      * {@code postedPrecision} drive the 24-hour window, so a corrected date behind
      * an unchanged hash would have the UI assert a time the source has already
      * retracted. {@code foreignOnly} drives filtering, so a posting that flips
-     * would keep showing as US-eligible. A salary is hashed as its two amounts
+     * would keep showing as US-eligible. {@code country} is hashed because it decides which
+     * currency a bare {@code $} in the pay means, so a corrected country must rewrite the row.
+     * A salary is hashed as its two amounts
      * (scale-2 plain text, so {@code 22.5} and {@code 22.50} agree), its currency
      * and its period: the same numbers per month instead of per year are different
      * pay.
@@ -148,6 +155,7 @@ public record Job(
             String location,
             String workplace,
             boolean foreignOnly,
+            String country,
             Instant postedAt,
             PostedPrecision postedPrecision,
             String url,
@@ -159,6 +167,7 @@ public record Job(
         append(canonical, location);
         append(canonical, workplace);
         append(canonical, Boolean.toString(foreignOnly));
+        append(canonical, country);
         append(canonical, postedAt == null ? null : postedAt.toString());
         append(canonical, postedPrecision == null ? null : postedPrecision.name());
         append(canonical, url);

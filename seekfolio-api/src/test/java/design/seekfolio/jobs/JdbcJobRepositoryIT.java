@@ -93,7 +93,7 @@ class JdbcJobRepositoryIT {
             Instant firstSeen, Instant lastSeen) {
         String token = source.substring(source.indexOf(':') + 1);
         return Job.of("gh-" + token + "-" + sourceJobId, source, sourceJobId, "Co", title,
-                "Remote", "remote", false, postedAt, precision, "https://example.com/" + sourceJobId,
+                "Remote", "remote", false, null, postedAt, precision, "https://example.com/" + sourceJobId,
                 description, salary, sourceUpdatedAt, firstSeen, lastSeen, null);
     }
 
@@ -144,7 +144,7 @@ class JdbcJobRepositoryIT {
         // Every content column gets a value the incoming job does not carry.
         jdbc.getJdbcTemplate().update(
                 "UPDATE job SET company = 'S-company', title = 'S-title', location = 'S-location', "
-                        + "workplace = 'S-workplace', foreign_only = true, "
+                        + "workplace = 'S-workplace', foreign_only = true, country = 'ZZ', "
                         + "posted_at = '2001-02-03T04:05:06.789012Z', posted_precision = 'DATE', "
                         + "url = 'S-url', description_text = 'S-description', "
                         + "salary_min = 7, salary_max = 8, salary_currency = 'ZZZ', salary_period = 'HOUR', "
@@ -161,6 +161,7 @@ class JdbcJobRepositoryIT {
         assertThat(stored.location()).isEqualTo("S-location");
         assertThat(stored.workplace()).isEqualTo("S-workplace");
         assertThat(stored.foreignOnly()).isTrue();
+        assertThat(stored.country()).isEqualTo("ZZ");
         assertThat(stored.postedAt()).isEqualTo(Instant.parse("2001-02-03T04:05:06.789012Z"));
         assertThat(stored.postedPrecision()).isEqualTo(PostedPrecision.DATE);
         assertThat(stored.url()).isEqualTo("S-url");
@@ -307,7 +308,7 @@ class JdbcJobRepositoryIT {
     void insertIgnoresAClosedAtCarriedOnTheJob() {
         Job base = job(LYFT, "1", "Engineer", T0);
         Job carryingClosedAt = Job.of(base.id(), base.source(), base.sourceJobId(), base.company(),
-                base.title(), base.location(), base.workplace(), base.foreignOnly(), base.postedAt(),
+                base.title(), base.location(), base.workplace(), base.foreignOnly(), base.country(), base.postedAt(),
                 base.postedPrecision(), base.url(), base.descriptionText(), base.salary(),
                 base.sourceUpdatedAt(), base.firstSeenAt(), base.lastSeenAt(), T1);
         repository.upsertAll(List.of(carryingClosedAt));
@@ -320,7 +321,7 @@ class JdbcJobRepositoryIT {
         String secret = "SECRET-DESCRIPTION-9f3a";
         Job nullCompany = jobFull(FIGMA, "3", "T", secret, POSTED, PostedPrecision.TIMESTAMP, null, null, T0, T0);
         Job poisoned = Job.of(nullCompany.id(), nullCompany.source(), nullCompany.sourceJobId(), null,
-                nullCompany.title(), nullCompany.location(), nullCompany.workplace(), false, POSTED,
+                nullCompany.title(), nullCompany.location(), nullCompany.workplace(), false, null, POSTED,
                 PostedPrecision.TIMESTAMP, nullCompany.url(), secret, null, null, T0, T0, null);
 
         assertThatThrownBy(() -> repository.upsertAll(List.of(
@@ -385,7 +386,7 @@ class JdbcJobRepositoryIT {
     void aJobNormalizedFromTextWithANulCharacterIsStored() {
         design.seekfolio.ingest.RawPosting raw = new design.seekfolio.ingest.RawPosting("gh-lyft-9", LYFT, "9",
                 "Co", "Eng", "Remote", "remote", "2026-12-01T09:00:00+00:00", "https://example.com/9",
-                "desc with a \u0000 NUL", null, null, null);
+                "desc with a \u0000 NUL", null, null, null, null);
         Job job = new design.seekfolio.ingest.Normalizer(Clock.fixed(T0, ZoneOffset.UTC)).normalize(raw).orElseThrow();
 
         repository.upsertAll(List.of(job));
@@ -407,13 +408,50 @@ class JdbcJobRepositoryIT {
         for (int i = 0; i < bad.length; i++) {
             design.seekfolio.ingest.RawPosting raw = new design.seekfolio.ingest.RawPosting("gh-lyft-b" + i, LYFT,
                     "b" + i, "Co", "Eng", "Remote", "remote", "2026-12-01T09:00:00+00:00", "https://example.com/b",
-                    null, "<p>d</p>", bad[i], null);
+                    null, "<p>d</p>", bad[i], null, null);
             jobs.add(new design.seekfolio.ingest.Normalizer(Clock.fixed(T0, ZoneOffset.UTC)).normalize(raw).orElseThrow());
         }
 
         repository.upsertAll(jobs);
 
         assertThat(repository.findAllOpen()).hasSize(bad.length).allSatisfy(j -> assertThat(j.salary()).isNull());
+    }
+
+    @Test
+    void countryRoundTripsIncludingNull() {
+        Job none = jobFull(LYFT, "1", "A", "d", POSTED, PostedPrecision.TIMESTAMP, null, null, T0, T0);
+        Job ca = withCountry(jobFull(LYFT, "2", "B", "d", POSTED, PostedPrecision.TIMESTAMP, null, null, T0, T0), "CA");
+        repository.upsertAll(List.of(none, ca));
+
+        List<Job> open = repository.findAllOpen();
+        assertThat(byId(open, "gh-lyft-1").country()).isNull();
+        assertThat(byId(open, "gh-lyft-2").country()).isEqualTo("CA");
+    }
+
+    @Test
+    void aCountryOnlyChangeRewritesTheRowAndAnUnchangedOneDoesNot() {
+        Job us = withCountry(job(LYFT, "1", "Engineer", T0), "US");
+        repository.upsertAll(List.of(us));
+        repository.upsertAll(List.of(withCountry(job(LYFT, "1", "Engineer", T1), "CA")));
+        assertThat(repository.findAllOpen().get(0).country()).isEqualTo("CA");
+
+        repository.upsertAll(List.of(withCountry(job(LYFT, "1", "Engineer", T2), null)));
+        assertThat(repository.findAllOpen().get(0).country()).isNull();
+    }
+
+    @Test
+    void countryMustBeTwoUpperCaseLetters() {
+        repository.upsertAll(List.of(job(LYFT, "1", "Engineer", T0)));
+        assertThatThrownBy(() -> jdbc.getJdbcTemplate().update("UPDATE job SET country = 'ca' WHERE id = 'gh-lyft-1'"))
+                .isNotNull();
+        assertThatThrownBy(() -> jdbc.getJdbcTemplate().update("UPDATE job SET country = 'C1' WHERE id = 'gh-lyft-1'"))
+                .isNotNull();
+    }
+
+    private static Job withCountry(Job j, String country) {
+        return Job.of(j.id(), j.source(), j.sourceJobId(), j.company(), j.title(), j.location(), j.workplace(),
+                j.foreignOnly(), country, j.postedAt(), j.postedPrecision(), j.url(), j.descriptionText(),
+                j.salary(), j.sourceUpdatedAt(), j.firstSeenAt(), j.lastSeenAt(), j.closedAt());
     }
 
     @Test
@@ -456,7 +494,7 @@ class JdbcJobRepositoryIT {
 
         Job stored = repository.findAllOpen().get(0);
         Job rebuilt = Job.of(stored.id(), stored.source(), stored.sourceJobId(), stored.company(),
-                stored.title(), stored.location(), stored.workplace(), stored.foreignOnly(),
+                stored.title(), stored.location(), stored.workplace(), stored.foreignOnly(), stored.country(),
                 stored.postedAt(), stored.postedPrecision(), stored.url(), stored.descriptionText(),
                 stored.salary(), stored.sourceUpdatedAt(), stored.firstSeenAt(), stored.lastSeenAt(),
                 stored.closedAt());

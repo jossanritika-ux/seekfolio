@@ -1,0 +1,105 @@
+package design.seekfolio.ingest;
+
+import java.util.List;
+import java.util.Optional;
+import java.util.stream.Stream;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+/**
+ * A job's country decides what a bare "$" means, so a wrong guess shows wrong pay as fact.
+ * The corpus below was written before the rules: real fixture locations, the known collision
+ * traps (Paris TX, London ON, Washington, Georgia, CA the state versus CA the country, Perth,
+ * Sydney, Dublin) and realistic multi-location strings. "-" means no single country: empty.
+ */
+class CountryResolverTest {
+
+    private static Arguments c(String location, String expected) {
+        return Arguments.of(location, expected);
+    }
+
+    static Stream<Arguments> corpus() {
+        return Stream.of(
+                // real fixture locations
+                c("Seattle, WA", "US"), c("New York, NY", "US"), c("Washington, D.C.", "US"),
+                c("London, United Kingdom", "GB"), c("London", "GB"), c("Berlin, Germany", "DE"),
+                c("San Francisco, CA • New York, NY • United States", "US"), c("North America", "-"),
+                c("Europe", "-"), c("North America; Europe", "-"),
+                // countries and aliases
+                c("United States", "US"), c("USA", "US"), c("US", "US"), c("U.S.", "US"),
+                c("United States of America", "US"), c("Canada", "CA"), c("United Kingdom", "GB"),
+                c("UK", "GB"), c("England", "GB"), c("Scotland", "GB"), c("Ireland", "IE"),
+                c("Germany", "DE"), c("France", "FR"), c("Netherlands", "NL"), c("Sweden", "SE"),
+                c("Israel", "IL"), c("India", "IN"), c("Singapore", "SG"), c("Australia", "AU"),
+                c("Japan", "JP"), c("Mexico", "MX"), c("Brazil", "BR"), c("New Zealand", "NZ"),
+                c("CANADA", "CA"), c("canada", "CA"), c("CA", "CA"),
+                // remote and filler
+                c("Remote", "-"), c("Hybrid", "-"), c("Anywhere", "-"), c("Remote - US", "US"),
+                c("Remote, Canada", "CA"), c("Remote - Canada", "CA"), c("US Remote", "US"),
+                c("Hybrid - London, UK", "GB"), c("Remote, CA", "-"), c("Remote - CA", "-"),
+                c("Remote (US)", "US"), c("Seattle, WA (Hybrid)", "US"), c("Worldwide", "-"),
+                c("EMEA", "-"), c("APAC", "-"), c("", "-"), c("   ", "-"),
+                // US states and cities
+                c("Austin, TX", "US"), c("Boston, MA", "US"), c("Chicago, IL", "US"), c("Denver, Colorado", "US"),
+                c("Brooklyn, New York", "US"), c("Washington", "US"), c("Washington, DC", "US"),
+                c("Washington State", "-"), c("Seattle", "US"), c("San Francisco", "US"), c("Palo Alto, CA", "US"),
+                c("Portland, OR", "US"), c("Portland, Oregon", "US"), c("Boise, ID", "US"),
+                c("Springfield, IN", "-"), c("Springfield", "-"), c("Remote, IN", "-"),
+                // traps
+                c("Georgia", "-"), c("Tbilisi, Georgia", "-"), c("Atlanta, Georgia", "US"),
+                c("Georgia, United States", "US"), c("Paris", "FR"), c("Paris, France", "FR"),
+                c("Paris, TX", "US"), c("London, ON", "CA"), c("London, Ontario", "CA"), c("London, Canada", "CA"),
+                c("Perth", "-"), c("Perth, Scotland", "GB"), c("Perth, WA", "AU"), c("Perth, Australia", "AU"),
+                c("Sydney", "AU"), c("Sydney, NSW", "AU"), c("Sydney, NS", "CA"), c("Sydney, Nova Scotia", "CA"),
+                c("Dublin", "IE"), c("Dublin, Ireland", "IE"), c("Dublin, CA", "US"), c("Dublin, OH", "US"),
+                c("Toronto, ON, CA", "CA"), c("Toronto, ON", "CA"), c("Toronto", "CA"), c("Toronto, Canada", "CA"),
+                c("Vancouver, BC", "CA"), c("Vancouver, WA", "US"), c("Vancouver", "CA"), c("Vancouver, CA", "-"),
+                c("Victoria", "-"), c("Victoria, BC", "CA"), c("Victoria, Australia", "AU"), c("Melbourne, VIC", "AU"),
+                c("Melbourne, FL", "US"), c("Montreal, QC", "CA"), c("Montréal, Québec", "CA"), c("Calgary, AB", "CA"),
+                c("Los Angeles, CA", "US"), c("San Francisco, CA", "US"), c("Mountain View, CA, USA", "US"),
+                c("Seattle, WA, United States", "US"), c("Seattle, Canada", "-"), c("Paris, Texas, France", "-"),
+                // other countries
+                c("Bengaluru", "IN"), c("Bangalore, India", "IN"), c("Bengaluru, KA", "IN"), c("Hyderabad", "IN"),
+                c("Mumbai, Maharashtra", "IN"), c("Gurugram", "IN"), c("New Delhi", "IN"), c("Pune, IN", "IN"),
+                c("Tel Aviv", "IL"), c("Tel Aviv, IL", "IL"), c("Berlin, DE", "DE"), c("Amsterdam, NL", "NL"),
+                c("Stockholm", "SE"), c("Tokyo, Japan", "JP"), c("Singapore, SG", "SG"), c("Manchester, UK", "GB"),
+                c("Manchester, NH", "US"), c("Edinburgh, Scotland", "GB"), c("Brisbane, QLD", "AU"),
+                // several locations
+                c("Seattle, WA; New York, NY", "US"), c("Seattle, WA | Austin, TX", "US"), c("Seattle, WA / Remote", "-"),
+                c("Seattle, WA or New York, NY", "US"), c("Toronto, ON; Vancouver, BC", "CA"),
+                c("Toronto, ON; Seattle, WA", "-"), c("London; Dublin", "-"), c("London, UK; Manchester, UK", "GB"),
+                c("Seattle, WA; Remote", "-"), c("Remote - US; Remote - Canada", "-"),
+                c("Sydney; Melbourne", "AU"), c("Sydney or Melbourne", "AU"), c("St. John's, NL", "-"), c("Bengaluru; Hyderabad", "IN"), c("Paris, FR; Berlin, DE", "-"));
+    }
+
+    @ParameterizedTest(name = "{0} -> {1}")
+    @MethodSource("corpus")
+    void resolvesEveryCorpusEntry(String location, String expected) {
+        Optional<String> got = CountryResolver.resolve(location);
+        assertThat(got).as(location).isEqualTo(expected.equals("-") ? Optional.empty() : Optional.of(expected));
+    }
+
+    @Test
+    void theCorpusHasAtLeastEightyCasesAndEveryResolvedCountryRequiredForPay() {
+        List<Arguments> all = corpus().toList();
+        assertThat(all.size()).isGreaterThanOrEqualTo(80);
+        assertThat(all.stream().map(a -> a.get()[1]).distinct().toList()).contains("CA", "AU", "US", "GB", "IN", "-");
+    }
+
+    @Test
+    void nullIsEmpty() {
+        assertThat(CountryResolver.resolve(null)).isEmpty();
+    }
+
+    @Test
+    void aHostileMegabyteLocationIsLinear() {
+        String hostile = "Seattle, ".repeat(120_000);
+        assertThat(org.junit.jupiter.api.Assertions.assertTimeoutPreemptively(
+                java.time.Duration.ofMillis(2000), () -> CountryResolver.resolve(hostile))).isNotNull();
+    }
+}

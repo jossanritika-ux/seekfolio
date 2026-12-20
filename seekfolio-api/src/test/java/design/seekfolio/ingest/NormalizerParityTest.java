@@ -82,6 +82,22 @@ class NormalizerParityTest {
     }
 
     @Test
+    void countryComesFromTheStructuredFieldsOfEachSource() {
+        assertThat(countries("lever-palantir")).containsExactly("GB", "US", "US", "US", "GB");
+        // Ashby: the postalAddress country name; Lever edge fixtures carry the real payload's country.
+        // "European Union" is a region, not a country: none.
+        assertThat(countries("ashby-linear")).containsExactly("US", "US", null, "US", null);
+        assertThat(countries("lever-edge-hourly-pay")).containsExactly("GB");
+        // Greenhouse has no structured country; the location text decides.
+        assertThat(countries("greenhouse-figma")).containsExactly("DE", "US");
+    }
+
+    private static List<String> countries(String board) {
+        return RawFixtureReader.read(board).stream().map(NORMALIZER::normalize)
+                .map(j -> j.orElseThrow().country()).toList();
+    }
+
+    @Test
     void nullTitleIsSkippedWhereJsKeptIt() {
         JsonNode golden = golden(NULL_TITLE);
         assertThat(golden.get(0).get("title").isNull()).isTrue();

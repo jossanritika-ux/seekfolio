@@ -321,6 +321,36 @@ class SalaryParserTest {
     }
 
     @Test
+    void aBareDollarSignTakesItsCurrencyFromTheCountry() {
+        String t = "$120,000 - $150,000";
+        assertThat(SalaryParser.fromText(t, "CA")).contains(pay("120000", "150000", "CAD", PayPeriod.YEAR));
+        assertThat(SalaryParser.fromText(t, "AU")).contains(pay("120000", "150000", "AUD", PayPeriod.YEAR));
+        assertThat(SalaryParser.fromText(t, "US")).contains(pay("120000", "150000", "USD", PayPeriod.YEAR));
+        assertThat(SalaryParser.fromText(t, null)).contains(pay("120000", "150000", "USD", PayPeriod.YEAR));
+        assertThat(SalaryParser.fromText(t, "GB")).contains(pay("120000", "150000", "USD", PayPeriod.YEAR));
+        assertThat(SalaryParser.fromText(t, "IN")).contains(pay("120000", "150000", "USD", PayPeriod.YEAR));
+        assertThat(SalaryParser.fromText("$45 - $60 per hour", "CA")).contains(pay("45", "60", "CAD", PayPeriod.HOUR));
+    }
+
+    @Test
+    void explicitCurrencyInTheTextAlwaysBeatsTheCountry() {
+        assertThat(SalaryParser.fromText("CAD $120,000 - $150,000", "US")).contains(pay("120000", "150000", "CAD", PayPeriod.YEAR));
+        assertThat(SalaryParser.fromText("£90,000 - £110,000", "US")).contains(pay("90000", "110000", "GBP", PayPeriod.YEAR));
+        assertThat(SalaryParser.fromText("US$100,000 - US$120,000", "CA")).contains(pay("100000", "120000", "USD", PayPeriod.YEAR));
+        assertThat(SalaryParser.fromText("$100,000 - $120,000 USD", "AU")).contains(pay("100000", "120000", "USD", PayPeriod.YEAR));
+        assertThat(SalaryParser.fromText("A$140,000 - A$170,000", "CA")).contains(pay("140000", "170000", "AUD", PayPeriod.YEAR));
+        assertThat(SalaryParser.fromText("C$100,000 - C$120,000", "AU")).contains(pay("100000", "120000", "CAD", PayPeriod.YEAR));
+    }
+
+    @Test
+    void theCountryNeverInventsACurrencyWhereTheTextHasNone() {
+        assertThat(SalaryParser.fromText("18-25", "IN")).isEmpty();
+        assertThat(SalaryParser.fromText("120,000 - 150,000 per year", "CA")).isEmpty();
+        assertThat(SalaryParser.fromText("$18 - 25 LPA", "IN")).isEmpty();
+        assertThat(SalaryParser.fromText("18 - 25 LPA", "IN")).contains(pay("1800000", "2500000", "INR", PayPeriod.YEAR));
+    }
+
+    @Test
     void returnsEmptyForNoRangeAndForNull() {
         assertThat(parse("Competitive pay")).isEmpty();
         assertThat(parse("")).isEmpty();

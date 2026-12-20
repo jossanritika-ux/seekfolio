@@ -80,6 +80,7 @@ final class SalaryParser {
     private static final Pattern INDIAN_UNIT = Pattern.compile("lakhs?|lacs?|lpa|crores?|cr", Pattern.CASE_INSENSITIVE);
     private static final Pattern CURRENCY_TOKEN = Pattern.compile(
             "US\\$|CA\\$|AU\\$|C\\$|A\\$|\\$|£|€|₹|¥|CHF|Rs\\.?|" + ANY_CODE, Pattern.CASE_INSENSITIVE);
+    private static final Map<String, String> BARE_DOLLAR_BY_COUNTRY = Map.of("CA", "CAD", "AU", "AUD");
     private static final Set<String> NON_DOLLAR_SYMBOLS = Set.of("£", "€", "₹", "RS", "RS.");
 
     private static final Map<String, String> SYMBOLS = Map.of(
@@ -119,15 +120,24 @@ final class SalaryParser {
     private SalaryParser() {
     }
 
-    /** The first range that yields a salary, or empty. */
+    /** Same as {@link #fromText(String, String)} with no known country. */
     static Optional<Salary> fromText(String text) {
+        return fromText(text, null);
+    }
+
+    /**
+     * The first range that yields a salary, or empty. {@code country} (ISO alpha-2, may be null)
+     * only decides what a BARE dollar sign means: CA is CAD, AU is AUD, everything else USD.
+     * Explicit codes and symbols in the text always win, and country is never evidence against them.
+     */
+    static Optional<Salary> fromText(String text, String country) {
         if (text == null) {
             return Optional.empty();
         }
         String head = text.length() > MAX_TEXT ? text.substring(0, MAX_TEXT) : text;
         Matcher m = RANGE.matcher(head);
         while (m.find()) {
-            Optional<Salary> salary = interpret(head, m);
+            Optional<Salary> salary = interpret(head, m, country);
             if (salary.isPresent()) {
                 return salary;
             }
@@ -135,7 +145,7 @@ final class SalaryParser {
         return Optional.empty();
     }
 
-    private static Optional<Salary> interpret(String text, Matcher m) {
+    private static Optional<Salary> interpret(String text, Matcher m, String country) {
         if (NOT_PAY.matcher(text.substring(m.end(), Math.min(text.length(), m.end() + TAIL))).find()) {
             return Optional.empty();
         }
@@ -147,7 +157,7 @@ final class SalaryParser {
 
         boolean indian = (u1 != null && INDIAN_UNIT.matcher(u1.strip()).matches())
                 || (u2 != null && INDIAN_UNIT.matcher(u2.strip()).matches());
-        Optional<String> currency = currency(m, indian);
+        Optional<String> currency = currency(m, indian, country);
         if (currency.isEmpty()) {
             return Optional.empty();
         }
@@ -194,7 +204,7 @@ final class SalaryParser {
      * sign ("AUD $100,000", "$100,000 CAD"); two different currencies, or a non-dollar symbol
      * ({@code £ € ₹}) beside a bare dollar sign, are a contradiction and give empty.
      */
-    private static Optional<String> currency(Matcher m, boolean indianUnit) {
+    private static Optional<String> currency(Matcher m, boolean indianUnit, String country) {
         Set<String> strong = new LinkedHashSet<>();
         boolean bareDollar = false;
         boolean nonDollarSymbol = false;
@@ -228,7 +238,9 @@ final class SalaryParser {
         if (strong.size() == 1) {
             return Optional.of(strong.iterator().next());
         }
-        return bareDollar ? Optional.of("USD") : Optional.empty();
+        // Only a bare dollar sign takes its meaning from the country; no sign at all stays empty.
+        return bareDollar ? Optional.of(BARE_DOLLAR_BY_COUNTRY.getOrDefault(country == null ? "" : country, "USD"))
+                : Optional.empty();
     }
 
     /** The text after the range up to the end of its clause: the line, a {@code ;}, or a full stop that ends a sentence. */

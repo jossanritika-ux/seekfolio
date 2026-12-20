@@ -89,7 +89,8 @@ final class RawFixtureReader {
             out.add(new RawPosting("gh-" + token + "-" + j.get("id").asText(), "greenhouse:" + token,
                     j.get("id").asText(), company, text(j, "title"), text(j.path("location"), "name") == null ? ""
                             : text(j.path("location"), "name"), "", posted, text(j, "absolute_url"), null, html, pay,
-                    instantOrNull(text(entry, "updated_at"))));
+                    instantOrNull(text(entry, "updated_at")),
+                    null)); // the Greenhouse payload has no structured country (only office names)
         }
         return out;
     }
@@ -111,7 +112,9 @@ final class RawFixtureReader {
             String plain = text(j, "descriptionPlain");
             out.add(new RawPosting("as-" + token + "-" + text(j, "id"), "ashby:" + token, text(j, "id"), company,
                     text(j, "title"), joinNonEmpty("; ", places), workplace, text(j, "publishedAt"),
-                    text(j, "jobUrl"), plain, text(j, "descriptionHtml"), null, null));
+                    text(j, "jobUrl"), plain, text(j, "descriptionHtml"), null, null,
+                    // Ashby gives a country NAME (postalAddress.addressCountry); "European Union" resolves to none.
+                    CountryResolver.resolve(text(j.path("address").path("postalAddress"), "addressCountry")).orElse(null)));
         }
         return out;
     }
@@ -142,7 +145,7 @@ final class RawFixtureReader {
                     text(j, "text"), text(j.path("categories"), "location") == null ? ""
                             : text(j.path("categories"), "location"),
                     workplace, created == null ? null : Long.toString(created), text(j, "hostedUrl"),
-                    joinNonEmpty("\n\n", parts), null, pay, null));
+                    joinNonEmpty("\n\n", parts), null, pay, null, text(j, "country")));
         }
         return out;
     }
