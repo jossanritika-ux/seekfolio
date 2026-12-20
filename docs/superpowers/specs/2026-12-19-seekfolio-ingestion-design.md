@@ -398,6 +398,75 @@ paying customer (§5.5).
 
 ---
 
+## 8a. AWS deployment (production)
+
+Added 2026-12-19 on owner direction: production PostgreSQL runs on AWS, not a
+laptop. This section records the target topology and what slice 1 must honour so
+that moving there is configuration rather than rework. **No task in this slice
+deploys anything** — deployment is its own later slice.
+
+### What is already config rather than code
+
+`application.yml` reads `SEEKFOLIO_DB_HOST/PORT/NAME/USER/PASSWORD` as
+environment variables with local defaults, so repointing at RDS or Aurora needs
+no code change. **This property is load-bearing and must be protected**: no task
+may hard-code a database endpoint, and no task may read `.env` from application
+code (only the Makefile does, for local development).
+
+### Four things to honour now, cheaper than retrofitting
+
+| Item | Current state | Required for AWS |
+|---|---|---|
+| **TLS to the database** | JDBC URL has no `sslmode` | `sslmode=verify-full` with the RDS CA bundle in the truststore. Unencrypted database traffic inside a VPC is still a finding. |
+| **Flyway at startup** | `spring.flyway.enabled: true`, migrates on boot | With more than one instance, every instance migrates on boot. Flyway takes a lock so it is mostly safe, but the correct pattern is migration as a separate deploy step. Keep migrations idempotent and never destructive so either pattern works. |
+| **Secrets** | `.env`, loaded by the Makefile | `.env` does not exist on AWS. Production reads Secrets Manager or SSM Parameter Store. The env-var indirection already makes this a swap. |
+| **Connection pool** | Hikari default, 10 per instance | Multiplies by instance count against a fixed `max_connections`, and on Aurora Serverless v2 it also drives ACU. Pool size must be explicitly configured, not defaulted. |
+
+### Cost model: usage-priced where it can be
+
+SeekFolio divides into three workloads with genuinely different cost shapes,
+which is what makes a mostly-usage-priced start possible:
+
+| Workload | Shape | Usage-priced? |
+|---|---|---|
+| **Crawler** (every 30 min) | Scheduled batch, idle ~99% of the time | **Yes, cleanly.** EventBridge Scheduler → Fargate task or Lambda. Pennies per month at this cadence. The ideal usage-priced workload. |
+| **Read API** (`/api/jobs`) | Must answer immediately | **Partly.** A JVM on Lambda has poor cold starts; **SnapStart** mitigates this substantially and is the route if usage pricing matters more than tail latency. Otherwise one small always-on task. |
+| **PostgreSQL** | Stateful | **Yes, now.** Aurora Serverless v2 supports a **0-ACU minimum with auto-pause**, so idle compute approaches zero (storage still bills). Cost: roughly 15 seconds to resume after a pause. |
+
+**Correction to §8.** An earlier assessment given to the owner implied Aurora
+carried a ~$43/month idle floor from a 0.5-ACU minimum. That minimum no longer
+applies — 0-ACU auto-pause removes it. Usage pricing is therefore viable for all
+three workloads, which it was not when that figure was quoted. All pricing in
+this spec is directional and must be re-checked before anything is contracted.
+
+Alternatives worth weighing against Aurora, both real PostgreSQL with genuine
+free tiers that scale to zero: **Neon** and **Supabase**. Cheaper at low traffic;
+a third-party dependency rather than one AWS account.
+
+**Aurora DSQL is deliberately excluded.** It is PostgreSQL-*compatible* rather
+than PostgreSQL: no extensions, a reduced SQL surface, optimistic concurrency,
+and Flyway support cannot be assumed. Not a fit for a schema this ordinary,
+which needs none of its distributed guarantees.
+
+### Recommendation
+
+Start usage-priced throughout: scheduled crawler on Fargate or Lambda, Aurora
+Serverless v2 with 0-ACU auto-pause (or Neon), and the API on either SnapStart
+Lambda or one small always-on task depending on how much resume latency matters.
+Move to provisioned capacity only when steady traffic makes it cheaper — a
+decision with real numbers behind it rather than a guess.
+
+### Conflict to resolve before deploying
+
+This repository is **local-only by owner directive** — no remote, no push (§2,
+and README section 6). Deploying to AWS requires the code, or an image built
+from it, to leave the machine. That directive must therefore be explicitly
+relaxed at deploy time, and the deployment slice must say how: a private
+repository, or image builds pushed to ECR with no source remote. Recorded here
+so the contradiction is resolved deliberately rather than discovered mid-deploy.
+
+---
+
 ## 9. Slices after this one
 
 Each slice gets its own spec, plan and implementation cycle.
