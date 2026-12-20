@@ -39,11 +39,11 @@ public class JdbcJobRepository implements JobRepository {
      */
     private static final String UPSERT = """
             INSERT INTO job (id, source, source_job_id, company, title, location, workplace,
-                             foreign_only, country, posted_at, posted_precision, url, description_text,
+                             foreign_only, country, countries, posted_at, posted_precision, url, description_text,
                              salary_min, salary_max, salary_currency, salary_period, source_updated_at,
                              content_hash, first_seen_at, last_seen_at, closed_at)
             VALUES (:id, :source, :sourceJobId, :company, :title, :location, :workplace,
-                    :foreignOnly, :country, :postedAt, :postedPrecision, :url, :descriptionText,
+                    :foreignOnly, :country, :countries, :postedAt, :postedPrecision, :url, :descriptionText,
                     :salaryMin, :salaryMax, :salaryCurrency, :salaryPeriod, :sourceUpdatedAt,
                     :contentHash, :firstSeenAt, :lastSeenAt, NULL)
             ON CONFLICT (source, source_job_id) DO UPDATE SET
@@ -53,6 +53,7 @@ public class JdbcJobRepository implements JobRepository {
                 workplace         = CASE WHEN job.content_hash = EXCLUDED.content_hash THEN job.workplace         ELSE EXCLUDED.workplace         END,
                 foreign_only      = CASE WHEN job.content_hash = EXCLUDED.content_hash THEN job.foreign_only      ELSE EXCLUDED.foreign_only      END,
                 country           = CASE WHEN job.content_hash = EXCLUDED.content_hash THEN job.country           ELSE EXCLUDED.country           END,
+                countries         = CASE WHEN job.content_hash = EXCLUDED.content_hash THEN job.countries         ELSE EXCLUDED.countries         END,
                 posted_at         = CASE WHEN job.content_hash = EXCLUDED.content_hash THEN job.posted_at         ELSE EXCLUDED.posted_at         END,
                 posted_precision  = CASE WHEN job.content_hash = EXCLUDED.content_hash THEN job.posted_precision  ELSE EXCLUDED.posted_precision  END,
                 url               = CASE WHEN job.content_hash = EXCLUDED.content_hash THEN job.url               ELSE EXCLUDED.url               END,
@@ -68,7 +69,7 @@ public class JdbcJobRepository implements JobRepository {
             """;
 
     private static final String FIND_ALL_OPEN = """
-            SELECT id, source, source_job_id, company, title, location, workplace, foreign_only, country,
+            SELECT id, source, source_job_id, company, title, location, workplace, foreign_only, country, countries,
                    posted_at, posted_precision, url, description_text,
                    salary_min, salary_max, salary_currency, salary_period, source_updated_at,
                    content_hash, first_seen_at, last_seen_at, closed_at
@@ -208,6 +209,7 @@ public class JdbcJobRepository implements JobRepository {
                 .addValue("workplace", job.workplace())
                 .addValue("foreignOnly", job.foreignOnly())
                 .addValue("country", job.country(), java.sql.Types.CHAR)
+                .addValue("countries", job.countries().toArray(String[]::new))
                 .addValue("postedAt", utc(job.postedAt()))
                 .addValue("postedPrecision", job.postedPrecision().name())
                 .addValue("url", job.url())
@@ -238,6 +240,7 @@ public class JdbcJobRepository implements JobRepository {
                 rs.getString("workplace"),
                 rs.getBoolean("foreign_only"),
                 rs.getString("country"),
+                countries(rs),
                 instant(rs, "posted_at"),
                 PostedPrecision.valueOf(rs.getString("posted_precision")),
                 rs.getString("url"),
@@ -248,6 +251,11 @@ public class JdbcJobRepository implements JobRepository {
                 instant(rs, "first_seen_at"),
                 instant(rs, "last_seen_at"),
                 instant(rs, "closed_at"));
+    }
+
+    private static List<String> countries(ResultSet rs) throws SQLException {
+        java.sql.Array array = rs.getArray("countries");
+        return array == null ? List.of() : List.of((String[]) array.getArray());
     }
 
     /** pgjdbc binds {@link OffsetDateTime} to {@code timestamptz}; it does not accept {@link Instant}. */

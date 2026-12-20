@@ -81,6 +81,7 @@ CORS-restricted to the one configured origin. A field with no value is
       "workplace": "hybrid",
       "foreign": false,
       "country": "US",
+      "countries": ["US"],
       "posted": "2026-12-18T09:00:00.000Z",
       "postedPrecision": "TIMESTAMP",
       "url": "https://job-boards.greenhouse.io/figma/jobs/6201114004",
@@ -101,6 +102,12 @@ CORS-restricted to the one configured origin. A field with no value is
   stated (`HOUR`, `DAY`, `WEEK`, `MONTH`, `YEAR`, or `UNSPECIFIED` when a
   range was found but no period word was), or `null` when no pay could be
   read at all.
+- **`country`** is the one country the location names, or `null` when it
+  names none or several; it decides what a bare `$` in the pay means.
+- **`countries`** is additive: every country the location names (ISO 3166-1
+  alpha-2, sorted), so "Chicago; Seattle; Toronto" is `["CA", "US"]`. Never
+  `null`; `[]` when the location names none ("Europe", "Remote"). It always
+  contains `country` when that is set. The Country filter reads this field.
 - **`logoDomain`** is additive: the website host of the posting's company
   (`figma.com`), read from the board's `logoDomain` in `application.yml` when
   the response is built, or `null` when the board names none. It is not stored

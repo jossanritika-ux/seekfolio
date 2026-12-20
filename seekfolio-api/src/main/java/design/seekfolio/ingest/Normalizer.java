@@ -7,6 +7,7 @@ import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeParseException;
+import java.util.List;
 import java.util.Optional;
 import java.util.function.BiFunction;
 import java.util.regex.Pattern;
@@ -75,10 +76,11 @@ public final class Normalizer {
         String text = !plain.isEmpty() ? plain : noNul(HtmlToText.convert(noNul(raw.descriptionHtml())));
         String country = effectiveCountry(raw.country(), location);
         Salary salary = salaryOf(raw.statedSalary(), text, country);
+        List<String> countries = List.copyOf(CountryResolver.resolveAll(location));
 
         return Optional.of(Job.of(
                 id, source, sourceJobId, noNul(raw.company()), title, location,
-                noNul(raw.workplace()), raw.foreignHint() || LocationClassifier.isForeignOnly(location), country, postedAt, precision,
+                noNul(raw.workplace()), raw.foreignHint() || LocationClassifier.isForeignOnly(location), country, countries, postedAt, precision,
                 safeUrl(noNul(raw.url())), text, salary, raw.sourceUpdatedAt(), now, now, null));
     }
 

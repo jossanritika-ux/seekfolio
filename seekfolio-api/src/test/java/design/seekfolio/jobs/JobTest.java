@@ -1,6 +1,7 @@
 package design.seekfolio.jobs;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Test;
@@ -74,6 +75,13 @@ class JobTest {
                 b.salary(), b.sourceUpdatedAt(), b.firstSeenAt(), b.lastSeenAt(), b.closedAt());
     }
 
+    private static Job jobWithCountries(List<String> countries) {
+        Job b = baseline();
+        return Job.of(b.id(), b.source(), b.sourceJobId(), b.company(), b.title(), b.location(), b.workplace(),
+                b.foreignOnly(), b.country(), countries, b.postedAt(), b.postedPrecision(), b.url(),
+                b.descriptionText(), b.salary(), b.sourceUpdatedAt(), b.firstSeenAt(), b.lastSeenAt(), b.closedAt());
+    }
+
     /** The baseline posting with only its three non-text hashed fields varied. */
     private static Job baselineWith(boolean foreignOnly, Instant postedAt, PostedPrecision precision) {
         Job b = baseline();
@@ -131,6 +139,7 @@ class JobTest {
                 // postedAt with postedPrecision drives the 24-hour window.
                 Arguments.of("country", jobWithCountry("CA")),
                 Arguments.of("country (present versus absent)", jobWithCountry(null)),
+                Arguments.of("countries", jobWithCountries(List.of("CA"))),
                 Arguments.of("foreignOnly", baselineWith(true, POSTED, PostedPrecision.TIMESTAMP)),
                 Arguments.of("postedAt",
                         baselineWith(false, POSTED.plusSeconds(3600), PostedPrecision.TIMESTAMP)),
@@ -145,20 +154,20 @@ class JobTest {
         Job b = baseline();
         return Stream.of(
                 Arguments.of("lastSeenAt", new Job(b.id(), b.source(), b.sourceJobId(), b.company(),
-                        b.title(), b.location(), b.workplace(), b.foreignOnly(), b.country(), b.postedAt(),
+                        b.title(), b.location(), b.workplace(), b.foreignOnly(), b.country(), b.countries(), b.postedAt(),
                         b.postedPrecision(), b.url(), b.descriptionText(), b.salary(),
                         b.sourceUpdatedAt(), b.contentHash(), b.firstSeenAt(),
                         FIRST_SEEN.plusSeconds(86_400), b.closedAt())),
                 Arguments.of("sourceUpdatedAt", Job.of(b.id(), b.source(), b.sourceJobId(), b.company(),
-                        b.title(), b.location(), b.workplace(), b.foreignOnly(), b.country(), b.postedAt(),
+                        b.title(), b.location(), b.workplace(), b.foreignOnly(), b.country(), b.countries(), b.postedAt(),
                         b.postedPrecision(), b.url(), b.descriptionText(), b.salary(),
                         SOURCE_UPDATED.plusSeconds(3600), b.firstSeenAt(), b.lastSeenAt(), b.closedAt())),
                 Arguments.of("firstSeenAt", Job.of(b.id(), b.source(), b.sourceJobId(), b.company(),
-                        b.title(), b.location(), b.workplace(), b.foreignOnly(), b.country(), b.postedAt(),
+                        b.title(), b.location(), b.workplace(), b.foreignOnly(), b.country(), b.countries(), b.postedAt(),
                         b.postedPrecision(), b.url(), b.descriptionText(), b.salary(),
                         b.sourceUpdatedAt(), FIRST_SEEN.minusSeconds(3600), b.lastSeenAt(), b.closedAt())),
                 Arguments.of("closedAt", Job.of(b.id(), b.source(), b.sourceJobId(), b.company(),
-                        b.title(), b.location(), b.workplace(), b.foreignOnly(), b.country(), b.postedAt(),
+                        b.title(), b.location(), b.workplace(), b.foreignOnly(), b.country(), b.countries(), b.postedAt(),
                         b.postedPrecision(), b.url(), b.descriptionText(), b.salary(),
                         b.sourceUpdatedAt(), b.firstSeenAt(), b.lastSeenAt(),
                         FIRST_SEEN.plusSeconds(172_800))));

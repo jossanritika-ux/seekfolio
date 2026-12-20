@@ -11,19 +11,24 @@ export function countryName(code) {
   try { const n = regionNames().of(c); return !n || n === "Unknown Region" ? c : n; } catch { return c; }
 }
 
+// Every country a job is in: the API's `countries`, or just its one `country` from an API that sends only that.
+const jobCountries = (job) => {
+  const list = Array.isArray(job.countries) ? job.countries : [job.country];
+  return list.map((c) => String(c || "").trim().toUpperCase()).filter(Boolean);
+};
+
 // One option per distinct country among the loaded jobs, sorted by English name.
 // Jobs with no country add no option.
 export function countryOptions(jobs) {
-  const codes = [...new Set(jobs.map((j) => String(j.country || "").trim().toUpperCase()).filter(Boolean))];
+  const codes = [...new Set(jobs.flatMap(jobCountries))];
   return codes.map((code) => ({ code, name: countryName(code) })).sort((a, b) => a.name.localeCompare(b.name, "en"));
 }
 
-// With a country chosen, a job stays if it is in that country or has none stated.
-// A job with no country is never hidden: we only hide what we know is elsewhere.
+// With a country chosen, a job shows only if it is in that country. A job with no known country
+// is hidden then (it still shows under "All countries"): choosing India should not list Chicago.
 export function countryOk(job, country) {
   const want = String(country || "").trim().toUpperCase();
-  const has = String(job.country || "").trim().toUpperCase();
-  return !want || !has || has === want;
+  return !want || jobCountries(job).includes(want);
 }
 
 // Type-to-filter for the Country dropdown: case-insensitive match on the name, or the exact code.

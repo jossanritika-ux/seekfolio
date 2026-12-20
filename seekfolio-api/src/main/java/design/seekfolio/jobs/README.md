@@ -28,6 +28,10 @@ those rules to drift out of sync.
   entirely — not just cheap, but *absent*: a posting that hasn't changed
   produces no database write at all, which is what makes a 30-minute crawl
   of 24 boards affordable.
+- **`countries`** is stored as `text[]` (migration V4) and is part of the
+  hash, sorted, so a corrected list rewrites the row. `Job.of` adds the
+  single `country` to it and sorts it, so equal content always hashes the
+  same. V4 backfilled it from `country`; rows refresh fully on the next crawl.
 - **`sourceUpdatedAt`** is a different thing from `contentHash` and gates a
   different operation: it's the *source's own* last-modified stamp (read
   from a board's list response, where one exists), and it decides whether
