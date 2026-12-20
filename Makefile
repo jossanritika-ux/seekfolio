@@ -1,5 +1,10 @@
 API_DIR := seekfolio-api
 TRUSTSTORE := $(API_DIR)/.mvn/truststore.jks
+ENV_FILE := $(CURDIR)/.env
+
+# Certificate common-name to look for when building the truststore (see `trust`).
+# Override per network, e.g. `make trust PROXY_CA_CN="Acme Inc"`.
+PROXY_CA_CN ?=
 
 # On a TLS-intercepting corporate network the JDK cannot reach Maven Central
 # with its stock trust anchors. `make trust` builds a local truststore; if it
@@ -9,25 +14,30 @@ ifneq ($(wildcard $(TRUSTSTORE)),)
 MAVEN_TLS := -Djavax.net.ssl.trustStore=$(CURDIR)/$(TRUSTSTORE) -Djavax.net.ssl.trustStorePassword=changeit
 endif
 
+# Neither Spring Boot nor make reads a .env file on its own, so load it here and
+# export it into the environment the app and tests inherit — that is what makes
+# SEEKFOLIO_DB_PASSWORD in .env actually take effect. Absent .env is fine.
+LOAD_ENV = set -a; [ -f "$(ENV_FILE)" ] && . "$(ENV_FILE)"; set +a;
+
 MVN := MAVEN_OPTS="$(MAVEN_TLS) $$MAVEN_OPTS" ./mvnw
 
 .PHONY: check verify run trust hooks clean
 
 ## check: unit tests only — fast, no Docker required
 check:
-	cd $(API_DIR) && $(MVN) -q test
+	@$(LOAD_ENV) cd $(API_DIR) && $(MVN) -q test
 
 ## verify: full build and all tests, including Testcontainers integration tests (needs Docker)
 verify:
-	cd $(API_DIR) && $(MVN) verify
+	@$(LOAD_ENV) cd $(API_DIR) && $(MVN) verify
 
 ## run: start the API on port 8081
 run:
-	cd $(API_DIR) && $(MVN) spring-boot:run
+	@$(LOAD_ENV) cd $(API_DIR) && $(MVN) spring-boot:run
 
 ## trust: build the local Java truststore for TLS-intercepting networks
 trust:
-	./tools/make-truststore.sh
+	./tools/make-truststore.sh $(PROXY_CA_CN)
 
 ## hooks: install the git hooks (git does not version-control .git/hooks)
 hooks:
@@ -36,4 +46,4 @@ hooks:
 
 ## clean: remove build output
 clean:
-	cd $(API_DIR) && $(MVN) -q clean
+	@cd $(API_DIR) && $(MVN) -q clean

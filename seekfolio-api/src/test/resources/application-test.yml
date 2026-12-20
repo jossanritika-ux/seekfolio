@@ -1,0 +1,13 @@
+# Test profile. This is an OVERLAY on the main application.yml, not a
+# replacement for it: the main file still loads, so tests exercise the real
+# server.port and the real SEEKFOLIO_DB_* placeholder expressions.
+#
+# Keep this minimal. Override only what a test genuinely cannot supply.
+# The datasource is deliberately NOT overridden — HikariCP connects lazily, so
+# the context loads without a database, and leaving it alone is what lets
+# SeekfolioApiApplicationTest assert the production placeholders resolve.
+# Integration tests (*IT) point the datasource at Testcontainers and re-enable
+# Flyway themselves.
+spring:
+  flyway:
+    enabled: false

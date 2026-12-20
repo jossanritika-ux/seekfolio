@@ -47,16 +47,28 @@ PKIX path building failed: unable to find valid certification path to requested 
 
 your network is terminating TLS with its own certificate authority (Zscaler and
 similar). `curl` works because it trusts the macOS System keychain; the JDK
-ships its own trust store and does not consult the keychain. Fix it once:
+ships its own trust store and does not consult the keychain.
+
+First find the root your machine trusts for Maven Central:
 
 ```bash
-make trust
+openssl s_client -connect repo.maven.apache.org:443 -showcerts </dev/null 2>/dev/null \
+  | grep -E '^ *[0-9]+ s:'
 ```
 
-That builds `seekfolio-api/.mvn/truststore.jks` — a copy of the JDK trust
-anchors plus the interception root found in the System keychain. It is
-git-ignored (machine-specific) and every `make` target picks it up
-automatically when present. On a normal network you do not need this.
+The last entry in that chain is the proxy's root CA. If the leaf is issued by a
+public CA then your traffic is not intercepted and you can skip this. Otherwise
+pass a distinctive part of the root's CN — it is specific to your network, so
+there is deliberately no default:
+
+```bash
+make trust PROXY_CA_CN="<part of the root CN>"
+```
+
+That builds `seekfolio-api/.mvn/truststore.jks` — a copy of the JDK trust anchors
+plus the matching **CA** certificates from the System keychain (non-CA matches
+are reported and skipped). It is git-ignored, being machine-specific, and every
+`make` target picks it up automatically when present.
 
 ### Git hooks
 
@@ -109,6 +121,23 @@ make verify    # full build and all tests, including Testcontainers (Docker must
 `make check` is what the pre-commit hook runs. `make verify` is the gate before
 calling a task done.
 
+### Dependency versions
+
+Versions are pinned explicitly in `seekfolio-api/pom.xml` rather than floating.
+Most are the latest stable release. Two are held back deliberately:
+
+- **Flyway is pinned to 11.7.2, not the latest 13.x.** Spring Boot 3.5.16 manages
+  and is tested against Flyway 11.7.2. Flyway 13 is two major versions ahead of
+  what this Boot line supports, and a mismatch there surfaces as migration-API
+  breakage rather than a clean build failure. Revisit this when the project moves
+  to a Boot line whose BOM manages Flyway 13.
+- **`flyway-database-postgresql` is a required companion**, not an optional
+  extra: Flyway moved PostgreSQL support into a separate module at version 10, so
+  `flyway-core` alone cannot migrate this database.
+
+Testcontainers 1.21.4 happens to be both the BOM's version and the latest stable.
+`wiremock-standalone` is pinned to 3.13.3, the latest release that is not a beta.
+
 ---
 
 ## 4. Running locally
@@ -131,6 +160,11 @@ cd seekfolio-site && python3 -m http.server 8080
 caddy run
 ```
 
+> **Not yet available.** There is no `Caddyfile` in the repository yet, so
+> `caddy run` will fail with "no Caddyfile found". A later task adds it along
+> with the same-origin setup. Until then run the API and the site on their own
+> ports; the site talks to the API cross-origin in the meantime.
+
 For external testing, a `cloudflared` named tunnel points at Caddy and serves
 `dev.seekfolio.org` from this laptop. The apex `seekfolio.org` is deliberately
 left free for a future real deployment. Nothing is deployed to a host.
@@ -152,6 +186,23 @@ Variables that belong in `.env` (never in `application.yml`, never in a commit):
 | --- | --- |
 | `HUNTER_API_KEY` | Hunter.io verified-email lookup. Ships **disabled by configuration** — no credit is spent by the current slice. |
 | `SEEKFOLIO_DB_PASSWORD` | local database password |
+
+Copy `.env.example` to `.env` and fill it in:
+
+```bash
+cp .env.example .env
+```
+
+**How `.env` reaches the application:** neither Spring Boot nor `make` reads a
+`.env` file by itself, and no dotenv dependency is used. Instead the `Makefile`
+sources `.env` and exports it (`set -a; . ./.env; set +a`) before invoking Maven,
+so `make check`, `make verify` and `make run` all see those variables as real
+environment variables, which is how `application.yml` resolves
+`${SEEKFOLIO_DB_PASSWORD}`. Two consequences:
+
+- A missing `.env` is fine — the targets fall back to the defaults in section 2.
+- Running `./mvnw` directly, bypassing `make`, does **not** load `.env`. Either
+  go through `make`, or export the variables into your own shell.
 
 If a secret is ever committed, treat it as compromised and rotate it — removing
 it in a later commit does not remove it from history.

@@ -20,7 +20,8 @@
     <properties>
         <java.version>21</java.version>
         <!-- Pinned explicitly. Flyway and Testcontainers are held at the versions
-             the Spring Boot 3.5.16 BOM is tested against; see README. -->
+             the Spring Boot 3.5.16 BOM is tested against, rather than the latest
+             release; see "Dependency versions" in the README for why. -->
         <flyway.version>11.7.2</flyway.version>
         <postgresql.version>42.7.15</postgresql.version>
         <testcontainers.version>1.21.4</testcontainers.version>
