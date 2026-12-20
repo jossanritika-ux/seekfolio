@@ -161,7 +161,35 @@
   /* Not overflow: hidden — the badge and both rings are drawn outside the circle. The
      circular crop comes from rounding the <img> itself. */
   overflow: visible;
+  /* Identical sphere treatment to bubbles-lab.css, so the two labs read the same. The cast
+     shadow lives in a custom property so :focus-visible can compose it instead of
+     replacing it. */
+  --bubble-cast: 0 6px 12px -2px color-mix(in srgb, var(--color-ink-900) 30%, transparent);
+  box-shadow: var(--bubble-cast);
   will-change: transform;
+}
+
+/* Spherical shading over the logo: feathered specular highlight toward the top-left, an
+   edge vignette for volume, rim darkening along the bottom. Weak on purpose — the logo
+   fills the circle, so legibility beats gloss. The pseudo-element's own border-radius
+   does the clipping, so the button needs no overflow: hidden. */
+.bubble-body::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  pointer-events: none;
+  background:
+    radial-gradient(circle at 32% 28%,
+      color-mix(in srgb, var(--color-white) 50%, transparent),
+      color-mix(in srgb, var(--color-white) 16%, transparent) 24%,
+      transparent 48%),
+    radial-gradient(circle at 50% 50%,
+      transparent 58%,
+      color-mix(in srgb, var(--color-ink-900) 20%, transparent) 100%),
+    radial-gradient(circle at 50% 112%,
+      color-mix(in srgb, var(--color-ink-900) 32%, transparent),
+      transparent 46%);
 }
 
 .bubble-body img {
@@ -179,9 +207,13 @@
   pointer-events: none;
 }
 
+/* styles.css:292 has a bare `:focus-visible` setting `outline: none` plus its own box-shadow
+   ring. Our `.bubble-body` box-shadow is equal specificity and loads later, so it would win
+   and leave focus with no ring. Compose the app's ring, the cast shadow and an outline. */
 .bubble-body:focus-visible {
   outline: 2px solid var(--text-brand);
   outline-offset: 3px;
+  box-shadow: var(--bubble-cast), 0 0 0 2px var(--surface-page), 0 0 0 4px var(--brand-default);
 }
 
 /* ---- offer cards ---- */

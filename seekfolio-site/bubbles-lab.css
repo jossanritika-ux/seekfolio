@@ -82,7 +82,37 @@
      .crawling pulse and :focus-visible are rings drawn beyond its edge; clipping would
      swallow all three. The circular crop comes from rounding the <img> itself instead. */
   overflow: visible;
+  /* The cast shadow lives in a custom property so every other state that needs a
+     box-shadow can compose it in rather than silently replacing it. Three rules set
+     box-shadow on this element — here, :focus-visible, and the .crawling keyframes — and
+     whichever won last would otherwise drop the other two. */
+  --bubble-cast: 0 6px 12px -2px color-mix(in srgb, var(--color-ink-900) 30%, transparent);
+  box-shadow: var(--bubble-cast);
   will-change: transform;
+}
+
+/* Spherical shading, painted over the logo: a feathered specular highlight toward the
+   top-left, an edge vignette for volume, and rim darkening along the bottom. Kept
+   deliberately weak — the logo now fills the circle, so this sits on brand artwork and
+   legibility wins over gloss. Its own border-radius does the clipping, which is why the
+   button itself does not need overflow: hidden. */
+.bubble-body::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  pointer-events: none;
+  background:
+    radial-gradient(circle at 32% 28%,
+      color-mix(in srgb, var(--color-white) 50%, transparent),
+      color-mix(in srgb, var(--color-white) 16%, transparent) 24%,
+      transparent 48%),
+    radial-gradient(circle at 50% 50%,
+      transparent 58%,
+      color-mix(in srgb, var(--color-ink-900) 20%, transparent) 100%),
+    radial-gradient(circle at 50% 112%,
+      color-mix(in srgb, var(--color-ink-900) 32%, transparent),
+      transparent 46%);
 }
 
 /* The logo IS the bubble: edge to edge, clipped to the circle by its own radius. */
@@ -104,24 +134,35 @@
 
 .bubble-body.queued { opacity: 0.45; }
 
-/* "crawling" wobbles physically (bubbles-physics.js adds a shove) and pulses visually. */
+/* "crawling" wobbles physically (bubbles-physics.js adds a shove) and pulses visually.
+   The border-color this rule used to set became dead when the border was dropped, so the
+   pulse ring is now the whole cue. */
 .bubble-body.crawling {
-  border-color: var(--border-brand);
   animation: bubble-pulse 1.1s ease-in-out infinite;
 }
 
+/* The cast shadow is re-stated in both stops: a keyframe sets the whole box-shadow, so
+   leaving it out would make the bubble shed its shadow for as long as it is crawling. */
 @keyframes bubble-pulse {
-  0%, 100% { box-shadow: 0 0 0 0 var(--brand-soft); }
-  50% { box-shadow: 0 0 0 6px var(--brand-soft); }
+  0%, 100% { box-shadow: var(--bubble-cast), 0 0 0 0 var(--brand-soft); }
+  50% { box-shadow: var(--bubble-cast), 0 0 0 6px var(--brand-soft); }
 }
 
+/* styles.css:292 has a bare `:focus-visible` that sets `outline: none` plus its own
+   box-shadow ring. Our `.bubble-body` box-shadow is equal specificity and loads later, so
+   it would win and leave focus with no ring at all. Compose all three here: the app's ring,
+   the cast shadow, and an outline as belt and braces. */
 .bubble-body:focus-visible {
   outline: 2px solid var(--text-brand);
   outline-offset: 3px;
+  box-shadow: var(--bubble-cast), 0 0 0 2px var(--surface-page), 0 0 0 4px var(--brand-default);
 }
 
 .bubble-badge {
   position: absolute;
+  /* Above the ::after gloss, which is generated after the children and would otherwise
+     paint over the part of the badge that overlaps the circle. */
+  z-index: 1;
   top: -4px;
   right: -6px;
   padding: 1px 6px;

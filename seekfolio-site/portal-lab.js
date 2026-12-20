@@ -7,7 +7,7 @@
 // Importing logos.js also registers its capture-phase error listener, which removes a remote
 // favicon that fails to load — the same behaviour the real app gets.
 import { logoImg } from "./logos.js";
-import { FIXED_DT, addBody, advance, createWorld, radiusFor, reducedMotionLayout } from "./bubbles-physics.js";
+import { FIXED_DT, addBody, advance, createWorld, radiusFor, reducedMotionLayout, step } from "./bubbles-physics.js";
 import {
   absorbed,
   createFeed,
@@ -188,11 +188,14 @@ function build(companies) {
   // The feed cycles through companies, so the stream never runs dry.
   state.queue = companies.map((_, i) => i);
 
+  // Reset lands here too, so it returns to the seeded state rather than an empty tank.
   if (still.matches) renderDiagram();
+  else seedTank();
 }
 
-// Admits one job into the tank from below.
-function admit() {
+// Admits one job into the tank. With no argument it enters from below the floor, which is
+// what the running feed does; `at` places it directly, which is how the tank is seeded.
+function admit(at) {
   const world = state.world;
   if (!world || world.bodies.length >= MAX_BODIES || !state.companies.length) return;
   const idx = state.queue.shift();
@@ -200,16 +203,16 @@ function admit() {
   const row = state.companies[idx];
   const maxCount = Math.max(1, ...state.companies.map((c) => c.count));
   const r = radiusFor(row.count, { min: 16, max: 38, maxCount });
-  const at = entryPoint(state.portal, world.height, r);
+  const spot = at || { ...entryPoint(state.portal, world.height, r), vy: -150 };
 
   const body = addBody(world, {
     id: `${row.company}-${state.seq++}`,
     company: row.company,
     count: row.count,
     r,
-    x: Math.max(r, Math.min(world.width - r, at.x)),
-    y: at.y,
-    vy: -150,
+    x: Math.max(r, Math.min(world.width - r, spot.x)),
+    y: spot.y,
+    vy: spot.vy ?? 0,
   });
   const node = makeBubble(row);
   node.el.style.width = node.el.style.height = `${Math.round(r * 2)}px`;
@@ -220,6 +223,48 @@ function admit() {
   // afterwards keeps rendering in step with the simulation without any index bookkeeping.
   body.node = node;
   body.row = row;
+  return body;
+}
+
+// The tank is never blank: on load it already holds a resting set of jobs, so the page reads
+// as working before anything is pressed. Start then begins the *flow* — feeding, rising,
+// absorption and emission — rather than creating the bubbles from nothing.
+function seedTank(count = 15) {
+  const world = state.world;
+  if (!world || !state.companies.length) return;
+
+  // Settle with buoyancy and gravity off: the relaxation separates overlaps without the
+  // pile drifting up into the portal before the owner has pressed anything.
+  const lift = world.opts.buoyancy, weight = world.opts.gravity;
+  world.opts.buoyancy = 0;
+  world.opts.gravity = 0;
+
+  // A resting crowd across the lower two-thirds of the tank.
+  const rows = 3;
+  for (let i = 0; i < count; i++) {
+    const col = i % Math.ceil(count / rows), row = Math.floor(i / Math.ceil(count / rows));
+    admit({
+      x: 40 + ((col + (row % 2) * 0.5) * (world.width - 80)) / Math.ceil(count / rows),
+      y: world.height * 0.45 + row * (world.height * 0.17),
+    });
+  }
+
+  // Two bubbles caught mid-passage in the mouth, so the aperture reads as something things
+  // pass *through* on a static load rather than only once the simulation is running.
+  // The y has to be set from the body's real radius, which radiusFor decides from the job
+  // count: parking them 3px clear of the portal line is what keeps absorbed() false, so a
+  // guessed radius would get the bigger ones eaten on the first frame after Start.
+  for (const side of [-1, 1]) {
+    const b = admit({ x: state.portal.centerX + side * 52, y: 0 });
+    if (b) b.y = state.portal.y + b.r + 3;
+  }
+
+  for (let i = 0; i < 90; i++) step(world, FIXED_DT);
+  world.opts.buoyancy = lift;
+  world.opts.gravity = weight;
+  for (const b of world.bodies) { b.vx = 0; b.vy = 0; }
+  world.accumulator = 0;
+  draw();
 }
 
 // ---- absorption and emission -----------------------------------------------------------------
