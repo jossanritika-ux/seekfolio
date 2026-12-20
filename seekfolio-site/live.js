@@ -3,6 +3,7 @@
 // Contacts appear only when you ask, from Hunter (verified only). SeekFolio never submits applications.
 
 import { age } from "./bubbles.js";
+import { countryOk, countryOptions, plainHostname } from "./job-fields.js";
 
 export const BOARDS = [
   ["greenhouse", "figma", "Figma"], ["greenhouse", "airbnb", "Airbnb"], ["greenhouse", "duolingo", "Duolingo"],
@@ -172,7 +173,7 @@ export function createLive(h) {
   }
 
   function teamBlock(j) {
-    const domain = DOMAINS[j.company]; if (!domain) return "";
+    const domain = plainHostname(j.logoDomain) || DOMAINS[j.company]; if (!domain) return "";
     const t = TEAMS[domain];
     let body;
     if (!t) body = `<p class="t-body-14 muted" style="margin-top:8px">Looks up verified design and recruiting emails at ${domain}. Uses one Hunter search if it finds anyone.</p><div style="margin-top:12px">${btn("Find verified emails", { a: "livehunter", v: domain })}</div>`;
@@ -210,7 +211,7 @@ export function createLive(h) {
   function filtered() {
     const S = h.S();
     let list = S.liveTab === "saved" ? Object.values(S.liveSaved) : L.jobs.filter((j) => matchesTitle(j.title, S.titles));
-    list = list.filter((j) => S.jobState[j.id] !== "hidden");
+    list = list.filter((j) => countryOk(j, S.country) && S.jobState[j.id] !== "hidden");
     const q = S.query.trim().toLowerCase();
     if (q) list = list.filter((j) => `${j.title} ${j.company} ${j.location}`.toLowerCase().includes(q));
     const rows = list.map((j) => ({ j, f: fitFor(j, S, h.visaOn()) }));
@@ -219,7 +220,7 @@ export function createLive(h) {
   }
 
   const card = ({ j, f }) => `<article class="panel jobcard" data-a="liveopen" data-v="${esc(j.id)}">
-    <div class="row" style="align-items:flex-start;gap:16px"><button class="opener grow" data-a="liveopen" data-v="${esc(j.id)}">${mono(initials(j.company), j.company)}<span class="grow"><span class="t-heading-16" style="display:block">${esc(j.title)}</span><span class="t-body-14 muted" style="display:block;margin-top:4px">${esc(j.company)}</span></span></button>
+    <div class="row" style="align-items:flex-start;gap:16px"><button class="opener grow" data-a="liveopen" data-v="${esc(j.id)}">${mono(initials(j.company), j.company, j.logoDomain)}<span class="grow"><span class="t-heading-16" style="display:block">${esc(j.title)}</span><span class="t-body-14 muted" style="display:block;margin-top:4px">${esc(j.company)}</span></span></button>
       <div class="row">${btn(h.S().liveSaved[j.id] ? "Saved ✓" : "Save", { a: "livesave", v: j.id })}${btn("Not interested", { a: "livehide", v: j.id, cls: "ghost u" })}</div></div>
     <p class="meta t-body-14">${esc([j.location || "Location not stated", pay(j), ago(j.posted)].join(" · "))}</p>${h.known(j.company).length ? `<p class="way t-body-14">Your way in: <b>you know ${h.known(j.company).length === 1 ? esc(h.known(j.company)[0].name) : h.known(j.company).length + " people"}</b></p>` : ""}
     <div class="foot"><span class="t-body-14-m">${summary(f)}</span></div></article>`;
@@ -272,7 +273,7 @@ export function createLive(h) {
     return `<div class="wrap"><div class="row between"><a class="back t-body-14" href="#/jobs">← Back</a><span class="eyebrow">Live posting · ${esc(ago(j.posted))}</span></div>
       <div class="two job-two" style="margin-top:8px">
         <article class="panel posting">
-          <div class="row wrap-row" style="gap:16px">${mono(initials(j.company), j.company)}<h1 class="t-heading-20 grow">${esc(j.title)}</h1>${btn(S.liveSaved[j.id] ? "Saved ✓" : "Save", { a: "livesave", v: j.id })}${btn("Apply on company site ↗", { a: "liveapply", v: j.id })}</div>
+          <div class="row wrap-row" style="gap:16px">${mono(initials(j.company), j.company, j.logoDomain)}<h1 class="t-heading-20 grow">${esc(j.title)}</h1>${btn(S.liveSaved[j.id] ? "Saved ✓" : "Save", { a: "livesave", v: j.id })}${btn("Apply on company site ↗", { a: "liveapply", v: j.id })}</div>
           <p class="t-body-14 muted" style="margin-top:16px">${esc([j.company, j.location || "Location not stated", j.workplace, pay(j)].filter(Boolean).join(" · "))}</p>
           ${isApplied ? `<div class="banner"><span class="t-body-14-m">Marked as applied. It’s in Applied.</span></div>` : asking ? `<div class="banner"><div class="grow"><div class="t-body-14-m">Did you apply to ${esc(j.company)}?</div><div class="t-body-14 muted">You opened the company site.</div></div>${btn("Yes, mark applied", { a: "markapplied", v: j.id, cls: "primary" })}${btn("Not yet", { a: "dismiss", v: j.id })}</div>` : ""}
           ${knowBlock(j)}
@@ -307,7 +308,7 @@ export function createLive(h) {
   function top(n) {
     ensure();
     const S = h.S();
-    const rows = L.jobs.filter((j) => matchesTitle(j.title, S.titles) && S.jobState[j.id] !== "hidden").map((j) => ({ j, f: fitFor(j, S, h.visaOn()) }))
+    const rows = L.jobs.filter((j) => matchesTitle(j.title, S.titles) && countryOk(j, S.country) && S.jobState[j.id] !== "hidden").map((j) => ({ j, f: fitFor(j, S, h.visaOn()) }))
       .sort((a, b) => b.f.fit - a.f.fit || a.f.miss - b.f.miss || new Date(b.j.posted) - new Date(a.j.posted)).slice(0, n)
       .map(({ j, f }) => ({ j, summary: summary(f) }));
     return { rows, status: L.status, at: L.at?.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) };
@@ -316,7 +317,7 @@ export function createLive(h) {
   // Newest postings for your titles.
   function newest(n) {
     const S = h.S();
-    return L.jobs.filter((j) => matchesTitle(j.title, S.titles) && S.jobState[j.id] !== "hidden")
+    return L.jobs.filter((j) => matchesTitle(j.title, S.titles) && countryOk(j, S.country) && S.jobState[j.id] !== "hidden")
       .sort((a, b) => new Date(b.posted) - new Date(a.posted)).slice(0, n);
   }
   // Posted within the last `hours` for your job titles, newest first.
@@ -326,10 +327,12 @@ export function createLive(h) {
     return L.jobs.filter((j) => {
       const dateOnly = /^\d{4}-\d{2}-\d{2}$/.test(String(j.posted));
       if (dateOnly && (hours <= 24 || age(j.posted) === "Today")) return false;
-      return Date.now() - new Date(j.posted) <= hours * 36e5 && matchesTitle(j.title, S.titles) && S.jobState[j.id] !== "hidden";
+      return Date.now() - new Date(j.posted) <= hours * 36e5 && matchesTitle(j.title, S.titles) && countryOk(j, S.country) && S.jobState[j.id] !== "hidden";
     }).sort((a, b) => new Date(b.posted) - new Date(a.posted));
   }
   const loadState = () => L.status;
+  // Countries among the loaded jobs, for the Country filter in the fit settings.
+  const countries = () => { ensure(); return countryOptions(L.jobs); };
 
-  return { jobsView, detailView, actions, find, top, newest, recent, loadState };
+  return { jobsView, detailView, actions, find, top, newest, recent, loadState, countries };
 }

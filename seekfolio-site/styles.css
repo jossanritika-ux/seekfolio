@@ -537,7 +537,7 @@ a.btn:hover { background: var(--surface-sunken); }
 .dd-btn[aria-expanded="true"]::after { transform: translateY(2px) rotate(225deg); }
 .dd-list { position: absolute; top: calc(100% + 6px); left: 0; right: 0; z-index: 12; display: flex; flex-direction: column; gap: 2px; padding: 6px; max-height: 264px; overflow-y: auto; background: var(--surface-card); border: 1px solid var(--border-default); border-radius: var(--radius-md); box-shadow: 0 12px 32px rgba(23, 24, 28, .14); }
 .dd-opt { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 12px; border: 0; border-radius: 10px; background: transparent; font: inherit; font-size: 14px; text-align: left; color: inherit; cursor: pointer; }
-.dd-opt:hover, .dd-opt:focus-visible { background: var(--brand-soft); outline: none; box-shadow: none; }
+.dd-opt:hover, .dd-opt:focus-visible, .dd-opt[data-active="true"] { background: var(--brand-soft); outline: none; box-shadow: none; }
 .dd-opt[aria-selected="true"] { font-weight: 700; color: var(--brand-default); }
 .dd-opt[aria-selected="true"]::after { content: "✓"; }
 

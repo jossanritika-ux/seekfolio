@@ -1,6 +1,7 @@
 import * as D from "./data.js";
 import { createLive, matchesTitle, skillsIn, BOARDS } from "./live.js";
 import { logoImg } from "./logos.js";
+import { countryName, filterCountries } from "./job-fields.js";
 import { bubbles, togglePause, restoreRails } from "./bubbles.js";
 import { createAssistant } from "./assistant.js";
 import "./scroll.js";
@@ -10,7 +11,7 @@ import { parseConnections, knownAt } from "./connections.js";
 const KEY = "seekfolio-prototype-v2";
 const fresh = () => ({
   titles: { "Product Designer": true, "UX Designer": true, "UX/UI Designer": false, "Design Consultant": false },
-  level: "Senior", exp: "5 years", loc: "Remote or hybrid", salary: "$150,000", auth: D.AUTH[0], h1b: false,
+  level: "Senior", exp: "5 years", loc: "Remote or hybrid", country: "", salary: "$150,000", auth: D.AUTH[0], h1b: false,
   skills: { Figma: true, "Design systems": false, Prototyping: false, "Accessibility (WCAG)": false, "Usability testing": false },
   more: false, moreRules: { onsite: false, nosalary: false, agency: false },
   jobState: {}, tab: "New", sort: "Newest", query: "", filters: { "Work setup": "", Posted: "" }, openFilter: null,
@@ -34,10 +35,19 @@ const save = () => localStorage.setItem(KEY, JSON.stringify(S));
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const btn = (label, { cls = "", a = "", v = "", id = "", dis = false } = {}) =>
   `<button class="btn ${cls}" data-a="${a}" data-v="${esc(v)}" data-id="${esc(id)}" ${dis ? "disabled" : ""}>${esc(label)}</button>`;
-const mono = (t, company = "") => { const img = logoImg(company); return `<span class="mono ${img ? "has-logo" : ""}" ${img ? `role="img" aria-label="${esc(company)} logo"` : ""}>${esc(t)}${img}</span>`; };
+const mono = (t, company = "", domain = "") => { const img = logoImg(company, domain); return `<span class="mono ${img ? "has-logo" : ""}" ${img ? `role="img" aria-label="${esc(company)} logo"` : ""}>${esc(t)}${img}</span>`; };
 const match = ([k, t]) => `<span class="match ${k}">${esc(t)}</span>`;
 const check = (on, label, a, v) => `<button class="check-row" role="checkbox" aria-checked="${!!on}" data-a="${a}" data-v="${esc(v)}"><span class="check ${on ? "on" : ""}"></span><span class="t-body-14">${esc(label)}</span></button>`;
 const select = (opts, val, a, label) => `<div class="dd"><button type="button" class="select dd-btn" data-a="ddtoggle" data-v="${a}" aria-haspopup="listbox" aria-expanded="${ui.dd === a}" aria-label="${esc(label)}: ${esc(val)}">${esc(val)}</button>${ui.dd === a ? `<div class="dd-list" role="listbox" aria-label="${esc(label)}">${opts.map((o) => `<button type="button" class="dd-opt" role="option" aria-selected="${o === val}" data-a="ddpick" data-for="${a}" data-v="${esc(o)}">${esc(o)}</button>`).join("")}</div>` : ""}</div>`;
+// Country filter: looks like `select`, but when open the button becomes a text box that filters the list as you type.
+// Options are the countries of the loaded jobs. Focus stays in the box; the arrow keys move the highlighted option.
+const countrySelect = () => {
+  const all = [{ code: "", name: "All countries" }, ...live.countries()], val = S.country ? countryName(S.country) : all[0].name;
+  if (ui.dd !== "country") return `<div class="dd"><button type="button" class="select dd-btn" data-a="ddtoggle" data-v="country" aria-haspopup="listbox" aria-expanded="false" aria-label="Country: ${esc(val)}">${esc(val)}</button></div>`;
+  const shown = filterCountries(all, ui.ddq), at = Math.min(ui.ddi || 0, shown.length - 1);
+  return `<div class="dd"><input type="text" class="select" role="combobox" aria-expanded="true" aria-controls="dd-country" aria-autocomplete="list" aria-label="Country" ${shown.length ? `aria-activedescendant="dd-country-${at}"` : ""} autocomplete="off" spellcheck="false" placeholder="${esc(val)}" value="${esc(ui.ddq || "")}" data-a="ddsearch" data-input>
+    <div class="dd-list" role="listbox" id="dd-country" aria-label="Country">${shown.length ? shown.map((o, i) => `<button type="button" tabindex="-1" id="dd-country-${i}" class="dd-opt" role="option" aria-selected="${o.code === (S.country || "")}" data-active="${i === at}" data-a="ddpick" data-for="country" data-v="${esc(o.code)}">${esc(o.name)}</button>`).join("") : `<div class="dd-opt" role="presentation">No matching country</div>`}</div></div>`;
+};
 const ev = (text, k) => `<span class="evidence ${{ s: "strong", r: "reworded", m: "missing" }[k]}">${esc(text)}<span class="mk">${D.MK[k]}</span></span>`;
 const jobById = (id) => D.JOBS.find((j) => j.id === id);
 
@@ -256,6 +266,7 @@ const fitFields = () => {
   <label class="field-label t-body-14">Level</label>${select(D.LEVELS, S.level, "level", "Level")}
   <label class="field-label t-body-14">Experience</label>${select(D.EXPERIENCE, S.exp, "exp", "Experience")}
   <label class="field-label t-body-14">Location</label>${select(D.LOCATIONS, S.loc, "loc", "Location")}
+  <label class="field-label t-body-14">Country</label>${countrySelect()}
   <label class="field-label t-body-14">Salary floor</label>${select(D.SALARY, S.salary, "salary", "Salary floor")}
   <label class="field-label t-body-14">Work authorization</label>${select(D.AUTH, S.auth, "auth", "Work authorization")}
   ${S.auth !== D.AUTH[0] ? `<div style="margin-top:8px">${check(S.h1b, "Also show companies with past H-1B filings (public records)", "h1b", "")}</div>` : ""}
@@ -647,6 +658,13 @@ function fitSide() {
 window.addEventListener("scroll", fitSide, { passive: true }); window.addEventListener("resize", fitSide);
 
 /* ---------------- render ---------------- */
+// Put the caret back in the Country search box after a re-render, and keep the highlighted option in view.
+function focusCombo() {
+  const i = document.querySelector('[role="combobox"][data-a="ddsearch"]'); if (!i) return;
+  i.focus(); i.setSelectionRange(i.value.length, i.value.length);
+  document.querySelector('.dd-opt[data-active="true"]')?.scrollIntoView?.({ block: "nearest" });
+}
+
 function render() {
   const [r, p, p2] = route(); const y = window.scrollY;
   const onb = r === "welcome" || r === "onb";
@@ -666,7 +684,7 @@ function render() {
 const A = {
   nav: (el) => go(el.dataset.v === "tailor" || el.dataset.v === "cover" ? el.dataset.v : el.dataset.v),
   bubblepause: (el) => { el.textContent = togglePause() ? "Play" : "Pause"; },
-  ddtoggle: (el) => { const key = el.dataset.v; ui.dd = ui.dd === key ? null : key; render(); document.querySelector(ui.dd ? '.dd-opt[aria-selected="true"], .dd-opt' : `[data-a="ddtoggle"][data-v="${key}"]`)?.focus(); },
+  ddtoggle: (el) => { const key = el.dataset.v; ui.dd = ui.dd === key ? null : key; ui.ddq = ""; ui.ddi = 0; render(); document.querySelector(ui.dd ? (key === "country" ? '[data-a="ddsearch"]' : '.dd-opt[aria-selected="true"], .dd-opt') :`[data-a="ddtoggle"][data-v="${key}"]`)?.focus(); },
   ddpick: (el) => { const key = el.dataset.for; ui.dd = null; A[key]?.({ value: el.dataset.v, dataset: { a: key } }); render(); document.querySelector(`[data-a="ddtoggle"][data-v="${key}"]`)?.focus(); },
   fitopen: () => { ui.fitOpen = !ui.fitOpen; render(); },
   readsopen: () => { ui.readsOpen = !ui.readsOpen; render(); },
@@ -680,6 +698,8 @@ const A = {
   more: () => { S.more = !S.more; render(); },
   moreRule: (el) => { S.moreRules[el.dataset.v] = !S.moreRules[el.dataset.v]; render(); },
   h1b: () => { S.h1b = !S.h1b; render(); },
+  ddsearch: (el) => { ui.ddq = el.value; ui.ddi = 0; render(); focusCombo(); },
+  country: (el) => { S.country = el.value; render(); },
   level: (el) => { S.level = el.value; render(); }, exp: (el) => { S.exp = el.value; render(); }, loc: (el) => { S.loc = el.value; render(); },
   salary: (el) => { S.salary = el.value; render(); }, auth: (el) => { S.auth = el.value; render(); }, sort: (el) => { S.sort = el.value; render(); },
   query: (el) => { S.query = el.value; clearTimeout(A.qt); A.qt = setTimeout(() => { render(); const i = document.querySelector("[data-a=query]"); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }, 250); },
@@ -812,6 +832,14 @@ document.addEventListener("click", (e) => { if (ui.dd && e.target.isConnected &&
 document.addEventListener("keydown", (e) => {
   const dd = e.target.closest?.(".dd"); if (!dd) return;
   if (e.key === "Escape" && ui.dd) { e.preventDefault(); const key = ui.dd; ui.dd = null; render(); document.querySelector(`[data-a="ddtoggle"][data-v="${key}"]`)?.focus(); return; }
+  if (e.target.matches?.('[role="combobox"]')) {
+    // Searchable dropdown: focus stays in the text box, the arrows move the highlighted option, Enter picks it.
+    if (e.key === "Enter") { e.preventDefault(); dd.querySelector('.dd-opt[data-active="true"]')?.click(); return; }
+    if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+    e.preventDefault();
+    const n = dd.querySelectorAll('.dd-opt[role="option"]').length; if (!n) return;
+    ui.ddi = ((ui.ddi || 0) + (e.key === "ArrowDown" ? 1 : -1) + n) % n; render(); focusCombo(); return;
+  }
   if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
   e.preventDefault();
   if (!ui.dd) return A.ddtoggle(e.target);
