@@ -3,6 +3,9 @@
   "private": true,
   "type": "module",
   "description": "Maintenance scripts; not part of the build.",
+  "scripts": {
+    "test": "node --test *.test.mjs"
+  },
   "dependencies": {
     "jsdom": "31.3.0"
   }

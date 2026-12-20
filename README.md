@@ -282,14 +282,50 @@ cd ~/code/seekfolio/seekfolio-site && python3 -m http.server 8080
 cd ~/code/seekfolio && caddy run
 ```
 
-> **Not yet available.** There is no `Caddyfile` in the repository yet, so
-> `caddy run` will fail with "no Caddyfile found". A later task adds it along
-> with the same-origin setup. Until then run the API and the site on their own
-> ports; the site talks to the API cross-origin in the meantime.
+Caddy listens on `:8080`, serves `seekfolio-site/` at `/`, and reverse-proxies
+`/api/*` to `localhost:8081`. Terminal 2's `python3 -m http.server` above is
+then redundant — once Caddy is running, load the app from `http://localhost:8080`,
+not `:8080` served by the Python server. The CSP's `connect-src 'self'` means
+the browser must see the API as same-origin; that only happens through Caddy.
+
+`./Caddyfile` also sets every header in `seekfolio-site/_headers` (CSP, HSTS,
+`X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy`, COOP,
+`X-Frame-Options`) itself, because `_headers` is a Cloudflare Pages feature that
+a plain static server ignores entirely — without it, a local or tunnelled run
+would carry none of the deployed security posture except the `<meta>` CSP in
+`index.html`. Verify they land:
+
+```bash
+curl -sI http://localhost:8080/ | grep -iE 'content-security|strict-transport|x-frame'
+```
 
 For external testing, a `cloudflared` named tunnel points at Caddy and serves
 `dev.seekfolio.org` from this laptop. The apex `seekfolio.org` is deliberately
 left free for a future real deployment. Nothing is deployed to a host.
+
+```bash
+# One-time: authenticate and create the named tunnel
+cloudflared tunnel login
+cloudflared tunnel create seekfolio-dev
+
+# ~/.cloudflared/config.yml
+tunnel: seekfolio-dev
+credentials-file: /Users/<you>/.cloudflared/<tunnel-id>.json
+ingress:
+  - hostname: dev.seekfolio.org
+    service: http://localhost:8080
+  - service: http_status:404
+
+# Point the DNS record at the tunnel, then run it (with Caddy already up)
+cloudflared tunnel route dns seekfolio-dev dev.seekfolio.org
+cloudflared tunnel run seekfolio-dev
+```
+
+Same verification, against the tunnelled hostname instead of localhost:
+
+```bash
+curl -sI https://dev.seekfolio.org/ | grep -iE 'content-security|strict-transport|x-frame'
+```
 
 ---
 
