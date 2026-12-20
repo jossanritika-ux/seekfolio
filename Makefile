@@ -29,15 +29,23 @@ LOAD_ENV = set -a; [ -f "$(ENV_FILE)" ] && . "$(ENV_FILE)"; set +a;
 
 MVN := MAVEN_OPTS="$(MAVEN_TLS) $$MAVEN_OPTS" ./mvnw
 
-.PHONY: check verify run trust hooks goldens record-fixtures clean
+.PHONY: check verify audit run trust hooks hooks-test goldens record-fixtures clean
 
-## check: unit tests only — fast, no Docker required, no secrets loaded
-check:
+## check: unit tests and the hook tests — fast, no Docker required, no secrets loaded
+check: hooks-test
 	@cd $(API_DIR) && $(MVN) -q test
+
+## hooks-test: prove the pre-commit hook refuses staged secrets and lets clean commits through (runs as part of check)
+hooks-test:
+	@tools/test-hooks.sh
 
 ## verify: full build and all tests, including Testcontainers integration tests (needs Docker; socket found by tools/docker-env.sh)
 verify:
 	@dockerenv="$$($(CURDIR)/tools/docker-env.sh)" || exit 1; eval "$$dockerenv"; $(LOAD_ENV) cd $(API_DIR) && $(MVN) verify
+
+## audit: scan the dependency tree for known vulnerabilities (OWASP dependency-check, fails on CVSS >= 7). Network + NVD feed, slow on first run: NOT part of check or verify. Optional NVD_API_KEY in .env makes it much faster
+audit:
+	@$(LOAD_ENV) cd $(API_DIR) && $(MVN) -Psecurity -DskipTests -DskipITs verify
 
 ## run: start the API on port 8081
 run:

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 #
-# SeekFolio pre-commit hook: the unit tests must pass before anything is
+# SeekFolio pre-commit hook: nothing that looks like a secret may be staged
+# (tools/secret-scan.sh), and the unit tests must pass, before anything is
 # committed. Installed to .git/hooks/pre-commit (git hooks are not themselves
 # version-controlled, so the canonical copy lives here).
 #
@@ -11,6 +12,13 @@ set -euo pipefail
 
 REPO_ROOT="$(git rev-parse --show-toplevel)"
 cd "$REPO_ROOT"
+
+echo "pre-commit: scanning staged changes for secrets ..."
+if ! "$REPO_ROOT/tools/secret-scan.sh"; then
+    echo >&2
+    echo "pre-commit: FAILED — possible secret staged, commit aborted." >&2
+    exit 1
+fi
 
 echo "pre-commit: running make check ..."
 if ! make check; then

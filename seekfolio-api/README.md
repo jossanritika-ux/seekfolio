@@ -117,9 +117,38 @@ An empty database answers `200` with `"jobs": []` and `"fetchedAt": null`
   and robots.txt honoured per host (cached; an unreachable robots.txt is
   treated as disallow for an hour, not as allow).
 - **CORS.** `/api/jobs` allows exactly one configured origin, GET only.
+- **Response size.** `DefaultPoliteHttpClient` cuts a body off at
+  `seekfolio.ingest.http.max-response-size` (5 MB) while reading it, or refuses
+  it at once when it announces a larger length; a multi-megabyte stream is not
+  buffered (`PoliteHttpClientTest`).
+- **Untrusted JSON.** Every mapper in the application comes from
+  `shared.JacksonConfig`: default typing off and unsafe polymorphic base types
+  blocked (a document cannot name a class), unknown properties skipped and never
+  bound, and explicit limits on nesting depth (100), string length (5 MB), name
+  and number length and document length (`JacksonHardeningTest`; an ArchUnit rule
+  forbids any other `new ObjectMapper`).
+- **Error responses.** `shared.ApiErrorAdvice` answers an unhandled failure with
+  `{"error":"internal_error"}` and logs only the exception class: no stack
+  trace, SQL, class name or datasource detail, and `server.error.include-*` is
+  `never` for failures outside the controllers (`ErrorResponseHygieneTest`,
+  `ErrorAdviceWiringTest`).
+- **SQL.** Every statement in the `Jdbc*` repositories is a literal or a literal
+  constant with bound parameters; `SqlConstructionTest` scans the source for
+  anything built by concatenation and `SqlInjectionIT` round-trips hostile text
+  through a real PostgreSQL.
 - **Log hygiene.** No posting content, no URLs, no query strings and no
   secrets ever appear in a log line or an exception message —
-  `SourceUnavailableException` carries only a host and a status.
+  `SourceUnavailableException` carries only a host and a status. Two Spring Web
+  loggers print content at DEBUG (`DispatcherServlet` prints exception
+  messages, the body processors print response bodies, which would be contact
+  data and posting text); `application.yml` pins them to INFO so that raising a
+  log level to chase a problem does not turn that on. `LogHygieneTest`,
+  `LogHygieneIT` and `ConfiguredLoggingTest` search the logs at DEBUG for canary
+  strings: posting text, the database password, the Hunter key and a contact.
+- **Supply chain.** `make audit` (OWASP dependency-check, fails on CVSS 7 or
+  higher; a Maven profile, not part of `make verify`, because it needs the NVD
+  download) and the pre-commit secret scan (`tools/secret-scan.sh`); see the root
+  README sections 3 and "Git hooks".
 - **Secrets.** `HUNTER_API_KEY` and `SEEKFOLIO_DB_PASSWORD` are environment
   variables read via Spring property placeholders; they are never logged and
   the Hunter key is never echoed back by the proxy, including in its error

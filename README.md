@@ -100,11 +100,23 @@ are reported and skipped). It is git-ignored, being machine-specific, and every
 
 ```bash
 cd ~/code/seekfolio
-make hooks     # installs .git/hooks/pre-commit -> runs `make check` before each commit
+make hooks     # installs .git/hooks/pre-commit -> secret scan, then `make check`, before each commit
 ```
 
 Git does not version-control `.git/hooks`, so the canonical copy lives in
 `tools/pre-commit` and must be installed once per machine.
+
+**Secret scan.** Before the tests, the hook runs `tools/secret-scan.sh` over the
+lines being staged. It uses `gitleaks` when that is installed; otherwise it looks
+for a non-empty `HUNTER_API_KEY` or `SEEKFOLIO_DB_PASSWORD`, any other `password`
+assigned a literal, a private-key header and an AWS access key id, and it
+refuses a staged `.env`. It never prints a matched value. Empty values and
+placeholders (`<...>`, `${...}`, `your...`, `changeme`) are fine, and
+`.env.example`, Markdown files, `seekfolio-api/src/test/` and the scanner's own files are not scanned. A
+line that must contain a look-alike can end with `secret-scan:allow`. Nothing is
+pushed anywhere, so no hosted scanner will ever see this repository: this hook is
+the secret check. `make hooks-test` (also run by `make check`) proves the hook
+refuses a staged secret and accepts a clean commit.
 
 ---
 
@@ -258,9 +270,21 @@ Both run **from the repo root**, `~/code/seekfolio`:
 
 ```bash
 cd ~/code/seekfolio
-make check     # unit tests only — fast, no Docker needed, no secrets loaded
+make check     # unit tests and the hook tests — fast, no Docker needed, no secrets loaded
 make verify    # full build and all tests, including Testcontainers (Docker must be running)
+make audit     # known-vulnerability scan of the dependencies (network; not part of check or verify)
 ```
+
+**Dependency audit (`make audit`).** Runs OWASP dependency-check
+(`mvn -Psecurity verify`) and fails on any finding scored CVSS 7.0 or higher. It
+is a separate target and a Maven profile on purpose: it downloads the National
+Vulnerability Database feed, which takes many minutes the first time, is
+rate-limited without an API key, and needs the network, so putting it in
+`make verify` would make every build slow and flaky and impossible offline. Run it
+now and then and before a release. A free key from nvd.nist.gov makes it much
+faster: put `NVD_API_KEY='...'` in `.env` (single-quoted, like the other values;
+`make audit` loads `.env`). On a TLS-intercepting network run `make trust` first,
+as for any Maven download. Reports land in `seekfolio-api/target/`.
 
 **Docker socket for `make verify`.** Testcontainers does not read Docker CLI
 contexts. It uses `DOCKER_HOST`, else `/var/run/docker.sock`, which Rancher
