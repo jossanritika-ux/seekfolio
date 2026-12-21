@@ -68,6 +68,12 @@ seekfolio:
       per-ip-per-hour: 20
     # Lets a developer sign in without an email. Never true in prod (ProdAccountsGuard stops the start-up).
     dev-sign-in-enabled: false
+    # Google sign-in is off (its endpoints answer 404) unless both the client id and the secret are set.
+    google:
+      client-id: ${SEEKFOLIO_GOOGLE_CLIENT_ID:}
+      client-secret: ${SEEKFOLIO_GOOGLE_CLIENT_SECRET:}
+      # Where the discovery document, the token endpoint and the signing keys are found. Only a test changes it.
+      issuer: https://accounts.google.com
     alerts:
       # Most jobs one alert email lists.
       max-jobs-per-email: 25
