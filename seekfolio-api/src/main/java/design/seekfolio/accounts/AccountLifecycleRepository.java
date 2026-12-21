@@ -39,4 +39,19 @@ interface AccountLifecycleRepository {
      * @return how many users were removed
      */
     int purgeDeletedUpTo(Instant cutoff);
+
+    /**
+     * Deletes every session that expired before {@code now}. Live sessions are untouched.
+     *
+     * @return how many sessions were removed
+     */
+    int purgeExpiredSessions(Instant now);
+
+    /**
+     * Deletes every sign-in token whose expiry, or whose use, is before {@code cutoff}. The send limits count
+     * tokens expiring within the last hour, so a cutoff days back never changes what they see.
+     *
+     * @return how many tokens were removed
+     */
+    int purgeSpentTokens(Instant cutoff);
 }

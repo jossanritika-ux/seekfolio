@@ -1,0 +1,23 @@
+package design.seekfolio.accounts;
+
+import java.time.Duration;
+
+import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.boot.context.properties.bind.DefaultValue;
+
+/**
+ * {@code seekfolio.accounts.cleanup.*} in application.yml.
+ *
+ * @param enabled    runs the credential cleanup after each crawl and daily in serve mode; off stops both
+ * @param tokenGrace how long a sign-in token is kept after it expires or is used, before it is deleted (at
+ *                   least one hour, the window of the send limits)
+ */
+@ConfigurationProperties("seekfolio.accounts.cleanup")
+public record CleanupProperties(@DefaultValue("true") boolean enabled, Duration tokenGrace) {
+
+    public CleanupProperties {
+        // Never shorter than the window the send limits count over: they count tokens by their expiry.
+        tokenGrace = tokenGrace == null || tokenGrace.isNegative() ? Duration.ofDays(7)
+                : tokenGrace.compareTo(LoginTokenService.WINDOW) < 0 ? LoginTokenService.WINDOW : tokenGrace;
+    }
+}

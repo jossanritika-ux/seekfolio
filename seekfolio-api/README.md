@@ -39,6 +39,7 @@ the wrong way. `contacts` may depend on exactly `ingest.PoliteHttpClient` and
 | Session | Random id, stored only as a SHA-256 hash; 30 days, sliding. Cookie `__Host-session` (`Secure`, `HttpOnly`, `SameSite=Lax`, path `/`) when `secure-cookie` is true, otherwise `seekfolio_session` for plain-HTTP development (`prod` refuses the second) |
 | CSRF | Every state-changing request needs header `X-SeekFolio-CSRF`; its value comes from `GET /api/me` |
 | Dev sign-in | `POST /api/auth/dev` exists only when `SEEKFOLIO_ACCOUNTS_DEV_SIGN_IN_ENABLED=true` (local `.env`); `prod` refuses to start with it on |
+| Credential cleanup | Sessions past their expiry, and sign-in tokens expired or used more than 7 days ago (`seekfolio.accounts.cleanup.token-grace`, never under one hour), are deleted after each crawl and once a day in serve mode. `seekfolio.accounts.cleanup.enabled=false` turns both off. The log holds only the two counts |
 | Alerts | Per user: after each crawl, daily (default) or weekly, or off. One email per run at most, up to 25 jobs, each job at most once per user. Every email has a one-click unsubscribe link (`List-Unsubscribe` headers) |
 | Privacy | The resume file is never stored, only the extracted profile fields. `DELETE /api/me` ends the session at once and the account is purged after 7 days (`seekfolio.accounts.purge-after`); `GET /api/me/export` returns the user's own data as JSON, without hashes. Logs never hold tokens, session ids, full email addresses or profile content |
 
