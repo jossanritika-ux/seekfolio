@@ -141,6 +141,9 @@ class LogHygieneIT {
         jdbc.getJdbcTemplate().update("DELETE FROM job");
         jdbc.getJdbcTemplate().update("DELETE FROM crawl_status");
         jdbc.getJdbcTemplate().update("DELETE FROM crawl_board_success");
+        // Each test starts with every board ACTIVE and never crawled, so it is due.
+        jdbc.getJdbcTemplate().update(
+                "UPDATE board SET status = 'ACTIVE', consecutive_failures = 0, last_crawled_at = NULL");
         http = (DelegatingHttp) politeHttpClient;
     }
 

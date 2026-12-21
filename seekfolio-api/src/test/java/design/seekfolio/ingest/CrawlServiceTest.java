@@ -165,10 +165,12 @@ class CrawlServiceTest {
     private final MemoryCrawlSuccesses successes = new MemoryCrawlSuccesses();
     private final List<Long> pauses = new ArrayList<>();
 
+    private MemoryBoardRegistry registry;
+
     private CrawlService service(IngestProperties properties, SourceAdapter... adapters) {
+        registry = new MemoryBoardRegistry(properties.boards());
         return new CrawlService(properties, List.of(adapters), new Normalizer(CLOCK), jobs, raw, status,
-                new ClosureSweep(properties, jobs, successes), CLOCK, new MemoryBoardRegistry(properties.boards()),
-                pauses::add);
+                new ClosureSweep(properties, jobs, successes), CLOCK, registry, pauses::add);
     }
 
     private static IngestProperties props(List<Board> boards) {
@@ -189,6 +191,79 @@ class CrawlServiceTest {
 
     private static BoardResult read(Board board, RawPosting... postings) {
         return new BoardResult(board, List.of(postings), List.of(), List.of());
+    }
+
+    // ---- tiers and learned history ---------------------------------------------------------------
+
+    @Test
+    void aBoardNotYetDueIsNotCrawledAndADueOneIs() {
+        SourceAdapter greenhouse = new Adapter("greenhouse", b -> read(b, posting(b, "1", "")));
+        CrawlService crawl = service(props(List.of(GH_A, GH_B)), greenhouse);
+        registry.row(GH_A).lastCrawledAt = NOW.minus(Duration.ofHours(2));
+
+        CrawlResult result = crawl.crawlAll();
+
+        assertThat(jobs.byKey).containsOnlyKeys("greenhouse:bravo|1");
+        assertThat(result.failedSources()).isEmpty();
+    }
+
+    @Test
+    void aSuccessfulCrawlRecordsTheBoardsHistory() {
+        SourceAdapter greenhouse = new Adapter("greenhouse", b -> new BoardResult(b,
+                List.of(posting(b, "1", ""), posting(b, "2", "")), List.of("old-1"), List.of("bad-1"), 4_000_000));
+        service(props(List.of(GH_A)), greenhouse).crawlAll();
+
+        MemoryBoardRegistry.Row row = registry.row(GH_A);
+        assertThat(row.lastCrawledAt).isEqualTo(NOW);
+        assertThat(row.openJobs).isEqualTo(4);
+        assertThat(row.families).containsExactly("design");
+        assertThat(row.listBytes).isEqualTo(4_000_000);
+        assertThat(registry.sizeCapBytes(GH_A)).hasValue(8_000_000);
+    }
+
+    @Test
+    void aBoardIsCrawledUnderItsLearnedListCap() {
+        List<java.util.OptionalLong> seenCaps = new ArrayList<>();
+        SourceAdapter greenhouse = new Adapter("greenhouse", b -> {
+            seenCaps.add(ListCap.current());
+            return read(b, posting(b, "1", ""));
+        });
+        CrawlService crawl = service(props(List.of(GH_A)), greenhouse);
+        registry.row(GH_A).listBytes = 3_000_000;
+
+        crawl.crawlAll();
+
+        assertThat(seenCaps).containsExactly(java.util.OptionalLong.of(6_000_000));
+        assertThat(ListCap.current()).isEmpty();
+    }
+
+    @Test
+    void aFailedCrawlIsRecordedAndFiveInARowDisableTheBoard() {
+        SourceAdapter lever = new Adapter("lever", b -> {
+            throw new SourceUnavailableException("api.lever.co", 503);
+        });
+        CrawlService crawl = service(props(List.of(LEVER_C)), lever);
+
+        for (int i = 0; i < 5; i++) {
+            registry.row(LEVER_C).lastCrawledAt = null;
+            crawl.crawlAll();
+        }
+
+        assertThat(registry.row(LEVER_C).consecutiveFailures).isEqualTo(5);
+        assertThat(registry.row(LEVER_C).status).isEqualTo("DISABLED");
+        assertThat(crawl.crawlAll().quality()).isEmpty();
+    }
+
+    @Test
+    void theRunBudgetCapsHowManyBoardsOneRunReads() {
+        SourceAdapter greenhouse = new Adapter("greenhouse", b -> read(b, posting(b, "1", "")));
+        IngestProperties properties = new IngestProperties(List.of(GH_A, GH_B), null, null, null,
+                new IngestProperties.Schedule(false, null, null, Duration.ofMillis(1)), null, null, null, null,
+                new IngestProperties.Tiers(null, null, null, null, 1));
+
+        service(properties, greenhouse).crawlAll();
+
+        assertThat(jobs.byKey).hasSize(1);
     }
 
     // ---- isolation of failures -----------------------------------------------------------------
@@ -237,6 +312,7 @@ class CrawlServiceTest {
         assertThat(jobs.byKey).isEmpty();
 
         jobs.upsertFailure = null;
+        registry.row(GH_A).lastCrawledAt = null; // the failed attempt would otherwise not be due again yet
         assertThat(first.crawlAll().failedSources()).isEmpty();
     }
 

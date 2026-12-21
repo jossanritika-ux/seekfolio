@@ -135,15 +135,39 @@ public class DefaultPoliteHttpClient implements PoliteHttpClient {
     @Autowired
     public DefaultPoliteHttpClient(IngestProperties properties, BoardRegistry registry, Clock clock,
             @Value("${seekfolio.contacts.enabled:false}") boolean contactsEnabled) {
-        this(() -> allowedHosts(registry.activeBoards(), contactsEnabled), properties.http(), clock,
-                Wiring.production());
+        this(cached(registry, contactsEnabled, clock), properties.http(), clock, Wiring.production());
+    }
+
+    /** How long the allow-list built from the registry is reused before it is read again. */
+    static final long ALLOW_LIST_TTL_MILLIS = 30_000;
+
+    /**
+     * The allow-list from the registry, reused for {@link #ALLOW_LIST_TTL_MILLIS} and dropped at once when
+     * the registry changes, so a board disabled there is still refused immediately.
+     */
+    private static Supplier<Set<String>> cached(BoardRegistry registry, boolean contactsEnabled, Clock clock) {
+        record Entry(Set<String> hosts, long expiresAtMillis) {
+        }
+        java.util.concurrent.atomic.AtomicReference<Entry> entry = new java.util.concurrent.atomic.AtomicReference<>();
+        registry.onChange(() -> entry.set(null));
+        return () -> {
+            Entry held = entry.get();
+            long now = clock.millis();
+            if (held != null && now < held.expiresAtMillis()) {
+                return held.hosts();
+            }
+            Set<String> hosts = Set.copyOf(allowedHosts(
+                    registry.schedulable().stream().map(BoardState::board).toList(), contactsEnabled));
+            entry.set(new Entry(hosts, now + ALLOW_LIST_TTL_MILLIS));
+            return hosts;
+        };
     }
 
     DefaultPoliteHttpClient(Set<String> allowedHosts, IngestProperties.Http limits, Clock clock, Wiring wiring) {
         this(constant(allowedHosts), limits, clock, wiring);
     }
 
-    /** The allow-list is asked for on every request, so a board disabled in the registry is refused at once. */
+    /** The allow-list is asked for on every request; a board disabled in the registry is refused at once. */
     private DefaultPoliteHttpClient(Supplier<Set<String>> allowedHosts, IngestProperties.Http limits, Clock clock,
             Wiring wiring) {
         this.allowedHosts = allowedHosts;
@@ -198,7 +222,8 @@ public class DefaultPoliteHttpClient implements PoliteHttpClient {
     // ---- request flow -------------------------------------------------------------------------
 
     private Reply request(String method, String url, String body, ResponseKind kind) {
-        int cap = kind == ResponseKind.LIST ? maxListBody : maxDetailBody;
+        int cap = kind == ResponseKind.LIST ? (int) Math.min(maxListBody, ListCap.current().orElse(maxListBody))
+                : maxDetailBody;
         Response response = follow(method, parse(url), body, true, cap);
         return new Reply(response.body(), response.bytes());
     }

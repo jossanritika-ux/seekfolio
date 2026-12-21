@@ -1143,4 +1143,50 @@ class PoliteHttpClientTest {
         assertThatThrownBy(() -> plain.getBody("https://api.lever.co/v0/postings/spotify", LIST))
                 .hasMessage("api.lever.co was refused by the client");
     }
+
+    @Test
+    void aBoardsLearnedCapHoldsAListBelowTheGlobalLimit() {
+        stub.stubFor(get(urlEqualTo("/body")).willReturn(aResponse().withStatus(200).withBody("x".repeat(5000))));
+        Limits limits = new Limits();
+        limits.maxList = DataSize.ofBytes(8000);
+
+        assertThatThrownBy(() -> ListCap.with(java.util.OptionalLong.of(1000),
+                () -> client(limits).getBody(url(LEVER, "/body"), LIST)))
+                .hasMessage("api.lever.co sent a body over the size limit");
+        assertThat(ListCap.with(java.util.OptionalLong.empty(), () -> client(limits).getBody(url(LEVER, "/body"), LIST)))
+                .hasSize(5000);
+        assertThat(ListCap.current()).isEmpty();
+    }
+
+    @Test
+    void aLearnedCapNeverRaisesTheGlobalLimit() {
+        stub.stubFor(get(urlEqualTo("/body")).willReturn(aResponse().withStatus(200).withBody("x".repeat(5000))));
+        Limits limits = new Limits();
+        limits.maxList = DataSize.ofBytes(1000);
+
+        assertThatThrownBy(() -> ListCap.with(java.util.OptionalLong.of(1_000_000),
+                () -> client(limits).getBody(url(LEVER, "/body"), LIST)))
+                .hasMessage("api.lever.co sent a body over the size limit");
+    }
+
+    @Test
+    void theRegistryAllowListIsReusedForAWhileAndRebuiltOnATimeoutOrAChange() {
+        MemoryBoardRegistry registry = new MemoryBoardRegistry(List.of(new Board("lever", "spotify", "Spotify")));
+        DefaultPoliteHttpClient plain = new DefaultPoliteHttpClient(new IngestProperties(List.of()), registry, clock,
+                false);
+        // Hunter is never in this list, so every call here is refused before any connection is made.
+        String refused = "https://api.hunter.io/v2/domain-search";
+
+        assertThatThrownBy(() -> plain.getBody(refused, LIST)).hasMessage("api.hunter.io was refused by the client");
+        assertThatThrownBy(() -> plain.getBody(refused, LIST)).hasMessage("api.hunter.io was refused by the client");
+        assertThat(registry.schedulableCalls).isEqualTo(1);
+
+        clock.now += DefaultPoliteHttpClient.ALLOW_LIST_TTL_MILLIS;
+        assertThatThrownBy(() -> plain.getBody(refused, LIST)).hasMessage("api.hunter.io was refused by the client");
+        assertThat(registry.schedulableCalls).isEqualTo(2);
+
+        registry.upsertNew(new Board("greenhouse", "x", "X"), "SEED");
+        assertThatThrownBy(() -> plain.getBody(refused, LIST)).hasMessage("api.hunter.io was refused by the client");
+        assertThat(registry.schedulableCalls).isEqualTo(3);
+    }
 }

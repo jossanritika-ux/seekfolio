@@ -21,13 +21,15 @@ import org.springframework.util.unit.DataSize;
  * @param closure             when a vanished posting is closed
  * @param families            which job titles are kept; a posting is kept when it fits any enabled family
  * @param retention           when a closed posting is deleted
+ * @param tiers               how often a board is crawled, by tier, and when a failing board is given up on
  * @param legacyFreshExtras   the pre-families rule: also keep postings of any title that are under 24 hours
  *                            old (up to 15 per Greenhouse board). Off; it exists so the parity tests that
  *                            were captured from live.js can still run it
  */
 @ConfigurationProperties("seekfolio.ingest")
 public record IngestProperties(List<Board> boards, Integer maxPostingsPerBoard, Integer workdayRefreshDays,
-        Http http, Schedule schedule, Closure closure, Families families, Boolean legacyFreshExtras, Retention retention) {
+        Http http, Schedule schedule, Closure closure, Families families, Boolean legacyFreshExtras, Retention retention,
+        Tiers tiers) {
 
     @ConstructorBinding
     public IngestProperties {
@@ -40,6 +42,14 @@ public record IngestProperties(List<Board> boards, Integer maxPostingsPerBoard, 
         families = families == null ? Families.designOnly() : families;
         legacyFreshExtras = legacyFreshExtras != null && legacyFreshExtras;
         retention = retention == null ? new Retention(null) : retention;
+        tiers = tiers == null ? new Tiers(null, null, null, null, null) : tiers;
+    }
+
+    /** No tier settings: the defaults. */
+    public IngestProperties(List<Board> boards, Integer maxPostingsPerBoard, Integer workdayRefreshDays, Http http,
+            Schedule schedule, Closure closure, Families families, Boolean legacyFreshExtras, Retention retention) {
+        this(boards, maxPostingsPerBoard, workdayRefreshDays, http, schedule, closure, families, legacyFreshExtras,
+                retention, null);
     }
 
     /** No retention setting: the default. */
@@ -227,6 +237,27 @@ public record IngestProperties(List<Board> boards, Integer maxPostingsPerBoard, 
                 throw new IllegalArgumentException(
                         "seekfolio.ingest.retention.closed-days must be 1 or more, or 0 to keep closed postings");
             }
+        }
+    }
+
+    /**
+     * How often each tier is crawled and when a board is given up on.
+     *
+     * @param hot                   interval for a board a user wanted in the last 14 days
+     * @param warm                  interval for an ordinary board
+     * @param cold                  interval for a board with no open jobs
+     * @param maxConsecutiveFailures failed crawls in a row after which a board becomes {@code DISABLED}
+     * @param runBudget             most boards one crawl run reads
+     */
+    public record Tiers(Duration hot, Duration warm, Duration cold, Integer maxConsecutiveFailures,
+            Integer runBudget) {
+
+        public Tiers {
+            hot = orDefault(hot, Duration.ofHours(6));
+            warm = orDefault(warm, Duration.ofHours(24));
+            cold = orDefault(cold, Duration.ofDays(7));
+            maxConsecutiveFailures = positive(maxConsecutiveFailures, 5);
+            runBudget = positive(runBudget, 500);
         }
     }
 
