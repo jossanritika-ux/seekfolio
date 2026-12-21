@@ -1,5 +1,5 @@
 // Finds which job boards exist for candidate companies and how many roles each has open.
-// Usage: node tools/probe-boards.mjs [--existing]   (normally via `make probe-boards`)
+// Usage: node tools/probe-boards.mjs [--existing]   (normally via `make probe-candidates`)
 //
 // Makes real, read-only GETs against three hard-coded provider LIST endpoints. It never
 // follows redirects, never requests a URL taken from a response, and never prints or stores

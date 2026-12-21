@@ -5,7 +5,9 @@ import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.Collection;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.Set;
@@ -96,6 +98,51 @@ public class JdbcBoardRegistry implements BoardRegistry {
             }
         } catch (DataAccessException e) {
             throw new JobPersistenceException("board save failed");
+        }
+    }
+
+    @Override
+    public boolean addProbed(Board board) {
+        try {
+            int added = jdbc.update("INSERT INTO board (provider, token, company, logo_domain, status, tier, discovered_by) "
+                    + "VALUES (:provider, :token, :company, :logo, 'NEW', 'COLD', 'PROBE') "
+                    + "ON CONFLICT (provider, token) DO NOTHING", key(board)
+                            .addValue("company", board.company())
+                            .addValue("logo", board.logoDomain()));
+            if (added > 0) {
+                changed();
+            }
+            return added > 0;
+        } catch (DataAccessException e) {
+            throw new JobPersistenceException("board save failed");
+        }
+    }
+
+    @Override
+    public boolean takedown(String company) {
+        try {
+            return Boolean.TRUE.equals(jdbc.queryForObject("SELECT EXISTS (SELECT 1 FROM board "
+                    + "WHERE status = 'DO_NOT_COLLECT' AND lower(company) = lower(:company))",
+                    new MapSqlParameterSource().addValue("company", company), Boolean.class));
+        } catch (DataAccessException e) {
+            throw new JobPersistenceException("board lookup failed");
+        }
+    }
+
+    @Override
+    public Map<String, List<String>> tokensByCompany() {
+        try {
+            Map<String, List<String>> byCompany = new LinkedHashMap<>();
+            jdbc.query("SELECT company, provider, token FROM board WHERE status <> 'DO_NOT_COLLECT' "
+                    + "ORDER BY created_at, provider, token", rs -> {
+                        List<String> tokens = byCompany.computeIfAbsent(rs.getString("company"), c -> new java.util.ArrayList<>());
+                        if (!"workday".equals(rs.getString("provider"))) {
+                            tokens.add(rs.getString("token"));
+                        }
+                    });
+            return byCompany;
+        } catch (DataAccessException e) {
+            throw new JobPersistenceException("board list failed");
         }
     }
 

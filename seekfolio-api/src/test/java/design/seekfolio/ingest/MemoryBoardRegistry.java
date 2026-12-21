@@ -67,6 +67,39 @@ class MemoryBoardRegistry implements BoardRegistry {
     }
 
     @Override
+    public boolean addProbed(Board board) {
+        if (rows.containsKey(board.source())) {
+            return false;
+        }
+        Row row = new Row(board);
+        row.status = "NEW";
+        row.tier = "COLD";
+        rows.put(board.source(), row);
+        listeners.forEach(Runnable::run);
+        return true;
+    }
+
+    @Override
+    public boolean takedown(String company) {
+        return rows.values().stream().anyMatch(
+                r -> r.status.equals("DO_NOT_COLLECT") && r.board.company().equalsIgnoreCase(company));
+    }
+
+    @Override
+    public Map<String, List<String>> tokensByCompany() {
+        Map<String, List<String>> byCompany = new LinkedHashMap<>();
+        for (Row r : rows.values()) {
+            if (!r.status.equals("DO_NOT_COLLECT")) {
+                List<String> tokens = byCompany.computeIfAbsent(r.board.company(), c -> new ArrayList<>());
+                if (!r.board.provider().equals("workday")) {
+                    tokens.add(r.board.token());
+                }
+            }
+        }
+        return byCompany;
+    }
+
+    @Override
     public List<BoardState> schedulable() {
         schedulableCalls++;
         List<BoardState> states = new ArrayList<>();

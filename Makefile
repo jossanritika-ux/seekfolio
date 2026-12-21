@@ -32,7 +32,7 @@ MVN := MAVEN_OPTS="$(MAVEN_TLS) $$MAVEN_OPTS" ./mvnw
 # (empty on a normal network, where no truststore exists).
 RUN_TLS := $(if $(MAVEN_TLS),-Dspring-boot.run.jvmArguments="$(MAVEN_TLS)")
 
-.PHONY: check verify audit run crawl crawl-worker rederive-places trust hooks hooks-test record-fixtures probe-boards legal legal-publish-check db-backup db-restore clean
+.PHONY: check verify audit run crawl crawl-worker rederive-places trust hooks hooks-test record-fixtures probe-candidates import-boards probe-boards legal legal-publish-check db-backup db-restore clean
 
 ## check: unit tests and the hook tests — fast, no Docker required, no secrets loaded
 check: hooks-test
@@ -99,10 +99,21 @@ legal:
 legal-publish-check:
 	node tools/build-legal.mjs --publish-check
 
-## probe-boards: find which job boards exist for tools/board-candidates.txt and how many roles are open (REAL read-only requests, 1/s; NOT part of check or verify). `make probe-boards ARGS=--existing` probes the boards already in application.yml
-probe-boards:
+## probe-candidates: find which job boards exist for tools/board-candidates.txt and how many roles are open (REAL read-only requests, 1/s; NOT part of check or verify). `make probe-candidates ARGS=--existing` probes the boards already in application.yml
+probe-candidates:
 	@[ "$(LIVE_CRAWL)" = "yes" ] || { echo "refusing: this contacts the REAL job boards. Run it only when you mean to: add LIVE_CRAWL=yes" >&2; exit 1; }
 	node tools/probe-boards.mjs $(ARGS)
+
+## import-boards: read a seed file (one company per line, optional `| provider:token` hints) and probe each company for a Greenhouse, Ashby, Lever or Workday board; hits join the registry as NEW. Loads .env and writes to the configured database. Reaches the REAL provider hosts, so it refuses unless you pass LIVE_CRAWL=yes. Reports counts only
+import-boards:
+	@[ "$(LIVE_CRAWL)" = "yes" ] || { echo "refusing: make import-boards contacts the REAL job boards. Run it only when you mean to: make import-boards FILE=... LIVE_CRAWL=yes" >&2; exit 1; }
+	@[ -n "$(FILE)" ] || { echo "refusing: say which seed file to read: make import-boards FILE=... LIVE_CRAWL=yes" >&2; exit 1; }
+	@$(LOAD_ENV) cd $(API_DIR) && SEEKFOLIO_MODE=import-boards SEEKFOLIO_IMPORT_FILE="$(abspath $(FILE))" $(MVN) -q $(RUN_TLS) spring-boot:run
+
+## probe-boards: for every company already in the registry, look for its boards at the providers it is not yet known on. Loads .env and writes to the configured database. Reaches the REAL provider hosts, so it refuses unless you pass LIVE_CRAWL=yes. Reports counts only
+probe-boards:
+	@[ "$(LIVE_CRAWL)" = "yes" ] || { echo "refusing: make probe-boards contacts the REAL job boards. Run it only when you mean to: make probe-boards LIVE_CRAWL=yes" >&2; exit 1; }
+	@$(LOAD_ENV) cd $(API_DIR) && SEEKFOLIO_MODE=probe-boards $(MVN) -q $(RUN_TLS) spring-boot:run
 
 ## hooks: install the git hooks (git does not version-control .git/hooks)
 hooks:
