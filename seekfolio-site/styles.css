@@ -490,27 +490,15 @@ a.btn:hover { background: var(--surface-sunken); }
 .file-btn { display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
 .file-btn:focus-within { box-shadow: 0 0 0 2px var(--surface-page), 0 0 0 4px var(--brand-default); }
 
-/* job bubbles on Today */
+/* bubble row on Today: logo bubbles in the login page's look (flat, white chip, soft cast shadow) */
 .bubbles { margin-top: 24px; min-width: 0; }
-.bubble-rail { display: flex; gap: 12px; overflow-x: auto; padding: 8px 0; scrollbar-width: none; cursor: grab; position: relative;
-  -webkit-mask-image: linear-gradient(90deg, transparent, #000 48px, #000 calc(100% - 48px), transparent); mask-image: linear-gradient(90deg, transparent, #000 48px, #000 calc(100% - 48px), transparent); }
-.bubble-rail::-webkit-scrollbar { display: none; }
-.bubble { flex: none; display: flex; align-items: center; gap: 12px; padding: 8px 20px 8px 8px; border-radius: 999px; border: 1px solid var(--border-default); background: var(--surface-card); text-align: left; cursor: pointer; user-select: none; transition: transform .18s ease, box-shadow .18s ease, background .18s ease; }
-.bubble:hover, .bubble:focus-visible { transform: translateY(-3px); box-shadow: var(--shadow-card-hover); background: var(--brand-soft); }
-.bubble .mono { width: 40px; height: 40px; border-radius: 50%; overflow: hidden; flex: none; }
-.bubble .mono.has-logo { background: #fff; border: 1px solid var(--border-default); }
-/* square company icons sit fully inside the circle, so no corner is cut */
-.bubble .mono img.remote { padding: 7px; border: 0; border-radius: 0; }
-.bubble-text { display: flex; flex-direction: column; white-space: nowrap; font-size: 13px; line-height: 1.4; }
-.bubble-text b { max-width: 260px; overflow: hidden; text-overflow: ellipsis; font-size: 14px; }
-.bubble-text span { color: var(--text-secondary, #5c5c57); }
-.bubble.pop { animation: bubble-pop .45s cubic-bezier(.2, 1.5, .4, 1) both; }
-@keyframes bubble-pop { from { opacity: 0; transform: scale(.6) translateY(12px); } to { opacity: 1; transform: none; } }
-@media (prefers-reduced-motion: reduce) { .bubble.pop { animation: none; } .bubble { transition: none; } }
-
-.bubble .bubble-age { flex: none; margin-left: 4px; font-size: 12px; font-weight: 500; white-space: nowrap; color: var(--text-secondary, #5c5c57); }
-
-.bubble-still { display: flex; flex-wrap: wrap; gap: 12px; padding: 8px 0; }
+.crawl-caption { min-height: 20px; }
+.crawl-stage { position: relative; overflow: hidden; box-sizing: border-box; padding: 8px 0; display: flex; flex-wrap: wrap; align-content: flex-start; gap: 12px; }
+.crawl-bubble { --bubble-cast: 0 6px 12px -2px color-mix(in srgb, var(--color-ink-900) 30%, transparent); display: inline-flex; align-items: center; justify-content: center; flex: none; width: 44px; height: 44px; border-radius: 50%; background: var(--surface-card); box-shadow: var(--bubble-cast); cursor: pointer; user-select: none; }
+.crawl-bubble img { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; pointer-events: none; }
+.crawl-bubble .initials { font-size: 13px; font-weight: 600; color: var(--text-secondary, #5c5c57); }
+.crawl-stage.live { display: block; padding: 0; }
+.crawl-stage.live .crawl-bubble { position: absolute; top: 0; left: 0; will-change: transform; }
 .bubble-none { padding: 12px 0 0; }
 
 /* assistant, bottom right */
