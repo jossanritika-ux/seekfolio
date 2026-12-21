@@ -21,7 +21,10 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class SqlConstructionTest {
 
-    private static final Path JOBS = Path.of("src/main/java/design/seekfolio/jobs");
+    /** The packages that hold JDBC repositories. */
+    private static final List<Path> PACKAGES = List.of(
+            Path.of("src/main/java/design/seekfolio/jobs"),
+            Path.of("src/main/java/design/seekfolio/accounts"));
 
     /** A call on the JDBC template that takes a statement as its first argument. */
     private static final Pattern CALL = Pattern.compile(
@@ -31,9 +34,13 @@ class SqlConstructionTest {
     private static final Pattern CONSTANT = Pattern.compile("static\\s+final\\s+String\\s+(\\w+)\\s*=");
 
     private static List<Path> repositories() throws IOException {
-        try (Stream<Path> files = Files.list(JOBS)) {
-            return files.filter(p -> p.getFileName().toString().startsWith("Jdbc")).sorted().toList();
+        List<Path> found = new ArrayList<>();
+        for (Path directory : PACKAGES) {
+            try (Stream<Path> files = Files.list(directory)) {
+                files.filter(p -> p.getFileName().toString().startsWith("Jdbc")).sorted().forEach(found::add);
+            }
         }
+        return found;
     }
 
     /** Blanks comments and the inside of every string literal and text block, keeping the quotes. */
@@ -101,6 +108,12 @@ class SqlConstructionTest {
 
         assertThat(checked).as("the scan must find the repositories' statements").hasSizeGreaterThanOrEqualTo(10);
         assertThat(offenders).as("statements that are not plain literals or constants").isEmpty();
+    }
+
+    @Test
+    void theScanCoversTheAccountsRepositoryToo() throws IOException {
+        assertThat(repositories()).extracting(p -> p.getFileName().toString())
+                .contains("JdbcJobRepository.java", "JdbcUserRepository.java");
     }
 
     @Test
