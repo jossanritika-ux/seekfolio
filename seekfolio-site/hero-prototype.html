@@ -91,7 +91,11 @@
        hero-app.jpg (1280x800). */
     .hero-frame {
       position: relative;
-      aspect-ratio: 8 / 5;
+      /* 5 / 4 so the three zones of the animation — bubbles, portal, figure — each get
+         room. The reduced-motion rule below puts this back to 8 / 5, the native ratio of
+         hero-app.jpg, so the still is never letterboxed or cropped: the extra height only
+         exists to hold zones that only exist while animating. */
+      aspect-ratio: 5 / 4;
       background: var(--surface-subtle);
       border-radius: var(--radius-sm);
     }
@@ -142,9 +146,35 @@
     }
     .hero-goo-defs { position: absolute; width: 0; height: 0; }
 
-    /* The tank fills the frame: the aperture is at the ceiling and nothing comes out of it,
-       so there is no output band to sit empty above it. */
-    .hero-tank { position: absolute; inset: 0; }
+    /* Three zones, measured from the top of the scene:
+         0-38%  the figure
+         46%    the aperture
+         60%    the visibility boundary
+         60-100% bubbles, visible
+       The tank is the physics world and runs from the aperture down, so the boundary sits
+       about 26% into it. */
+    .hero-tank {
+      position: absolute;
+      left: 0; right: 0;
+      top: 46%;
+      bottom: 0;
+      /* The "magic": everything in the tank — bubbles, blobs, streaks — fades out as it
+         crosses the boundary, while the aperture above it stays fully drawn. A mask rather
+         than a hard clip, so a bubble dissolves instead of being cut in half, and a mask
+         rather than filter work, so it costs nothing per frame. Only the alpha of these
+         stops is read, which is why a design token would be the wrong thing to put here. */
+      -webkit-mask-image: linear-gradient(to bottom, transparent 18%, black 32%);
+      mask-image: linear-gradient(to bottom, transparent 18%, black 32%);
+    }
+
+    /* The boundary drawn faintly, so the fade reads as a deliberate threshold rather than
+       bubbles mysteriously dimming. */
+    .hero-boundary {
+      position: absolute;
+      left: 8%; right: 8%;
+      top: 60%;
+      border-top: 1px dashed var(--border-default);
+    }
     .hero-layer { position: absolute; inset: 0; }
     .hero-goo { filter: url(#hero-goo); }
 
@@ -171,7 +201,7 @@
     /* the aperture, straddling the boundary between output and tank */
     .hero-mouth {
       position: absolute;
-      top: 0; left: 50%;
+      top: 46%; left: 50%;
       z-index: 2;
       display: grid;
       place-items: center;
@@ -210,11 +240,16 @@
 
     /* The figure sits bottom-left, clear of the bubble stream, which enters around the
        aperture's centre. */
+    /* The figure now occupies the top zone, which is where the owner's mockup pops it up.
+       The inline variant is cropped to the drawing's real bounds (y 95-270 of the original
+       400x300) so the zone can be short and wide, and so the jump has headroom above the
+       head without the panel growing further. */
     .hero-figure {
       position: absolute;
-      left: 2%;
-      bottom: 0;
-      width: 52%;
+      top: 2%;
+      left: 50%;
+      width: 58%;
+      transform: translateX(-50%);
       color: var(--text-secondary);
     }
 
@@ -257,6 +292,10 @@
     /* Belt and braces: even if .animate were somehow set, motion-reduced users keep the
        still screenshot and no transform ever runs. */
     @media (prefers-reduced-motion: reduce) {
+      /* hero-app.jpg is 1280x800. Putting the frame back to its native ratio means the
+         still fills it exactly, as it does today — no letterbox bars, no cropped product
+         UI, and the page keeps the height it currently has. */
+      .hero-frame { aspect-ratio: 8 / 5; }
       .hero-frame.animate .hero-media { display: block; }
       .hero-frame.animate .hero-scene { display: none; }
       .sm-torso, .sm-leg-a, .sm-leg-b, .sm-arm, .sm-chair, .sm-body { transition: none; transform: none; animation: none; }
@@ -366,7 +405,11 @@
                  "out" half to show, so there is no band above it to leave empty. -->
             <div class="hero-mouth" data-mouth><span class="hero-mouth-core"></span><span class="hero-mouth-rim"></span></div>
 
-            <!-- input: jobs rise from the bottom and vanish into the aperture -->
+            <!-- The boundary the owner drew: bubbles are visible below it and cease to be
+                 visible above it, while the portal keeps operating. -->
+            <div class="hero-boundary" aria-hidden="true"></div>
+
+            <!-- input: jobs rise from the bottom and vanish as they cross the boundary -->
             <div class="hero-tank" data-tank>
               <div class="hero-layer hero-goo" data-goo></div>
               <div class="hero-layer" data-bubbles></div>
@@ -386,7 +429,7 @@
                  art, re-grouped so the hips, torso and arm can be rotated, with a chair that
                  fades in for the relaxed pose. An SVG behind an <img> is a separate document
                  and cannot be animated from this page, so it is inlined here. -->
-            <svg class="hero-figure" viewBox="0 0 400 300" aria-hidden="true" focusable="false">
+            <svg class="hero-figure" viewBox="0 95 400 175" aria-hidden="true" focusable="false">
               <g fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M24 258h352"/>
                 <path d="M148 190h182"/>
