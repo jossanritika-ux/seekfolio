@@ -79,6 +79,12 @@ public interface JobRepository {
     List<Job> findAllOpen();
 
     /**
+     * The open postings first seen strictly after {@code since}, newest first (by {@code first_seen_at},
+     * then id). What an alert run reads: a posting that closes, or is restored, is not "new" again.
+     */
+    List<Job> openJobsFirstSeenAfter(Instant since);
+
+    /**
      * The description text of one open posting, by its {@code id}; empty for an unknown or closed one.
      * The list the API serves leaves the text out, so the job page reads it here.
      */

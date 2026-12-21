@@ -50,6 +50,29 @@ class JobFamiliesTest {
             "Recruiter, Engineering", "Executive Assistant", "Warehouse Associate", "Director of People");
 
     @Test
+    void aNamedFamilyAnswersByItsOwnRuleWhetherOrNotTheCrawlKeepsIt() {
+        JobFamilies families = configured(Map.of("SEEKFOLIO_INGEST_FAMILIES_SALES_ENABLED", "false"));
+
+        assertThat(families.fits("design", "Senior Product Designer")).isTrue();
+        assertThat(families.fits("design", "Mechanical Design Engineer")).isFalse();
+        assertThat(families.fits("tech", "Staff Software Engineer")).isTrue();
+        assertThat(families.fits("sales", "Account Executive, Enterprise")).isTrue();
+        assertThat(families.matches("Account Executive, Enterprise")).isFalse();
+        assertThat(families.fits("marketing", "Product Marketing Manager")).isTrue();
+        assertThat(families.fits("design", "Barista")).isFalse();
+    }
+
+    @Test
+    void aFamilyThatIsNotOneOfTheFourOrATitleThatIsNullFitsNothingAndFailsNothing() {
+        JobFamilies families = configured(Map.of());
+
+        assertThat(families.fits("legal", "Legal Counsel")).isFalse();
+        assertThat(families.fits(null, "Product Designer")).isFalse();
+        assertThat(families.fits("DESIGN", "Product Designer")).isFalse();
+        assertThat(families.fits("design", null)).isFalse();
+    }
+
+    @Test
     void theShippedDefaultKeepsDesignTechSalesAndMarketingTitlesOnly() {
         JobFamilies families = configured(Map.of());
 

@@ -77,6 +77,9 @@ seekfolio:
     alerts:
       # Most jobs one alert email lists.
       max-jobs-per-email: 25
+      # Signs the unsubscribe link in every alert email. Blank means a fixed development key; prod requires
+      # at least 32 random characters (ProdAccountsGuard). Changing it makes links already mailed stop working.
+      unsubscribe-secret: ${SEEKFOLIO_UNSUBSCRIBE_SECRET:}
     # SMTP for the prod profile only (development prints to the console and sends nothing). Set in
     # application-prod.yml from SEEKFOLIO_MAIL_*; ProdMailGuard stops the start-up if any is missing.
     mail:

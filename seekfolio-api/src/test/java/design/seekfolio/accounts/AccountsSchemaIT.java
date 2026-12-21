@@ -116,7 +116,7 @@ class AccountsSchemaIT {
     @Test
     void anInvalidAlertFrequencyIsRejected() throws SQLException {
         UUID id = user("a@example.com");
-        for (String good : new String[] {"AFTER_CRAWL", "DAILY", "WEEKLY"}) {
+        for (String good : new String[] {"AFTER_CRAWL", "DAILY", "WEEKLY", "OFF"}) {
             execute("UPDATE users SET alert_frequency = ? WHERE id = ?", good, id);
         }
         assertThatThrownBy(() -> execute("UPDATE users SET alert_frequency = ? WHERE id = ?", "HOURLY", id))

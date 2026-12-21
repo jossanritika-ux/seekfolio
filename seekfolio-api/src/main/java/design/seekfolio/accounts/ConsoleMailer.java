@@ -2,7 +2,6 @@ package design.seekfolio.accounts;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.context.annotation.Profile;
 import org.springframework.core.env.Environment;
 import org.springframework.core.env.Profiles;
@@ -16,7 +15,6 @@ import org.springframework.stereotype.Component;
  */
 @Component
 @Profile("!prod")
-@ConditionalOnWebApplication
 class ConsoleMailer implements Mailer {
 
     private static final Logger LOG = LoggerFactory.getLogger(ConsoleMailer.class);

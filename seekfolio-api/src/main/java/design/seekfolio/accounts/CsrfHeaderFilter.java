@@ -27,10 +27,13 @@ final class CsrfHeaderFilter extends OncePerRequestFilter {
 
     private static final Set<String> UNSAFE = Set.of("POST", "PUT", "DELETE", "PATCH");
     private static final Set<String> NO_SESSION_YET = Set.of("/api/auth/email", "/api/auth/dev");
+    /** Opened from a mail client, which has no session: the signed token in the link is the credential. */
+    private static final String UNSUBSCRIBE = "/api/alerts/unsubscribe";
 
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
-        return !UNSAFE.contains(request.getMethod()) || NO_SESSION_YET.contains(request.getRequestURI());
+        return !UNSAFE.contains(request.getMethod()) || NO_SESSION_YET.contains(request.getRequestURI())
+                || UNSUBSCRIBE.equals(request.getRequestURI());
     }
 
     @Override

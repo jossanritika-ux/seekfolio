@@ -24,6 +24,10 @@ seekfolio:
     session:
       secure-cookie: true
     dev-sign-in-enabled: false
+    alerts:
+      # REQUIRED, no default: ProdAccountsGuard stops the start-up, naming the variable, when it is shorter
+      # than 32 characters. Signs the unsubscribe link in alert emails (for example: openssl rand -base64 48).
+      unsubscribe-secret: ${SEEKFOLIO_UNSUBSCRIBE_SECRET:}
     # REQUIRED, no default: ProdMailGuard stops the start-up, naming the variable, when host, username,
     # password or from is empty. Any SMTP provider works (Amazon SES, Resend, Postmark).
     mail:

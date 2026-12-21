@@ -113,7 +113,8 @@ class SqlConstructionTest {
     @Test
     void theScanCoversTheAccountsRepositoryToo() throws IOException {
         assertThat(repositories()).extracting(p -> p.getFileName().toString())
-                .contains("JdbcJobRepository.java", "JdbcUserRepository.java", "JdbcStateRepository.java");
+                .contains("JdbcJobRepository.java", "JdbcUserRepository.java", "JdbcStateRepository.java",
+                        "JdbcSearchRepository.java", "JdbcAlertRepository.java");
     }
 
     @Test
