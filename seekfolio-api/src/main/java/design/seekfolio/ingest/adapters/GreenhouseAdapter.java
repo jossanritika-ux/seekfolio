@@ -105,6 +105,20 @@ public final class GreenhouseAdapter implements SourceAdapter {
         }
     }
 
+    /**
+     * The posting this adapter read from a stored payload (the {@code list} entry and {@code detail}
+     * document {@link Payloads#rawPayload(JsonNode, JsonNode)} keeps), with no request and no filter:
+     * the payload was kept because the posting was read. Empty when the payload is not that shape.
+     */
+    public static Optional<RawPosting> reparse(Board board, String sourceJobId, String payload) {
+        JsonNode stored = parse(payload);
+        if (stored == null || !stored.path("detail").isObject()) {
+            return Optional.empty();
+        }
+        JsonNode entry = stored.path("list");
+        return readDetail(board, sourceJobId, entry, stored.get("detail"), instant(text(entry, "updated_at")));
+    }
+
     private static Optional<RawPosting> readDetail(Board board, String id, JsonNode entry, JsonNode j, Instant listUpdated) {
         String title = text(j, "title");
         String url = text(j, "absolute_url");

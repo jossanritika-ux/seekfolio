@@ -4,6 +4,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import design.seekfolio.ingest.Board;
@@ -61,25 +62,35 @@ public final class AshbyAdapter implements SourceAdapter {
             if (unlisted || !wanted) {
                 continue;
             }
-            String id = idText(j, "id");
-            String title = text(j, "title");
-            String jobUrl = text(j, "jobUrl");
-            if (!safeId(id) || blank(title) || blank(jobUrl)) {
-                continue;
-            }
-            List<String> places = new ArrayList<>();
-            places.add(text(j, "location"));
-            for (JsonNode s : list(j.get("secondaryLocations"))) {
-                places.add(text(s, "location"));
-            }
-            String workplace = firstNonEmpty(text(j, "workplaceType"), j.path("isRemote").asBoolean() ? "Remote" : "");
-            postings.add(new RawPosting("as-" + board.token() + "-" + id, board.source(), id, board.company(), title,
-                    joinNonEmpty("; ", places), workplace, text(j, "publishedAt"), jobUrl,
-                    text(j, "descriptionPlain"), text(j, "descriptionHtml"), null, instant(text(j, "updatedAt")),
-                    // Ashby gives a country NAME (postalAddress.addressCountry); a region such as "European Union" resolves to none.
-                    CountryResolver.resolve(text(j.path("address").path("postalAddress"), "addressCountry")).orElse(null),
-                    rawPayload(j)));
+            read(board, j).ifPresent(postings::add);
         }
         return new BoardResult(board, postings, List.of(), List.of(), document.bytes());
+    }
+
+    /** The posting this adapter read from a stored payload (the board's posting object); no request, no filter. */
+    public static Optional<RawPosting> reparse(Board board, String payload) {
+        JsonNode j = parse(payload);
+        return j == null || !j.isObject() ? Optional.empty() : read(board, j);
+    }
+
+    private static Optional<RawPosting> read(Board board, JsonNode j) {
+        String id = idText(j, "id");
+        String title = text(j, "title");
+        String jobUrl = text(j, "jobUrl");
+        if (!safeId(id) || blank(title) || blank(jobUrl)) {
+            return Optional.empty();
+        }
+        List<String> places = new ArrayList<>();
+        places.add(text(j, "location"));
+        for (JsonNode s : list(j.get("secondaryLocations"))) {
+            places.add(text(s, "location"));
+        }
+        String workplace = firstNonEmpty(text(j, "workplaceType"), j.path("isRemote").asBoolean() ? "Remote" : "");
+        return Optional.of(new RawPosting("as-" + board.token() + "-" + id, board.source(), id, board.company(), title,
+                joinNonEmpty("; ", places), workplace, text(j, "publishedAt"), jobUrl,
+                text(j, "descriptionPlain"), text(j, "descriptionHtml"), null, instant(text(j, "updatedAt")),
+                // Ashby gives a country NAME (postalAddress.addressCountry); a region such as "European Union" resolves to none.
+                CountryResolver.resolve(text(j.path("address").path("postalAddress"), "addressCountry")).orElse(null),
+                rawPayload(j)));
     }
 }
