@@ -3,7 +3,7 @@
 import { session } from "./session.js";
 import { installSignedOutRedirect } from "./signed-out.js";
 
-const DEV_EMAIL = "dev@seekfolio.local";
+export const DEV_EMAIL = "dev@seekfolio.local";
 
 export function createApi({ fetchImpl = (...a) => fetch(...a), session, timeoutMs = 20000 } = {}) {
   let devTried = null; // one dev sign-in attempt per page load; later 401s wait for the same attempt

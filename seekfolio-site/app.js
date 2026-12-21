@@ -5,6 +5,9 @@ import { countryName, filterCountries } from "./job-fields.js";
 import { bubbles, togglePause, restoreRails } from "./bubbles.js";
 import { createAssistant } from "./assistant.js";
 import { createAccount } from "./account.js";
+import { api, DEV_EMAIL } from "./api.js";
+import { session } from "./session.js";
+import { createSync, applyRules } from "./sync.js";
 import "./scroll.js";
 import { parseConnections, knownAt } from "./connections.js";
 import { footerHtml } from "./site-footer.js";
@@ -619,7 +622,7 @@ function compose(jid, pid) {
 const STEPS = ["resume", "check", "rules"];
 function onbShell(step, inner, opts = {}) {
   const n = STEPS.indexOf(step) + 1;
-  return `<div class="onb"><header class="onb-head"><a class="logo" href="#/welcome"><img src="assets/logo-mark.svg" alt=""><span>Seek<b>Folio</b></span></a>${n ? `<button class="btn ghost u" data-a="finishlater">Save and finish later</button>` : ""}</header>
+  return `<div class="onb"><header class="onb-head"><a class="logo" href="#/welcome"><img src="assets/logo-mark.svg" alt=""><span>Seek<b>Folio</b></span></a>${n && !sync.required() ? `<button class="btn ghost u" data-a="finishlater">Save and finish later</button>` : ""}</header>
     <main class="onb-body ${opts.wide ? "wide" : ""}">${n ? `<div class="eyebrow">Step ${n} of ${STEPS.length}</div><div class="stepbar" aria-hidden="true">${STEPS.map((_, i) => `<span class="${i < n ? "on" : ""}"></span>`).join("")}</div>` : ""}${inner}</main></div>`;
 }
 const promises = ["Gmail sends only when you click, and SeekFolio never reads your inbox.", "You approve every resume change. Nothing untrue is added.", "You apply on the company site. SeekFolio never submits for you."];
@@ -677,6 +680,7 @@ function focusCombo() {
 function render() {
   const [r, p, p2] = route(); const y = window.scrollY;
   const onb = r === "welcome" || r === "onb";
+  if (sync.required() && !onb) { go("welcome"); return; } // an account with no confirmed rules finishes onboarding first
   if (onb && p === "finding" && !ui.findTimer) { ui.prog = 0; S.liNone = !S.conn; ui.findTimer = setInterval(() => { ui.prog++; if (ui.prog >= (S.conn ? 6 : 5)) { clearInterval(ui.findTimer); ui.findTimer = null; if (route()[1] === "finding") go("onb/ready"); } else render(); }, 700); }
   if (!(onb && p === "finding") && ui.findTimer) { clearInterval(ui.findTimer); ui.findTimer = null; }
   const cur = { today: "today", jobs: "jobs", job: "jobs", message: "jobs", tailor: "jobs", cover: "jobs", live: "jobs", applied: "applied", app: "applied", profile: "profile" }[r] || "today";
@@ -686,12 +690,12 @@ function render() {
     + (ui.sheet?.type === "people" ? peopleSheet() : ui.sheet?.type === "resume" ? resumeSheet() : "")
     + (ui.toast ? `<div class="toast" role="status">${esc(ui.toast.msg)} ${ui.toast.undo ? `<button class="link" style="color:#fff;margin-left:12px" data-a="undo">Undo</button>` : ""}</div>` : "")
     + `<button class="demo-btn" data-a="demo" aria-label="Demo controls"><img src="assets/grid.svg" alt=""></button>${ui.demo ? `<div class="panel" style="position:fixed;left:16px;bottom:56px;z-index:11;padding:12px"><div class="eyebrow" style="margin-bottom:8px">Demo controls</div><p class="t-body-14 muted" style="max-width:220px;margin-bottom:8px">Job postings are real. People, resume and history are sample data.</p><div class="stack" style="gap:8px;margin:0">${btn("Replay onboarding", { a: "nav", v: "welcome" })}${btn("Reset demo data", { a: "reset" })}</div></div>` : ""}`;
-  window.scrollTo(0, y); fitSide(); restoreRails(); assistant?.show(!onb); save();
+  window.scrollTo(0, y); fitSide(); restoreRails(); assistant?.show(!onb); save(); sync.watch(S);
 }
 
 /* ---------------- actions ---------------- */
 const A = {
-  nav: (el) => go(el.dataset.v === "tailor" || el.dataset.v === "cover" ? el.dataset.v : el.dataset.v),
+  nav: (el) => { if (el.dataset.v === "onb/finding") sync.pushFitRules(S); go(el.dataset.v); }, // "Find my matches" finishes onboarding
   bubblepause: (el) => { el.textContent = togglePause() ? "Play" : "Pause"; },
   ddtoggle: (el) => { const key = el.dataset.v; ui.dd = ui.dd === key ? null : key; ui.ddq = ""; ui.ddi = 0; render(); document.querySelector(ui.dd ? (["country", "region", "city"].includes(key) ? '[data-a="ddsearch"]' : '.dd-opt[aria-selected="true"], .dd-opt') :`[data-a="ddtoggle"][data-v="${key}"]`)?.focus(); },
   ddpick: (el) => { const key = el.dataset.for; ui.dd = null; A[key]?.({ value: el.dataset.v, dataset: { a: key } }); render(); document.querySelector(`[data-a="ddtoggle"][data-v="${key}"]`)?.focus(); },
@@ -813,6 +817,7 @@ const A = {
   savelink: () => { const l = A._lk || {}; if (!l.label || !l.url) return toast("Add a label and a URL."); S.links.push({ label: l.label, url: l.url, note: "", def: false }); S.addingLink = false; render(); },
 };
 
+const sync = createSync({ api, session, devEmail: DEV_EMAIL });
 const account = createAccount({ esc, btn, render: () => render(), toast, download, S: () => S, ui: () => ui, navigate: (u) => location.assign(u) });
 const live = createLive({ saveSearch: () => account.saveSearchButton(), resumeBar: liveResume, known: imported, way: liveWay, ava, S: () => S, ui: () => ui, render: () => render(), esc, btn, mono, select, fitFields, toast, go, visaOn, setUndo: (fn) => { A._undo = fn; } });
 Object.assign(A, live.actions, account.actions);
@@ -862,3 +867,6 @@ document.addEventListener("keydown", (e) => { if (e.key === "Escape" && (ui.moda
 window.addEventListener("hashchange", () => { window.scrollTo(0, 0); S.openFilter = null; if (!location.hash.startsWith("#/message")) { /* keep sheet only when returning to the job */ } render(); });
 if (!location.hash) location.hash = "#/today";
 render();
+// Who is signed in and whether their rules are confirmed; an account that is not is sent to onboarding. Rules the
+// server holds are shown here, so a new browser does not start from the defaults and then overwrite them.
+sync.init().then((saved) => { if (saved) { applyRules(S, saved); sync.adopt(S); } render(); });
