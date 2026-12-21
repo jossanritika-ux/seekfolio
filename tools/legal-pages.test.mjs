@@ -1,0 +1,95 @@
+// Tests for the public legal pages (accounts Task 14): tools/build-legal.mjs, the generated
+// seekfolio-site/{privacy,terms,cookies,takedown,subprocessors}.html, the footer and the login consent line.
+// Run with: node --test tools/legal-pages.test.mjs
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { existsSync, readFileSync } from "node:fs";
+import { JSDOM } from "jsdom";
+import { PAGES, buildAll, convert, publishProblems } from "./build-legal.mjs";
+import { LEGAL_LINKS, footerHtml } from "../seekfolio-site/site-footer.js";
+
+const site = (f) => new URL(`../seekfolio-site/${f}`, import.meta.url);
+const read = (f) => readFileSync(site(f), "utf8");
+const cspOf = (html) => html.match(/<meta http-equiv="Content-Security-Policy" content="([^"]*)"/)?.[1];
+const pageFiles = Object.values(PAGES);
+
+test("the build is deterministic and the committed pages equal a fresh build", () => {
+  const fresh = buildAll();
+  assert.deepEqual(buildAll(), fresh);
+  assert.deepEqual(Object.keys(fresh).sort(), pageFiles.sort());
+  for (const [file, html] of Object.entries(fresh)) assert.equal(read(file), html, `${file} is stale: run make legal`);
+});
+
+test("every page carries exactly the CSP of index.html", () => {
+  const csp = cspOf(read("index.html"));
+  assert.ok(csp);
+  for (const f of pageFiles) assert.equal(cspOf(read(f)), csp, f);
+});
+
+test("every internal link and asset in every page resolves to an existing file", () => {
+  for (const f of pageFiles) {
+    const doc = new JSDOM(read(f)).window.document;
+    for (const el of doc.querySelectorAll("[href], [src]")) {
+      const url = el.getAttribute("href") ?? el.getAttribute("src");
+      if (/^(https?:|mailto:|#)/.test(url)) continue;
+      const path = url.split("#")[0].replace(/^\//, "");
+      assert.ok(existsSync(site(path)), `${f}: ${url} does not exist`);
+    }
+  }
+});
+
+test("pages show the draft banner, visible placeholders, a back link and the footer row", () => {
+  for (const f of pageFiles) {
+    const doc = new JSDOM(read(f)).window.document;
+    assert.match(doc.querySelector("blockquote").textContent, /DRAFT/, f);
+    if (["privacy.html", "terms.html", "subprocessors.html"].includes(f)) assert.ok(doc.querySelector("mark"), `${f} keeps placeholders visible`);
+    assert.equal(doc.querySelector("h1").textContent.length > 0, true);
+    assert.ok(doc.querySelector('a.logo[href="/"]'));
+    assert.ok(doc.querySelector('a.legal-back[href="/"]'));
+    const links = [...doc.querySelectorAll("footer.site-footer a")].map((a) => a.textContent);
+    assert.deepEqual(links, ["Terms", "Privacy", "Cookies", "Takedown", "Subprocessors", "Contact"]);
+  }
+});
+
+test("links between documents become page URLs, and links to unpublished documents become plain text", () => {
+  assert.match(read("terms.html"), /<a href="\/privacy\.html">Privacy Policy<\/a>/);
+  const privacy = new JSDOM(read("privacy.html")).window.document;
+  assert.ok(!privacy.querySelector('a[href$=".md"]'));
+  assert.match(privacy.body.textContent, /Data retention schedule/);
+});
+
+test("the converter escapes markup, handles tables, lists, quotes and placeholders", () => {
+  const html = convert("# T <script>alert(1)</script>\n\nA **b** *i* `c<d>` [x](javascript:alert(1)) [ok](https://e.com?a=1&b=2)\n\n| A | B |\n| --- | --- |\n| 1 | <img src=x> |\n\n1. one\n   more\n2. two\n\n- a\n- b\n\n> quote [DATE]\n");
+  assert.ok(!html.includes("<script>") && !html.includes("<img"));
+  assert.match(html, /&lt;script&gt;/);
+  assert.ok(!html.includes("javascript:"), "unsafe link targets are dropped");
+  assert.match(html, /<a href="https:\/\/e\.com\?a=1&amp;b=2">ok<\/a>/);
+  assert.match(html, /<strong>b<\/strong> <em>i<\/em> <code>c&lt;d&gt;<\/code>/);
+  assert.match(html, /<table>.*<th scope="col">A<\/th>.*<td>1<\/td><td>&lt;img src=x&gt;<\/td>/s);
+  assert.match(html, /<ol><li>one more<\/li><li>two<\/li><\/ol>/);
+  assert.match(html, /<ul><li>a<\/li><li>b<\/li><\/ul>/);
+  assert.match(html, /<blockquote><p>quote <mark>\[DATE\]<\/mark><\/p><\/blockquote>/);
+});
+
+test("legal-publish-check fails on the current drafts and passes on finished text", () => {
+  const problems = publishProblems(buildAll());
+  assert.ok(problems.some((p) => /PLACEHOLDER/.test(p)));
+  assert.ok(problems.some((p) => /DRAFT/.test(p)));
+  assert.deepEqual(publishProblems({ "x.html": "<p>final</p>" }), []);
+});
+
+test("the login page has the consent line with both links", () => {
+  const doc = new JSDOM(read("login.html")).window.document;
+  const p = doc.querySelector("p.auth-legal");
+  assert.equal(p.textContent.trim(), "By continuing you agree to the Terms and Privacy Policy.");
+  assert.deepEqual([...p.querySelectorAll("a")].map((a) => a.getAttribute("href")), ["/terms.html", "/privacy.html"]);
+});
+
+test("the footer has the five document links and is rendered on the app pages", () => {
+  const doc = new JSDOM(footerHtml()).window.document;
+  assert.deepEqual([...doc.querySelectorAll("a")].map((a) => a.getAttribute("href")).slice(0, 5),
+    pageFiles.length === 5 ? ["/terms.html", "/privacy.html", "/cookies.html", "/takedown.html", "/subprocessors.html"] : []);
+  assert.equal(LEGAL_LINKS.length, 6);
+  for (const js of ["app.js", "company.js"]) assert.match(read(js), /footerHtml\(\)/, js);
+  for (const html of ["index.html", "company.html"]) assert.match(read(html), /href="legal\.css"/, html);
+});

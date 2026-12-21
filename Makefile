@@ -32,7 +32,7 @@ MVN := MAVEN_OPTS="$(MAVEN_TLS) $$MAVEN_OPTS" ./mvnw
 # (empty on a normal network, where no truststore exists).
 RUN_TLS := $(if $(MAVEN_TLS),-Dspring-boot.run.jvmArguments="$(MAVEN_TLS)")
 
-.PHONY: check verify audit run crawl trust hooks hooks-test record-fixtures probe-boards db-backup db-restore clean
+.PHONY: check verify audit run crawl trust hooks hooks-test record-fixtures probe-boards legal legal-publish-check db-backup db-restore clean
 
 ## check: unit tests and the hook tests — fast, no Docker required, no secrets loaded
 check: hooks-test
@@ -80,6 +80,14 @@ record-fixtures:
 	  grep -q 'BEGIN CERTIFICATE' tools/proxy-ca.pem || { echo "No certificate matching '$(PROXY_CA_CN)' in the System keychain" >&2; exit 1; }; \
 	  NODE_EXTRA_CA_CERTS="$(CURDIR)/tools/proxy-ca.pem" node tools/record-fixtures.mjs; \
 	else node tools/record-fixtures.mjs; fi
+
+## legal: regenerate seekfolio-site/{privacy,terms,cookies,takedown,subprocessors}.html from docs/legal/*.md
+legal:
+	node tools/build-legal.mjs
+
+## legal-publish-check: pre-launch gate, FAILS while any [PLACEHOLDER] or DRAFT remains in the legal pages (NOT part of check)
+legal-publish-check:
+	node tools/build-legal.mjs --publish-check
 
 ## probe-boards: find which job boards exist for tools/board-candidates.txt and how many roles are open (REAL read-only requests, 1/s; NOT part of check or verify). `make probe-boards ARGS=--existing` probes the boards already in application.yml
 probe-boards:

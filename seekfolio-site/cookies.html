@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: https://www.google.com https://*.gstatic.com; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="index">
+  <title>Cookie and browser storage notice</title>
+  <link rel="icon" type="image/svg+xml" href="/assets/logo-mark.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif&family=JetBrains+Mono&family=Manrope:wght@400..800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="tokens.css">
+  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="legal.css">
+</head>
+<body>
+  <header class="header">
+    <a class="logo" href="/"><img src="assets/logo-mark.svg" alt=""><span>Seek<b>Folio</b></span></a>
+  </header>
+  <main class="legal">
+    <a class="legal-back t-body-14" href="/">&larr; Back</a>
+    <article>
+<h1 id="cookie-and-browser-storage-notice">Cookie and browser storage notice</h1>
+<blockquote><p><strong>DRAFT for legal review.</strong> Facts below come from the code (<code>accounts</code> session cookie, <code>seekfolio-site/*.js</code>).</p></blockquote>
+<p>SeekFolio uses <strong>one cookie</strong>, and it is strictly necessary: it keeps you signed in. We do not use advertising, analytics or tracking cookies.</p>
+<div class="table-wrap"><table><thead><tr><th scope="col">Name</th><th scope="col">Purpose</th><th scope="col">Lifetime</th><th scope="col">Notes</th></tr></thead><tbody><tr><td><code>__Host-session</code> (on the live site)</td><td>Keeps you signed in. Holds a random identifier; the server stores only a one-way hash of it</td><td>Up to 30 days, extended while you use the site</td><td><code>Secure</code>, <code>HttpOnly</code>, <code>SameSite=Lax</code>, no domain; not readable by page scripts</td></tr><tr><td><code>__Host-google-state</code></td><td>Ties a Google sign-in back to the browser that started it</td><td>A few minutes, only during Google sign-in</td><td>Same protections</td></tr></tbody></table></div>
+<p>On a local test computer the cookie names are <code>seekfolio_session</code> and <code>seekfolio_google_state</code> (no <code>__Host-</code> prefix, plain HTTP).</p>
+<p><strong>Browser storage.</strong> The app also keeps your own settings and saved state (fit rules, filters, saved and opened jobs, and similar) in your browser&#39;s local storage so the pages work quickly. This stays on your device until you clear it, and nothing in it is read by anyone but you, except what you choose to copy to your account.</p>
+<p><strong>Consent.</strong> Because the cookie is strictly necessary to provide the service you asked for, laws in the United States, Canada and India do not require a consent banner for it. <strong>If anything non-essential is added later (analytics, advertising, a third-party widget), this notice must change first and a consent choice must be added.</strong> The page&#39;s Content Security Policy blocks third-party scripts today, which is a technical guard against this happening by accident.</p>
+<p><strong>Control.</strong> You can delete the cookie by signing out, or in your browser settings; you will then need to sign in again.</p>
+    </article>
+  </main>
+  <footer class="site-footer t-caption-12"><nav aria-label="Legal"><a href="/terms.html">Terms</a><span aria-hidden="true"> · </span><a href="/privacy.html">Privacy</a><span aria-hidden="true"> · </span><a href="/cookies.html">Cookies</a><span aria-hidden="true"> · </span><a href="/takedown.html">Takedown</a><span aria-hidden="true"> · </span><a href="/subprocessors.html">Subprocessors</a><span aria-hidden="true"> · </span><a href="mailto:[CONTACT]">Contact</a></nav></footer>
+</body>
+</html>
