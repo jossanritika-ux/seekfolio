@@ -11,7 +11,7 @@ import org.springframework.stereotype.Component;
 
 /**
  * Runs a crawl on a timer. It exists only when {@code seekfolio.ingest.schedule.enabled=true} and
- * the application is not in crawl mode; by default no timer is created, so tests and local runs
+ * the application is not in crawl, crawl-worker or rederive mode; by default no timer is created, so tests and local runs
  * never reach the network. The intended production use is an external scheduler running crawl mode
  * ({@link CrawlRunner}), not this timer. The next crawl starts one {@code interval} after the last
  * one ended, and a run that is somehow still going, here or in another process, makes the next
@@ -20,7 +20,7 @@ import org.springframework.stereotype.Component;
 @Component
 @EnableScheduling
 @ConditionalOnExpression(
-        "'${seekfolio.ingest.schedule.enabled:false}' == 'true' and '${seekfolio.mode:serve}' != 'crawl' and '${seekfolio.mode:serve}' != 'rederive'")
+        "'${seekfolio.ingest.schedule.enabled:false}' == 'true' and '${seekfolio.mode:serve}' != 'crawl' and '${seekfolio.mode:serve}' != 'rederive' and '${seekfolio.mode:serve}' != 'crawl-worker'")
 public class CrawlScheduler {
 
     private static final Logger LOG = LoggerFactory.getLogger(CrawlScheduler.class);

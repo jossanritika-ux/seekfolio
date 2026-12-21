@@ -33,7 +33,8 @@ import static org.assertj.core.api.Assertions.assertThat;
  * replaced by a recording fake, so every request is counted and nothing leaves the machine.
  */
 @Testcontainers
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE, properties = {
+        "seekfolio.mode=crawl-worker", "seekfolio.crawl.emergency.poll-initial-delay=P1D"})
 @Import(EmergencyFetcherIT.FakeConfig.class)
 class EmergencyFetcherIT {
 
@@ -182,6 +183,7 @@ class EmergencyFetcherIT {
         assertThat(outcomes).extracting(BoardOutcome::boardId)
                 .containsExactly("greenhouse:beta", "greenhouse:acme", "greenhouse:gamma");
         assertThat(outcomes).extracting(BoardOutcome::ok).containsExactly(false, true, true);
+        assertThat(outcomes).extracting(BoardOutcome::skipped).as("a failure is not a skip").containsExactly(false, false, false);
         assertThat(count("SELECT count(*) FROM job")).isEqualTo(2);
         assertThat(count("SELECT consecutive_failures FROM board WHERE token = 'beta'"))
                 .as("an emergency failure does not count towards disabling").isZero();
@@ -207,6 +209,7 @@ class EmergencyFetcherIT {
             List<BoardOutcome> outcomes = run(plan("acme", "beta"));
 
             assertThat(outcomes).extracting(BoardOutcome::ok).containsExactly(false, false);
+            assertThat(outcomes).extracting(BoardOutcome::skipped).as("locked and recent are skips").containsExactly(true, true);
         }
         assertThat(stub.requests()).isEmpty();
         assertThat(count("SELECT count(*) FROM job")).isZero();
@@ -224,6 +227,7 @@ class EmergencyFetcherIT {
         List<BoardOutcome> outcomes = run(plan("acme", "beta", "gamma"));
 
         assertThat(outcomes).extracting(BoardOutcome::ok).containsExactly(false, false, false);
+        assertThat(outcomes).extracting(BoardOutcome::skipped).containsExactly(true, true, true);
         assertThat(stub.requests()).isEmpty();
     }
 

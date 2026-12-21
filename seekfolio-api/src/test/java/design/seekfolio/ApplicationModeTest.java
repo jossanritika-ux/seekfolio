@@ -14,6 +14,6 @@ class ApplicationModeTest {
 
         assertThatThrownBy(() -> application.run("--seekfolio.mode=crwal"))
                 .isInstanceOf(IllegalArgumentException.class)
-                .hasMessage("seekfolio.mode must be serve, crawl or rederive");
+                .hasMessage("seekfolio.mode must be serve, crawl, crawl-worker or rederive");
     }
 }

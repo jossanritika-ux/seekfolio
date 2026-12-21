@@ -39,7 +39,24 @@ spring:
 
 seekfolio:
   # serve: the web API (default). crawl: no web server; run one crawl, then exit (ingest.CrawlRunner).
+  # crawl-worker: no web server; stays up and runs the emergency crawl requests users queue (ingest.CrawlWorkerRunner).
   mode: serve
+  crawl:
+    emergency:
+      # Off: no request is queued and the worker takes none.
+      enabled: true
+      # An emergency crawl starts when fewer than this many open stored jobs match a user's confirmed fit rules.
+      min-matches: 5
+      # Boards fetched for one request, at most.
+      max-boards: 25
+      # Requests one user may queue in 24 hours.
+      per-user-per-day: 3
+      # Boards fetched by all requests together in one hour; a request waits when it is used up.
+      per-hour-boards: 200
+      # The crawl-worker looks at the queue this long after its last look ended.
+      poll-interval: PT5S
+      # A request running longer than this was left by a worker that died, and is failed.
+      stale-after: PT1H
   api:
     # The one origin allowed to read /api/jobs from another origin (GET only). The site is meant to be
     # served same-origin behind a reverse proxy, so this only matters for local development.
@@ -73,6 +90,8 @@ seekfolio:
       enabled: true
       # A sign-in token is kept this long after it expires or is used (it holds an email address and an IP address).
       token-grace: P7D
+      # A finished emergency crawl request (the titles and places a user asked for) is kept this long.
+      request-retention: P30D
     # Lets a developer sign in without an email. Never true in prod (ProdAccountsGuard stops the start-up).
     dev-sign-in-enabled: false
     # Google sign-in is off (its endpoints answer 404) unless both the client id and the secret are set.

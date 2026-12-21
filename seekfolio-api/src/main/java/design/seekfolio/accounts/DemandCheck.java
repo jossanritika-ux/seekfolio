@@ -1,5 +1,6 @@
 package design.seekfolio.accounts;
 
+import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
 
@@ -20,8 +21,9 @@ import org.springframework.stereotype.Service;
  * After a user's fit rules are saved and confirmed, asks for an emergency crawl when fewer than
  * {@code seekfolio.crawl.emergency.min-matches} (5) open stored jobs match their titles and places, using
  * {@link AlertMatcher}: one definition of a match. Nothing is asked for when the rules are not confirmed,
- * name no title, are in an unknown shape, or the user's latest request was for the same titles and places
- * (a change of salary or level is not a new demand). The crawl itself runs in the crawler process; this
+ * name no title, are in an unknown shape, or the user's latest request was for the same titles and places and is
+ * still open or ended less than a day ago (a change of salary or level is not a new demand; a day on, the
+ * user may ask again). The crawl itself runs in the crawler process; this
  * only enqueues. A failure here never fails the save. Logs hold counts and exception classes, never a title
  * or a place.
  */
@@ -35,15 +37,17 @@ class DemandCheck {
     private final JobRepository jobs;
     private final AlertMatcher matcher;
     private final CrawlRequests requests;
+    private final Clock clock;
     private final int minMatches;
     private final ObjectMapper mapper = JacksonConfig.hardenedMapper();
 
-    DemandCheck(StateRepository state, JobRepository jobs, AlertMatcher matcher, CrawlRequests requests,
+    DemandCheck(StateRepository state, JobRepository jobs, AlertMatcher matcher, CrawlRequests requests, Clock clock,
             @Value("${seekfolio.crawl.emergency.min-matches:5}") int minMatches) {
         this.state = state;
         this.jobs = jobs;
         this.matcher = matcher;
         this.requests = requests;
+        this.clock = clock;
         this.minMatches = minMatches;
     }
 
@@ -67,7 +71,9 @@ class DemandCheck {
             return;
         }
         String fingerprint = demand.fingerprint();
-        if (requests.statusOf(user.value()).filter(status -> fingerprint.equals(status.fingerprint())).isPresent()) {
+        Instant now = clock.instant();
+        if (requests.statusOf(user.value())
+                .filter(status -> fingerprint.equals(status.fingerprint()) && status.blocksRepeat(now)).isPresent()) {
             return;
         }
         SavedSearch search = new SavedSearch(null, "demand", filters(demand), Instant.EPOCH);

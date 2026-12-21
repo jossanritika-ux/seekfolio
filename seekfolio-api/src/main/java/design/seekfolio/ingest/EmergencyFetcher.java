@@ -12,6 +12,7 @@ import java.util.stream.Collectors;
 import design.seekfolio.shared.EmergencyFetch;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Service;
 
 /**
@@ -22,10 +23,12 @@ import org.springframework.stereotype.Service;
  * emergency fetch can neither delay the board's next normal crawl nor count towards three successful crawls.
  *
  * <p>A board that has since been locked by another fetch, was read in the last hour, or is no longer
- * {@code NEW} or {@code ACTIVE} is skipped and reported as {@code ok=false} with no jobs. One board failing
- * never stops the others. Logs hold counts and board names only.
+ * {@code NEW} or {@code ACTIVE} is skipped and reported as {@code ok=false, skipped=true} with no jobs; a board that fails is {@code ok=false, skipped=false}. One board failing
+ * never stops the others. Logs hold counts and board names only. It exists only in crawl-worker mode: the
+ * serving API has no way to fetch a board.
  */
 @Service
+@ConditionalOnProperty(name = "seekfolio.mode", havingValue = "crawl-worker")
 public class EmergencyFetcher implements EmergencyFetch {
 
     private static final Logger LOG = LoggerFactory.getLogger(EmergencyFetcher.class);
@@ -66,13 +69,13 @@ public class EmergencyFetcher implements EmergencyFetch {
         Instant at = clock.instant();
         if (state == null || BoardPicker.readRecently(state, at)) {
             LOG.info("emergency fetch skips board {}: not crawlable now", planned.boardId());
-            return outcome(planned, false, 0);
+            return skipped(planned);
         }
         try {
             Optional<BoardLocks.Held> lock = locks.tryLock(planned.boardId());
             if (lock.isEmpty()) {
                 LOG.info("emergency fetch skips board {}: fetched elsewhere", planned.boardId());
-                return outcome(planned, false, 0);
+                return skipped(planned);
             }
             try (BoardLocks.Held held = lock.get()) {
                 int stored = crawl.fetchOnly(state.board(), at);
@@ -86,6 +89,10 @@ public class EmergencyFetcher implements EmergencyFetch {
     }
 
     private static BoardOutcome outcome(PlannedBoard planned, boolean ok, int jobs) {
-        return new BoardOutcome(planned.boardId(), planned.company(), planned.logoDomain(), ok, jobs);
+        return new BoardOutcome(planned.boardId(), planned.company(), planned.logoDomain(), ok, false, jobs);
+    }
+
+    private static BoardOutcome skipped(PlannedBoard planned) {
+        return new BoardOutcome(planned.boardId(), planned.company(), planned.logoDomain(), false, true, 0);
     }
 }
