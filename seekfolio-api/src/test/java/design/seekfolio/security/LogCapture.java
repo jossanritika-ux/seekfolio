@@ -15,7 +15,7 @@ import org.slf4j.LoggerFactory;
  * exception with its full stack trace and cause chain. A test asserts that none of its secret
  * strings occur in {@link #text()}.
  */
-final class LogCapture implements AutoCloseable {
+public final class LogCapture implements AutoCloseable {
 
     private final Logger root = (Logger) LoggerFactory.getLogger(Logger.ROOT_LOGGER_NAME);
     private final ListAppender<ILoggingEvent> appender = new ListAppender<>();
@@ -23,7 +23,7 @@ final class LogCapture implements AutoCloseable {
     private final List<Level> before = new ArrayList<>();
 
     /** Captures the given logger name prefixes at DEBUG (their levels are restored on close). */
-    LogCapture(String... loggerNames) {
+    public LogCapture(String... loggerNames) {
         appender.start();
         root.addAppender(appender);
         for (String name : loggerNames) {
@@ -35,7 +35,7 @@ final class LogCapture implements AutoCloseable {
     }
 
     /** Every captured event as one text: logger, level, message, and the whole exception if any. */
-    String text() {
+    public String text() {
         StringBuilder out = new StringBuilder();
         for (ILoggingEvent event : List.copyOf(appender.list)) {
             out.append(event.getLoggerName()).append(' ').append(event.getLevel()).append(' ')
@@ -47,7 +47,7 @@ final class LogCapture implements AutoCloseable {
         return out.toString();
     }
 
-    List<ILoggingEvent> events() {
+    public List<ILoggingEvent> events() {
         return List.copyOf(appender.list);
     }
 
