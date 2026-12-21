@@ -23,7 +23,7 @@ whatever users want. The owner expects up to about 20,000 companies. This slice:
 | Meanwhile | The user keeps seeing the jobs already stored, plus the bubble progress row |
 | Which boards | **Learned from past crawls**: each board remembers the countries and job families it carried; the best matches for the user's titles and places, newest-checked first, about 20 to 30 boards |
 | New boards | **Seed list plus automatic probing** (polite client, one request per provider per company). No probing without `LIVE_CRAWL=yes` |
-| Progress look | The **login page's bubble look** (physics bubbles, company logos), shown only while a request runs. Placement needs owner approval when built |
+| Progress look | The **login page's bubble look** (physics bubbles, company logos) **replaces the "Popping up now" sliding row** on the Today page |
 | Samples | Real accounts **never see sample data**. A new account must finish onboarding (resume or typed experience, then confirm fit rules). No "Save and finish later" for new accounts. The dev sign-in user keeps the sample data |
 | Live crawling | Never on the laptop unless the owner passes `LIVE_CRAWL=yes`. Tests use fixtures and WireMock only |
 
@@ -101,10 +101,25 @@ is not an allow-listed provider host.
 2. **Required onboarding** for an account with no confirmed fit rules; "Save and finish later" is
    hidden for it. Returning users edit rules from their profile as today.
 3. **No sample data for real accounts** (sample person, applications, stats); honest empty states
-   ("No applications yet"). The wording is approved by the owner before building. The dev sign-in user
-   keeps the samples.
-4. The **bubble row** (login page look) while a crawl request runs; placement approved by the owner
-   before building.
+   (wording table below). The dev sign-in user keeps the samples.
+4. The **bubble row** (login page look) **replaces the "Popping up now" sliding row** on the Today page
+   (owner, 2026-12-21). It shows company-logo bubbles for the newest matching jobs, and while a crawl
+   request runs it also adds a bubble per company as its board finishes ("finding jobs for you").
+   With reduced motion it falls back to a static row of the same logos. Same place, same height, no
+   other screen changes.
+
+### Empty-state wording (decided by the assistant, owner delegated 2026-12-21)
+
+| Where | Text for a real account with no data |
+| --- | --- |
+| Today greeting | "Good morning" (no name; the avatar shows the first letter of the email) |
+| Today, "Needs you" | "Nothing needs you yet. Applications you track will show up here." |
+| Today, "This week" | 0 replies, 0 interviews, 0 applied, and "Your week fills in as you track applications." |
+| Today, "Working for you" | "Nothing running yet. When you save a job or turn on alerts, you will see it here." |
+| Applied | "No applications yet. Open a job and mark it applied to track it here." |
+| Messages and outreach | "No messages yet." |
+| Saved jobs | "No saved jobs yet. Save a job to find it here later." |
+| Resume versions | "No resume yet. Add one in Profile." |
 
 ## 7. Security and privacy
 
@@ -140,5 +155,4 @@ bubble row. No test touches the live network.
   until probing finds boards that fit them.
 - **Politeness at scale:** 20,000 boards is only feasible because most are cold; the per-host rate
   limits stay the ceiling.
-- **Open:** the exact empty-state wording and the bubble row placement (owner approval before
-  building); the seed list content; whether `HOT` should also include boards users saved jobs from.
+- **Open:** the seed list content; whether `HOT` should also include boards users saved jobs from.
