@@ -71,6 +71,22 @@ see the root README's Secrets section.
 | `seekfolio.api.cors-origin` | `${SEEKFOLIO_API_CORS_ORIGIN}` | required, no default: an unset variable, or a value that is not an `https` origin (scheme and host, optional port, no path), stops the start-up with a message naming the variable |
 | `seekfolio.accounts.public-base-url` | `${SEEKFOLIO_PUBLIC_BASE_URL}` | required, no default: an unset variable, or a value that is not an `https` origin, stops the start-up (`accounts.ProdAccountsGuard`); it starts every emailed link |
 | `seekfolio.accounts.session.secure-cookie` / `.dev-sign-in-enabled` | `true` / `false` | the same guard stops the start-up if either is set the other way in `prod` |
+| `seekfolio.accounts.mail.host` / `.username` / `.password` / `.from` | `${SEEKFOLIO_MAIL_HOST}` / `${SEEKFOLIO_MAIL_USERNAME}` / `${SEEKFOLIO_MAIL_PASSWORD}` / `${SEEKFOLIO_MAIL_FROM}` | required, no default: any of them empty, or a from-address that is not one bare address, stops the start-up naming the variable and never the value (`accounts.ProdMailGuard`) |
+| `seekfolio.accounts.mail.port` / `.start-tls` | `${SEEKFOLIO_MAIL_PORT:587}` / `${SEEKFOLIO_MAIL_STARTTLS:true}` | port 587 requires STARTTLS (the connection is refused rather than sent in the clear); port 465 means TLS from the first byte |
+
+### Mail (`prod` sends, development prints)
+
+In `prod` every email (sign-in links, alerts) goes through `accounts.SmtpMailer`, plain SMTP configured only by the `SEEKFOLIO_MAIL_*` variables above, so Amazon SES, Resend or Postmark all work: use the SMTP host, username and password the provider gives you and a from-address on a domain you have verified with it. Development and tests use `ConsoleMailer` (nothing leaves the computer; the link is printed only with the `dev` profile, never in `prod`). `SmtpMailer` sends plain text only, refuses any address, subject or header with a line break (header injection), and a failed send raises `MailFailedException`, whose message holds no address or body.
+
+**DNS records to create at Porkbun** (DNS tab of `seekfolio.org`, or whichever domain the from-address uses; replace `PROVIDER` values with what the provider's domain-verification page shows, which differs per provider):
+
+| Type | Host | Value | What it does |
+| --- | --- | --- | --- |
+| `TXT` | `@` (the domain itself) | `v=spf1 include:PROVIDER-SPF-DOMAIN ~all` (SES: `include:amazonses.com`; Postmark: `include:spf.mtasv.net`; Resend: set on its `send.` sub-domain, copy exactly what it shows) | SPF: names the servers allowed to send as the domain. Only one SPF `TXT` per host: merge `include:` entries into the existing record if there is one |
+| `CNAME` or `TXT` (2 or 3 records) | `<selector>._domainkey` (exact names from the provider) | the provider's DKIM values | DKIM: the provider signs each message, receivers check the signature against these records. Wait until the provider's page shows the domain as verified before sending |
+| `TXT` | `_dmarc` | `v=DMARC1; p=none; rua=mailto:OWNER-ADDRESS; adkim=s; aspf=s` to start | DMARC: what receivers do with mail that fails SPF and DKIM, and where to send the reports. Start at `p=none`, read the reports for a few weeks, then move to `p=quarantine` and later `p=reject` |
+
+Porkbun takes the host as the part before the domain (`_dmarc`, not `_dmarc.seekfolio.org`). Gmail and Yahoo require SPF, DKIM and DMARC for senders, and the one-click unsubscribe header on alert emails (`List-Unsubscribe-Post`) is only honored for authenticated mail, so do all three before the first live send. Check them with the provider's verification page and a test message to a Gmail address (Show original: SPF, DKIM and DMARC should each say PASS).
 
 Do not enable `prod` on a machine where the app is reachable without a proxy that sets `X-Forwarded-For`: a client could then pick its own rate-limit key.
 
