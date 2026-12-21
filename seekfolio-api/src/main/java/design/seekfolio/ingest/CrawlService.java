@@ -147,6 +147,18 @@ public class CrawlService {
         return new CrawlResult(start, failed, upserted, swept);
     }
 
+    /**
+     * Reads one board and stores what it finds: upsert and mark seen, nothing else. No closure sweep,
+     * no success record, no registry history, no change to the board's schedule. This is the whole of
+     * an emergency fetch of the board; the caller holds the board's lock.
+     *
+     * @return how many postings were stored
+     * @throws RuntimeException when the board cannot be read or its postings cannot be stored
+     */
+    int fetchOnly(Board board, Instant at) {
+        return ListCap.with(registry.sizeCapBytes(board), () -> crawlBoard(board, at)).quality().normalized();
+    }
+
     /** What a crawl of one board read, for its quality entry and the registry's history of it. */
     private record Crawled(BoardQuality quality, int openJobs, Set<String> countries, Set<String> families) {
     }
@@ -233,7 +245,7 @@ public class CrawlService {
     }
 
     /** The message only where it is known to be free of source content; the class name otherwise. */
-    private static String describe(RuntimeException e) {
+    static String describe(RuntimeException e) {
         boolean safe = e instanceof SourceUnavailableException || e instanceof JobPersistenceException;
         return safe ? e.getClass().getSimpleName() + ": " + e.getMessage() : e.getClass().getSimpleName();
     }

@@ -102,10 +102,11 @@ public class JdbcBoardRegistry implements BoardRegistry {
     @Override
     public List<BoardState> schedulable() {
         try {
-            return jdbc.query("SELECT " + COLUMNS + ", status, tier, last_crawled_at, last_demanded_at FROM board "
-                    + "WHERE status IN ('NEW', 'ACTIVE') ORDER BY created_at, provider, token",
+            return jdbc.query("SELECT " + COLUMNS + ", status, tier, last_crawled_at, last_demanded_at, "
+                    + "open_jobs, countries, families FROM board WHERE status IN ('NEW', 'ACTIVE') ORDER BY created_at, provider, token",
                     (rs, row) -> new BoardState(map(rs, row), rs.getString("status"), rs.getString("tier"),
-                            instant(rs, "last_crawled_at"), instant(rs, "last_demanded_at")));
+                            instant(rs, "last_crawled_at"), instant(rs, "last_demanded_at"),
+                            (Integer) rs.getObject("open_jobs"), textSet(rs, "countries"), textSet(rs, "families")));
         } catch (DataAccessException e) {
             throw new JobPersistenceException("board schedule failed");
         }
@@ -184,6 +185,11 @@ public class JdbcBoardRegistry implements BoardRegistry {
     private static Instant instant(ResultSet rs, String column) throws SQLException {
         Timestamp t = rs.getTimestamp(column);
         return t == null ? null : t.toInstant();
+    }
+
+    private static Set<String> textSet(ResultSet rs, String column) throws SQLException {
+        java.sql.Array array = rs.getArray(column);
+        return array == null ? Set.of() : Set.of((String[]) array.getArray());
     }
 
     private static Board map(ResultSet rs, int row) throws SQLException {

@@ -72,7 +72,8 @@ class MemoryBoardRegistry implements BoardRegistry {
         List<BoardState> states = new ArrayList<>();
         for (Row r : rows.values()) {
             if (r.status.equals("ACTIVE") || r.status.equals("NEW")) {
-                states.add(new BoardState(r.board, r.status, r.tier, r.lastCrawledAt, r.lastDemandedAt));
+                states.add(new BoardState(r.board, r.status, r.tier, r.lastCrawledAt, r.lastDemandedAt,
+                        r.openJobs, r.countries, r.families));
             }
         }
         return states;
