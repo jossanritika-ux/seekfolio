@@ -39,7 +39,7 @@ work; these are the ones the build is known good on.
 | Java | 21.0.8 (LTS) | building and running the API |
 | Maven | 3.10.3 | used once to generate `./mvnw`; the wrapper is used thereafter |
 | Docker | 29.1.4 | Testcontainers integration tests (`make verify`) |
-| Node | 25.2.1 | golden fixture capture (`make goldens`) |
+| Node | 25.2.1 | frontend tests and fixture re-recording (`make record-fixtures`) |
 | Caddy | 2.11.9 | same-origin reverse proxy for local development |
 | cloudflared | 2026.12.2 | external testing only, via `dev.seekfolio.org` |
 | git | 2.54.0 | version control |
@@ -398,21 +398,14 @@ reported as `ERROR`, never as "not found". It is not part of `make check` or `ma
 The ingestion tests compare the Java normalizer with the output of the JavaScript
 it replaces. `seekfolio-api/src/test/resources/fixtures/raw/` holds recorded
 job-board payloads (plus hand-written edge cases, each named for the case it
-covers); `fixtures/golden/` holds what the real `SOURCES` functions in
-`seekfolio-site/live.js` produce for them. Both are committed. Regenerating the
-goldens is a deliberate maintenance action and is **not** part of `make check` or
-`make verify`.
+covers); `fixtures/golden/` holds what the original browser code
+(`SOURCES` in `seekfolio-site/live.js`, as it was on 2026-12-19) produced for them. Both are
+committed and are the reference the Java normalizer must keep matching. The tool that
+generated the goldens, `tools/capture-goldens.mjs`, was **retired** (it ran code that has
+since been removed from `live.js`); the goldens stay valid, and a deliberate behavior change
+means editing the affected golden files by hand in the same commit as the change.
 
-```bash
-brew install node                       # verified with Node 25.2.1
-cd ~/code/seekfolio/tools && npm ci --ignore-scripts    # installs the pinned jsdom
-cd ~/code/seekfolio
-make goldens                            # same as: node tools/capture-goldens.mjs
-git status                              # a second run must change nothing
-```
-
-`make goldens` is offline: `fetch` is stubbed to serve `raw/`, the clock is frozen
-and output is sorted and fixed-indent. `make record-fixtures` re-records the real
+`make record-fixtures` re-records the real
 payloads from the job boards (a handful of sequential requests; rarely needed).
 
 On a TLS-intercepting network Node, like the JDK, may not trust the proxy and fail

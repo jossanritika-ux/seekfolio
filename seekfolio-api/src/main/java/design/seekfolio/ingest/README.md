@@ -143,7 +143,7 @@ surface the client exists to close.
 did in the browser — `base()`, `safeUrl()`, `toText()`, `salaryFromText()` and
 each source's own id/field logic. `NormalizerParityTest` runs the real
 adapters against recorded fixtures and compares the result to golden output
-*captured from the actual JavaScript* (`tools/capture-goldens.mjs`), so a
+*captured from the actual JavaScript* (`the retired tools/capture-goldens.mjs`), so a
 behavior change here is caught immediately rather than discovered as "the new
 backend shows different jobs than the old frontend did." Where the Java
 normalizer does more than the JS did — other currencies and pay periods,

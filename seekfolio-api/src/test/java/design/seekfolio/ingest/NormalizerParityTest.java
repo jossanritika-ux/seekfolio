@@ -28,7 +28,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * The automated guard on "the frontend's behaviour must not change": the Java
  * normalizer must reproduce, field for field, what the real JavaScript in live.js
  * produced for the same recorded payloads ({@code fixtures/golden}, written by
- * {@code tools/capture-goldens.mjs}).
+ * {@code the retired tools/capture-goldens.mjs}).
  *
  * <p>The raw payloads reach the normalizer through the real source adapters, served by a
  * stub {@code PoliteHttpClient} from {@code fixtures/raw}, with the clock frozen where the

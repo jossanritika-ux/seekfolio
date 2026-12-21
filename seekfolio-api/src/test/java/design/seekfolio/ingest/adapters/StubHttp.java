@@ -18,7 +18,7 @@ import design.seekfolio.ingest.SourceUnavailableException;
 
 /**
  * A {@link PoliteHttpClient} for tests. By default it serves {@code fixtures/raw/} the way
- * {@code tools/capture-goldens.mjs} does (the query string is ignored, a missing Greenhouse
+ * {@code the retired tools/capture-goldens.mjs} does (the query string is ignored, a missing Greenhouse
  * detail answers 404); a test can override single URLs. Every URL asked for is recorded.
  */
 public final class StubHttp implements PoliteHttpClient {

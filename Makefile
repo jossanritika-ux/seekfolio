@@ -32,7 +32,7 @@ MVN := MAVEN_OPTS="$(MAVEN_TLS) $$MAVEN_OPTS" ./mvnw
 # (empty on a normal network, where no truststore exists).
 RUN_TLS := $(if $(MAVEN_TLS),-Dspring-boot.run.jvmArguments="$(MAVEN_TLS)")
 
-.PHONY: check verify audit run crawl trust hooks hooks-test goldens record-fixtures probe-boards db-backup db-restore clean
+.PHONY: check verify audit run crawl trust hooks hooks-test record-fixtures probe-boards db-backup db-restore clean
 
 ## check: unit tests and the hook tests — fast, no Docker required, no secrets loaded
 check: hooks-test
@@ -71,13 +71,9 @@ db-restore:
 trust:
 	./tools/make-truststore.sh "$(PROXY_CA_CN)"
 
-## goldens: regenerate the golden normalized output from tools/ (offline; NOT part of check or verify)
-goldens:
-	@[ -d tools/node_modules ] || { echo "run: cd tools && npm ci --ignore-scripts" >&2; exit 1; }
-	node tools/capture-goldens.mjs
-
 ## record-fixtures: re-record real job-board payloads (network; rare). On a TLS-intercepting network pass PROXY_CA_CN, as for `trust`
 record-fixtures:
+	@[ "$(LIVE_CRAWL)" = "yes" ] || { echo "refusing: this contacts the REAL job boards. Run it only when you mean to: add LIVE_CRAWL=yes" >&2; exit 1; }
 	@[ -d tools/node_modules ] || { echo "run: cd tools && npm ci --ignore-scripts" >&2; exit 1; }
 	@if [ -n "$(PROXY_CA_CN)" ]; then \
 	  security find-certificate -a -p -c "$(PROXY_CA_CN)" /Library/Keychains/System.keychain > tools/proxy-ca.pem; \
@@ -87,6 +83,7 @@ record-fixtures:
 
 ## probe-boards: find which job boards exist for tools/board-candidates.txt and how many roles are open (REAL read-only requests, 1/s; NOT part of check or verify). `make probe-boards ARGS=--existing` probes the boards already in application.yml
 probe-boards:
+	@[ "$(LIVE_CRAWL)" = "yes" ] || { echo "refusing: this contacts the REAL job boards. Run it only when you mean to: add LIVE_CRAWL=yes" >&2; exit 1; }
 	node tools/probe-boards.mjs $(ARGS)
 
 ## hooks: install the git hooks (git does not version-control .git/hooks)

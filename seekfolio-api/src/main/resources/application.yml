@@ -144,7 +144,7 @@ seekfolio:
       initial-delay: PT1M
       # Pause between one board and the next within a crawl.
       stagger: PT2S
-    # Every board of fixtures/boards.json (which tools/capture-goldens.mjs writes from live.js BOARDS)
+    # Every board of fixtures/boards.json (which the retired tools/capture-goldens.mjs writes from live.js BOARDS)
     # comes first, in its order; BoardConfigurationTest requires each of them here. The boards after
     # them are extras, and the test pins exactly which.
     # logoDomain (optional, a lower-case host such as figma.com) is the company's website, from which the

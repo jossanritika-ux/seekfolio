@@ -4,7 +4,7 @@
 //
 // live.js imports bubbles.js, which touches browser globals (matchMedia, document,
 // requestAnimationFrame) at import time, so those are shimmed first — same approach as
-// tools/capture-goldens.mjs.
+// the retired tools/capture-goldens.mjs.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { JSDOM } from "jsdom";

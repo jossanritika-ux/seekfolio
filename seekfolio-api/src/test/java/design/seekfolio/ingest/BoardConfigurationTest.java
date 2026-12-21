@@ -18,7 +18,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * The board list is configuration ({@code seekfolio.ingest.boards}). It must contain every board
- * of the frontend's own {@code BOARDS} (minus Workday), which {@code tools/capture-goldens.mjs}
+ * of the frontend's own {@code BOARDS} (minus Workday), which {@code the retired tools/capture-goldens.mjs}
  * writes to {@code fixtures/boards.json}, and no more than the extra boards listed here, so
  * neither a dropped frontend board nor an accidental edit goes unnoticed.
  */
