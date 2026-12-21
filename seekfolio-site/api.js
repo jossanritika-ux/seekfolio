@@ -1,6 +1,7 @@
 // The one place the page talks to the SeekFolio API. Same-origin only: the session cookie goes with every call,
 // writes carry the CSRF value from GET /api/me, and a 401 means "not signed in" (see session.js).
 import { session } from "./session.js";
+import { installSignedOutRedirect } from "./signed-out.js";
 
 const DEV_EMAIL = "dev@seekfolio.local";
 
@@ -44,3 +45,4 @@ export function createApi({ fetchImpl = (...a) => fetch(...a), session, timeoutM
 
 export const api = createApi({ session });
 session.bind(api);
+installSignedOutRedirect(session);
