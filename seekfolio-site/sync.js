@@ -21,6 +21,7 @@ export function applyRules(S, saved) {
 
 export function createSync({ api, session, devEmail, delay = 1000, timers = { set: (f, ms) => setTimeout(f, ms), clear: (t) => clearTimeout(t) } }) {
   let status = "unknown"; // unknown, exempt, needs, confirmed
+  let email = null;       // the signed-in account's email, once read (never the dev user's)
   let last = null;        // JSON of the rules the server holds, or was last asked to hold
   let timer = null, tries = 0, pending = null;
 
@@ -31,6 +32,7 @@ export function createSync({ api, session, devEmail, delay = 1000, timers = { se
     try { me = await session.load(); } catch { return null; }
     if (!me || me.email === devEmail) { status = "exempt"; return null; }
     if (typeof me.email !== "string") return null; // not the account endpoint's answer
+    email = me.email;
     let state;
     try { state = await api.get("/api/me/state", { quiet: true }); } catch { return null; }
     if (!state || typeof state !== "object" || !("fitRules" in state)) return null; // not the account endpoint's answer
@@ -74,5 +76,7 @@ export function createSync({ api, session, devEmail, delay = 1000, timers = { se
     if (JSON.stringify(fitPayload(S)) !== last) pushFitRules(S);
   }
 
-  return { init, adopt, pushFitRules, watch, required: () => status === "needs", status: () => status };
+  return { init, adopt, pushFitRules, watch, required: () => status === "needs", status: () => status,
+    // A signed-in account that is not the dev user: the page shows its own (empty) data, never the sample person.
+    real: () => email !== null && status !== "exempt", email: () => email };
 }
