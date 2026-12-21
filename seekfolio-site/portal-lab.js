@@ -33,16 +33,46 @@ const bubbleLayer = document.querySelector("[data-bubbles]");
 const statusEl = document.querySelector("[data-lab-status]");
 const liveEl = document.querySelector("[data-live]");
 const tipEl = document.querySelector("[data-tip]");
-const rateInput = document.querySelector("[data-lab-rate]");
-const rateOut = document.querySelector("[data-lab-rate-out]");
+const readoutEl = document.querySelector("[data-tune-readout]");
 
 const still = matchMedia("(prefers-reduced-motion: reduce)");
 // Retina caps out at 2: past that the goo filter rasterises far more pixels for no visible gain.
 const DPR = Math.min(window.devicePixelRatio || 1, 2);
 const snap = (v) => Math.round(v * DPR) / DPR;
 
-const MAX_BODIES = 34; // the tank is full past this; the feed waits rather than pile up
 const OFFER_LIFE = 3;
+
+// Radius range the bubbles are drawn from, before the size multiplier. 16/38 has been the
+// lab's look since it shipped, so a multiplier of 1 is exactly the current appearance and the
+// slider can only ever be read as a deviation from it.
+const BASE_R = { min: 16, max: 38 };
+
+// ---- tuning ---------------------------------------------------------------------------------
+// Every control the feel depends on, in one table: the physics used to be constants in this
+// file and in createWorld, which meant nobody but us could change them. `apply` is what makes a
+// value live — `opts` is mutated in place on the running world, so nothing restarts.
+//
+// The defaults here are the values the lab shipped with, so an untouched page and a page with
+// every slider at its default are the same page.
+const TUNING = {
+  rate: { def: 1.5, fmt: (v) => `${v}/s`, apply: (v) => setFeedRate(state.feed, v) },
+  buoy: { def: 170, fmt: (v) => String(v), apply: (v) => withWorld((w) => (w.opts.buoyancy = v)) },
+  grav: { def: 34, fmt: (v) => String(v), apply: (v) => withWorld((w) => (w.opts.gravity = v)) },
+  rest: { def: 0.68, fmt: (v) => v.toFixed(2), apply: (v) => withWorld((w) => (w.opts.restitution = v)) },
+  // Read fresh by admit() every time, so lowering it does not evict bubbles already in the
+  // air — the feed simply waits until the tank is back under the new ceiling.
+  max: { def: 34, fmt: (v) => String(v) },
+  // Read fresh by admit() too, so it changes the size of the next arrivals and leaves the
+  // current crowd alone. Resizing live bodies would need the overlap solver re-run.
+  size: { def: 1, fmt: (v) => `${v.toFixed(2)}x` },
+};
+
+// The live values. Seeded from the defaults, overwritten by the URL hash on load.
+const tuning = Object.fromEntries(Object.entries(TUNING).map(([k, t]) => [k, t.def]));
+
+function withWorld(fn) {
+  if (state.world) fn(state.world);
+}
 
 // Fictional sample companies, matching the marks logos.js draws, plus plausible titles so a
 // fake-mode offer card reads the same way a real one does.
@@ -177,7 +207,15 @@ function build(companies) {
   state.feed.carry = 0;
 
   const { width, height } = measure();
-  state.world = createWorld({ width, height, buoyancy: 170, gravity: 34, restitution: 0.68 });
+  // Built from the live tuning, not from literals, so Reset and a source switch both keep
+  // whatever the owner has dialled in rather than snapping back to the shipped defaults.
+  state.world = createWorld({
+    width,
+    height,
+    buoyancy: tuning.buoy,
+    gravity: tuning.grav,
+    restitution: tuning.rest,
+  });
 
   // A permanent wide blob at the mouth: with goo on, a rising bubble fuses into the portal.
   const mouthBlob = document.createElement("div");
@@ -202,12 +240,12 @@ function build(companies) {
 // what the running feed does; `at` places it directly, which is how the tank is seeded.
 function admit(at) {
   const world = state.world;
-  if (!world || world.bodies.length >= MAX_BODIES || !state.companies.length) return;
+  if (!world || world.bodies.length >= tuning.max || !state.companies.length) return;
   const idx = state.queue.shift();
   state.queue.push(idx);
   const row = state.companies[idx];
   const maxCount = Math.max(1, ...state.companies.map((c) => c.count));
-  const r = radiusFor(row.count, { min: 16, max: 38, maxCount });
+  const r = radiusFor(row.count, { min: BASE_R.min * tuning.size, max: BASE_R.max * tuning.size, maxCount });
   const spot = at || { ...entryPoint(state.portal, world.height, r), vy: -150 };
 
   const body = addBody(world, {
@@ -240,7 +278,6 @@ function seedTank(count = 15) {
 
   // Settle with buoyancy and gravity off: the relaxation separates overlaps without the
   // pile drifting up into the portal before the owner has pressed anything.
-  const lift = world.opts.buoyancy, weight = world.opts.gravity;
   world.opts.buoyancy = 0;
   world.opts.gravity = 0;
 
@@ -265,8 +302,10 @@ function seedTank(count = 15) {
   }
 
   for (let i = 0; i < 90; i++) step(world, FIXED_DT);
-  world.opts.buoyancy = lift;
-  world.opts.gravity = weight;
+  // Restored from the live tuning rather than from values captured before the settle, so this
+  // can never put back a number the owner has since changed on a slider.
+  world.opts.buoyancy = tuning.buoy;
+  world.opts.gravity = tuning.grav;
   for (const b of world.bodies) { b.vx = 0; b.vy = 0; }
   world.accumulator = 0;
   draw();
@@ -562,11 +601,72 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") tipEl.hidden = true;
 });
 
-rateInput.addEventListener("input", () => {
-  const rate = Number(rateInput.value);
-  setFeedRate(state.feed, rate);
-  rateOut.textContent = `${rate}/s`;
+// ---- tuning controls ------------------------------------------------------------------------
+// One handler for every slider. Each input carries its own key, so adding a control is a line of
+// markup plus a row in TUNING, with nothing to keep in sync by hand.
+function tuneInput(key) {
+  return document.querySelector(`[data-tune="${key}"]`);
+}
+
+// Pushes one value into the sim, its slider, its number and the shared readout.
+function applyTuning(key, value, { moveSlider = true } = {}) {
+  const spec = TUNING[key];
+  if (!spec) return;
+  tuning[key] = value;
+  spec.apply?.(value);
+
+  const input = tuneInput(key);
+  if (input && moveSlider) input.value = String(value);
+  const out = document.querySelector(`[data-tune-out="${key}"]`);
+  // textContent, never innerHTML: these are numbers, but the rule is the rule.
+  if (out) out.textContent = spec.fmt(value);
+}
+
+// Clamped to the slider's own range, so a hand-edited hash cannot put the sim somewhere the
+// controls can't represent — a value off the end of a track would be invisible and unrecoverable.
+function readTuning(key, raw) {
+  const input = tuneInput(key);
+  const n = Number(raw);
+  if (!Number.isFinite(n)) return TUNING[key].def;
+  if (!input) return n;
+  return Math.min(Number(input.max), Math.max(Number(input.min), n));
+}
+
+function tuningQuery() {
+  return Object.keys(TUNING).map((k) => `${k}=${tuning[k]}`).join("&");
+}
+
+// The whole point of the exercise: the live settings are readable back as exact numbers, by URL
+// or by screenshot, with nothing transcribed by hand. replaceState rather than assigning
+// location.hash, which would push a history entry on every slider tick.
+function publishTuning() {
+  if (readoutEl) {
+    readoutEl.textContent = Object.keys(TUNING)
+      .map((k) => `${k}=${TUNING[k].fmt(tuning[k])}`)
+      .join("  ·  ");
+  }
+  history.replaceState(null, "", `#${tuningQuery()}`);
+}
+
+function loadTuningFromHash() {
+  const params = new URLSearchParams(location.hash.replace(/^#/, ""));
+  for (const key of Object.keys(TUNING)) {
+    const raw = params.get(key);
+    applyTuning(key, raw === null ? TUNING[key].def : readTuning(key, raw));
+  }
+  publishTuning();
+}
+
+document.addEventListener("input", (e) => {
+  const key = e.target?.dataset?.tune;
+  if (!key) return;
+  // The slider is already where the pointer put it; moving it again mid-drag fights the drag.
+  applyTuning(key, readTuning(key, e.target.value), { moveSlider: false });
+  publishTuning();
 });
+
+// A pasted or edited URL applies without a reload, which is how a handed-over setting arrives.
+window.addEventListener("hashchange", loadTuningFromHash);
 
 tank.addEventListener("pointermove", (e) => {
   const r = tank.getBoundingClientRect();
@@ -596,6 +696,7 @@ window.addEventListener("resize", () => {
   }, 150);
 });
 
-setFeedRate(state.feed, Number(rateInput.value));
-rateOut.textContent = `${rateInput.value}/s`;
+// Tuning before the first build, so createWorld is handed the hash's values rather than being
+// built on the defaults and corrected a frame later.
+loadTuningFromHash();
 setSource("fake");

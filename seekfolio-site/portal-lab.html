@@ -26,13 +26,46 @@
       <button class="btn sm" data-lab="goo" type="button" aria-pressed="true">Toggle goo</button>
       <button class="btn sm" data-lab="threed" type="button" aria-pressed="true">Toggle 3D</button>
       <button class="btn sm" data-lab="source" type="button">Toggle real jobs vs fake data</button>
-      <label class="lab-rate t-body-14" for="rate">
-        Feed rate
-        <input id="rate" data-lab-rate type="range" min="0" max="5" step="0.5" value="1.5">
-        <output data-lab-rate-out class="t-label-mono">1.5/s</output>
+    </div>
+
+    <!-- Tuning. Every one of these takes effect live on the running sim — the point is to
+         dial the feel while watching it, not to restart. The values are mirrored into the URL
+         hash and into the readout below, so a URL or a screenshot both carry exact numbers
+         back to whoever is building against them. -->
+    <div class="lab-tune">
+      <label class="lab-tune-row t-body-14" for="rate">
+        <span>Feed rate</span>
+        <input id="rate" data-tune="rate" data-lab-rate type="range" min="0" max="5" step="0.5" value="1.5">
+        <output data-tune-out="rate" data-lab-rate-out class="t-label-mono">1.5/s</output>
+      </label>
+      <label class="lab-tune-row t-body-14" for="buoy">
+        <span>Rise speed</span>
+        <input id="buoy" data-tune="buoy" type="range" min="60" max="400" step="10" value="170">
+        <output data-tune-out="buoy" class="t-label-mono">170</output>
+      </label>
+      <label class="lab-tune-row t-body-14" for="grav">
+        <span>Heaviness</span>
+        <input id="grav" data-tune="grav" type="range" min="0" max="120" step="2" value="34">
+        <output data-tune-out="grav" class="t-label-mono">34</output>
+      </label>
+      <label class="lab-tune-row t-body-14" for="rest">
+        <span>Bounce</span>
+        <input id="rest" data-tune="rest" type="range" min="0" max="0.95" step="0.01" value="0.68">
+        <output data-tune-out="rest" class="t-label-mono">0.68</output>
+      </label>
+      <label class="lab-tune-row t-body-14" for="max">
+        <span>Max in the air</span>
+        <input id="max" data-tune="max" type="range" min="4" max="40" step="1" value="34">
+        <output data-tune-out="max" class="t-label-mono">34</output>
+      </label>
+      <label class="lab-tune-row t-body-14" for="size">
+        <span>Bubble size</span>
+        <input id="size" data-tune="size" type="range" min="0.5" max="2" step="0.05" value="1">
+        <output data-tune-out="size" class="t-label-mono">1.00x</output>
       </label>
     </div>
 
+    <p class="lab-readout t-label-mono" data-tune-readout></p>
     <p class="lab-status t-body-14 muted" data-lab-status role="status"></p>
 
     <div class="portal-stage" data-stage>

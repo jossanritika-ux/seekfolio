@@ -24,14 +24,42 @@
   margin-bottom: var(--space-12);
 }
 
-.lab-rate {
-  display: inline-flex;
+/* Tuning grid. Three columns so the labels, the tracks and the numbers each line up down the
+   block — a flex row per control staggers the sliders and makes two of them hard to compare.
+   auto-fill rather than a fixed count so it collapses to one column on a narrow window. */
+.lab-tune {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: var(--space-8) var(--space-24);
+  margin-bottom: var(--space-8);
+  padding: var(--space-12);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-sm);
+  background: var(--surface-subtle);
+}
+
+.lab-tune-row {
+  display: grid;
+  grid-template-columns: 7.5rem 1fr 4rem;
   align-items: center;
   gap: var(--space-8);
   color: var(--text-secondary);
 }
 
-.lab-rate input { accent-color: var(--brand-default); }
+.lab-tune-row input { accent-color: var(--brand-default); min-width: 0; }
+.lab-tune-row output { text-align: right; color: var(--text-primary); }
+
+/* The same numbers as the sliders, as copyable text, so a screenshot carries them too. */
+.lab-readout {
+  margin-bottom: var(--space-8);
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+/* .t-label-mono uppercases, which is right for a label and wrong for a value: it renders
+   "1.50X" and "3/S", and these numbers exist to be read back exactly as typed. */
+.lab-readout,
+.lab-tune-row output { text-transform: none; }
 
 .lab-status {
   min-height: 21px;
