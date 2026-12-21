@@ -10,8 +10,12 @@ import design.seekfolio.jobs.CrawlStatusRepository;
 import design.seekfolio.jobs.Job;
 import design.seekfolio.jobs.JobRepository;
 import design.seekfolio.jobs.PostedPrecision;
+import design.seekfolio.accounts.TestSessions;
+import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationContext;
+import org.springframework.context.annotation.Import;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
@@ -37,6 +41,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 })
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
+@Import(TestSessions.InMemoryAccounts.class)
 class ConfiguredLoggingTest {
 
     private static final String EMAIL = "canary-contact-8e21@figma.com";
@@ -44,6 +49,9 @@ class ConfiguredLoggingTest {
 
     @Autowired
     private MockMvc mvc;
+
+    @Autowired
+    private ApplicationContext context;
 
     @MockitoBean
     private PoliteHttpClient http;
@@ -61,7 +69,8 @@ class ConfiguredLoggingTest {
                 + "\"position\":\"Head of Design\",\"verification\":{\"status\":\"valid\"}}]}}");
 
         try (LogCapture logs = new LogCapture("org.springframework", "design.seekfolio")) {
-            String body = mvc.perform(get("/api/hunter").param("domain", "figma.com").header("X-SeekFolio", "1"))
+            String body = mvc.perform(get("/api/hunter").param("domain", "figma.com").header("X-SeekFolio", "1")
+                            .cookie(TestSessions.signedIn(context, "reader@example.com")))
                     .andReturn().getResponse().getContentAsString();
 
             assertThat(body).as("the caller does get the contact").contains(EMAIL);
@@ -80,9 +89,10 @@ class ConfiguredLoggingTest {
         when(jobs.findOpenText("gh-acme-1")).thenReturn(Optional.of(DESCRIPTION));
 
         try (LogCapture logs = new LogCapture("org.springframework", "design.seekfolio")) {
-            String body = mvc.perform(get("/api/jobs")).andReturn().getResponse().getContentAsString();
+            Cookie session = TestSessions.signedIn(context, "reader@example.com");
+            String body = mvc.perform(get("/api/jobs").cookie(session)).andReturn().getResponse().getContentAsString();
 
-            String text = mvc.perform(get("/api/jobs/gh-acme-1")).andReturn().getResponse().getContentAsString();
+            String text = mvc.perform(get("/api/jobs/gh-acme-1").cookie(session)).andReturn().getResponse().getContentAsString();
 
             assertThat(body).as("the caller does get the posting").contains("CANARY-TITLE-91bc");
             assertThat(text).as("and its text from the text endpoint").contains("CANARY-DESC-7f3a");

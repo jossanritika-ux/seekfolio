@@ -1,11 +1,14 @@
 package design.seekfolio.security;
 
+import design.seekfolio.accounts.TestSessions;
 import design.seekfolio.jobs.CrawlStatusRepository;
 import design.seekfolio.jobs.JobRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.ApplicationContext;
+import org.springframework.context.annotation.Import;
 import org.springframework.core.env.Environment;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.test.context.ActiveProfiles;
@@ -22,10 +25,14 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @SpringBootTest
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
+@Import(TestSessions.InMemoryAccounts.class)
 class ErrorAdviceWiringTest {
 
     @Autowired
     private MockMvc mvc;
+
+    @Autowired
+    private ApplicationContext context;
 
     @Autowired
     private Environment environment;
@@ -41,7 +48,7 @@ class ErrorAdviceWiringTest {
         when(statuses.find()).thenThrow(new DataAccessResourceFailureException("jdbc:postgresql://db.internal/x?password=CANARY"));
 
         try (LogCapture logs = new LogCapture()) { // levels as the application configures them
-            mvc.perform(get("/api/jobs"))
+            mvc.perform(get("/api/jobs").cookie(TestSessions.signedIn(context, "reader@example.com")))
                     .andExpect(status().isInternalServerError())
                     .andExpect(content().json("{\"error\":\"internal_error\"}", true));
 

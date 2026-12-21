@@ -129,7 +129,8 @@ job-board APIs on every page load — fetching each board, parsing its HTML,
 and guessing at pay, with no server in between. That pattern does not scale
 past a handful of boards and puts every parsing bug in front of every user on
 every load. The backend now does that fetching and parsing once, on a
-schedule, and the browser makes one same-origin call: `GET /api/jobs`.
+schedule, and the browser makes one same-origin call: `GET /api/jobs`, which
+answers `401 {"error":"unauthenticated"}` unless the visitor is signed in.
 
 ```
                       ┌──────────────────────────────────────┐
@@ -451,7 +452,7 @@ What runs on your Mac, and on which ports:
 | Piece | Port | How it starts | What it does |
 | --- | --- | --- | --- |
 | Caddy | `:8080` | `caddy run` (repo root, reads `./Caddyfile`) | the only address the browser uses: serves `seekfolio-site/` at `/` and proxies `/api/*` to the API |
-| Spring Boot API | `:8081` | `make run` | serves `GET /api/jobs` (and the disabled `/api/hunter`); reads the database; never contacts job boards |
+| Spring Boot API | `:8081` | `make run` | serves `GET /api/jobs` (and the disabled `/api/hunter`), both for signed-in users only (401 without a session; the Caddyfile is unchanged and forwards the cookie); reads the database; never contacts job boards |
 | PostgreSQL | `127.0.0.1:5433` | `docker run` in section 2 (container `seekfolio-db`) | stores jobs; data lives in the named volume `seekfolio-pgdata` inside the Docker VM |
 | Crawl | none | `make crawl`, on demand only | one run: fetches every configured board, writes jobs, exits |
 

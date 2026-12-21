@@ -2,7 +2,7 @@
 
 A Spring Boot 3.5 / Java 21 modular monolith: it crawls public job boards on a
 schedule and serves the result as one read-only JSON endpoint,
-`GET /api/jobs`. See the root [`README.md`](../README.md#system-design-as-built)
+`GET /api/jobs` (for signed-in users). See the root [`README.md`](../README.md#system-design-as-built)
 for the system-wide picture; this document is the service-level view.
 
 ## Modules and the boundary between them
@@ -37,7 +37,7 @@ see the root README's Secrets section.
 | `seekfolio.api.cors-origin` | `http://localhost:8080` | the one origin allowed to read `/api/jobs` cross-origin, GET only |
 | `seekfolio.api.trust-forwarded` | `false` | read the rate-limit client address from `X-Forwarded-For`'s last hop; only safe behind a proxy that sets it itself |
 | `seekfolio.api.cache-max-age` | `PT1M` | longest the cached response body is served before a rebuild is forced even without a new crawl (so a closure made by `ClosureSweep` outside a crawl still surfaces) |
-| `seekfolio.api.rate-limit.burst` / `.requests-per-minute` | `30` / `60` | per-client-address token bucket on `/api/jobs` |
+| `seekfolio.api.rate-limit.burst` / `.requests-per-minute` | `30` / `60` | token bucket on `/api/jobs` and `/api/jobs/{id}`, per client address and, for a signed-in request, also per user id (each its own bucket of this size; a request must have a token in both) |
 | `seekfolio.contacts.enabled` | `false` | master switch for the Hunter proxy; while `false` it answers `503 {"error":"no_key"}` and makes no outbound request — no credit is ever spent |
 | `seekfolio.contacts.hunter-api-key` | *(empty, from `HUNTER_API_KEY`)* | never logged, never returned |
 | `seekfolio.ingest.max-postings-per-board` | `2000` | per-board cap per crawl; the rest are counted as skipped, not fetched |
@@ -79,6 +79,20 @@ Do not enable `prod` on a machine where the app is reachable without a proxy tha
 ```
 GET /api/jobs
 ```
+
+**A signed-in session is required.** `GET /api/jobs`, `GET /api/jobs/{id}` and
+`GET /api/hunter` answer `401 {"error":"unauthenticated"}` to a request with no
+live session (none sent, forged, expired, ended, or the account deleted). The
+check runs before the controller, so the id of `/api/jobs/{id}` is not looked
+at for an anonymous caller: a missing, closed, malformed or existing id all
+get the same 401. A CORS preflight (`OPTIONS` with `Origin` and
+`Access-Control-Request-Method`) needs no session and is answered as before.
+For a signed-in request the response is unchanged. Sign-in is described in the
+`accounts` module; the session cookie is `__Host-session` (`Secure`), or
+`seekfolio_session` when `seekfolio.accounts.session.secure-cookie` is `false`
+(plain-http development only, because a browser silently drops a `__Host-`
+cookie that lacks `Secure`; `prod` always uses `__Host-session`). Caddy is
+unchanged: it forwards the cookie like any other header.
 
 Rate-limited per client address (429 + `Retry-After` over the limit), cached
 with a strong ETag (send `If-None-Match` to get a 304 instead of the body),
@@ -181,7 +195,7 @@ GET /api/jobs/gh-figma-6201114004
 ```
 
 The full text of one **open** posting, which the job page fetches when it
-opens. Same per-address rate limit (the same bucket as the list), same CORS
+opens. Same rate limits (the same buckets as the list), same CORS
 rule (one origin, GET only), a strong ETag with `If-None-Match` answered by
 304, and `Cache-Control: no-cache` like the list. The id must match
 `^[A-Za-z0-9_-]{1,100}$`, else `400 {"error":"bad_id"}` (checked before the
@@ -206,6 +220,9 @@ An empty database answers `200` with `"jobs": []` and `"fetchedAt": null`
   exponential backoff with jitter on 429/5xx, a circuit breaker per source,
   and robots.txt honoured per host (cached; an unreachable robots.txt is
   treated as disallow for an hour, not as allow).
+- **Sign-in required.** `/api/jobs`, `/api/jobs/{id}` and `/api/hunter` need a
+  session (401 `unauthenticated` otherwise, before any id is validated); the
+  jobs endpoints are rationed per client address and per user.
 - **CORS.** `/api/jobs` allows exactly one configured origin, GET only.
 - **Response size.** `DefaultPoliteHttpClient` holds every response to one of
   two caps, chosen by the caller: `seekfolio.ingest.http.max-list-response-size`

@@ -14,6 +14,7 @@ import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.provisioning.InMemoryUserDetailsManager;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import org.springframework.web.cors.CorsUtils;
 
 /**
  * The filter chain: no server-side HTTP session, no login form, no basic auth. The session cookie
@@ -22,9 +23,12 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
  *
  * <ul>
  *   <li>{@code /api/auth/**}: open (sign-in has to be reachable without a session).</li>
- *   <li>{@code /api/jobs/**} and {@code /api/hunter}: open as before; the jobs API is put behind a
- *       sign-in in a later step, by moving it below the rule that follows.</li>
- *   <li>every other {@code /api/**}: a signed-in session, else 401 {@code {"error":"unauthenticated"}}.</li>
+ *   <li>a CORS preflight ({@code OPTIONS} with {@code Origin} and {@code Access-Control-Request-Method}):
+ *       open, as it was; it carries no cookie and the controller's own CORS rules answer it.</li>
+ *   <li>every other {@code /api/**}, the jobs API ({@code /api/jobs}, {@code /api/jobs/{id}}) and the paid
+ *       contacts proxy ({@code /api/hunter}) included: a signed-in session, else 401
+ *       {@code {"error":"unauthenticated"}}. The check runs before the controller, so an id in the
+ *       path is never looked at for an anonymous caller and cannot be probed.</li>
  *   <li>anything else (static files): open.</li>
  * </ul>
  *
@@ -38,13 +42,14 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
 class SecurityConfiguration {
 
     @Bean
-    SecurityFilterChain filterChain(HttpSecurity http, SessionService sessions) throws Exception {
+    SecurityFilterChain filterChain(HttpSecurity http, SessionService sessions, AccountsProperties properties)
+            throws Exception {
         http.authorizeHttpRequests(requests -> requests
                         .requestMatchers("/api/auth/**").permitAll()
-                        .requestMatchers("/api/jobs/**", "/api/hunter").permitAll()
+                        .requestMatchers(CorsUtils::isPreFlightRequest).permitAll()
                         .requestMatchers("/api/**").authenticated()
                         .anyRequest().permitAll())
-                .addFilterBefore(new SessionAuthenticationFilter(sessions), UsernamePasswordAuthenticationFilter.class)
+                .addFilterBefore(new SessionAuthenticationFilter(sessions, properties.session().secureCookie()), UsernamePasswordAuthenticationFilter.class)
                 .addFilterAfter(new CsrfHeaderFilter(), SessionAuthenticationFilter.class)
                 .exceptionHandling(handling -> handling
                         .authenticationEntryPoint((request, response, e) -> writeError(response, 401, "unauthenticated"))

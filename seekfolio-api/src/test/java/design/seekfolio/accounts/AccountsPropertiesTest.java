@@ -39,6 +39,7 @@ class AccountsPropertiesTest {
             assertThat(accounts.publicBaseUrl()).isEqualTo("http://localhost:8080");
             assertThat(accounts.session().lifetime()).isEqualTo(Duration.ofDays(30));
             assertThat(accounts.session().secureCookie()).isFalse();
+            assertThat(SessionCookies.nameFor(accounts.session().secureCookie())).isEqualTo("seekfolio_session");
             assertThat(accounts.links().lifetime()).isEqualTo(Duration.ofMinutes(15));
             assertThat(accounts.links().perAddressPerHour()).isEqualTo(5);
             assertThat(accounts.links().perIpPerHour()).isEqualTo(20);
@@ -66,6 +67,7 @@ class AccountsPropertiesTest {
             AccountsProperties accounts = context.getBean(AccountsProperties.class);
             assertThat(accounts.publicBaseUrl()).isEqualTo("https://seekfolio.org");
             assertThat(accounts.session().secureCookie()).isTrue();
+            assertThat(SessionCookies.nameFor(accounts.session().secureCookie())).isEqualTo("__Host-session");
             assertThat(accounts.devSignInEnabled()).isFalse();
         });
     }
