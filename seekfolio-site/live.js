@@ -3,6 +3,7 @@
 // Contacts appear only when you ask, from Hunter (verified only). SeekFolio never submits applications.
 
 import { age } from "./bubbles.js";
+import { api } from "./api.js";
 import { placeOk, countryOptions, regionOptions, cityOptions, plainHostname } from "./job-fields.js";
 
 export const BOARDS = [
@@ -88,11 +89,7 @@ export function pay(j) {
   return "Salary not stated";
 }
 
-async function getJson(url) {
-  const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 20000);
-  try { const r = await fetch(url, { signal: ctl.signal, credentials: "omit", referrerPolicy: "no-referrer" }); if (!r.ok) throw new Error(r.status); return await r.json(); }
-  finally { clearTimeout(t); }
-}
+const getJson = (url) => api.get(url);
 
 /* ---------- Fit rules: "fit", "miss" or "unknown" (not stated). Never guessed. ---------- */
 export function fitFor(job, S, sponsorNeeded) {
