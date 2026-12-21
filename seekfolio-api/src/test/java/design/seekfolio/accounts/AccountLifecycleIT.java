@@ -91,6 +91,7 @@ class AccountLifecycleIT extends StateIntegrationTest {
                 .andExpect(header().string("Cache-Control", "no-store"))
                 .andExpect(jsonPath("$.account.email").value("ann@example.com"))
                 .andExpect(jsonPath("$.account.alertFrequency").value("WEEKLY"))
+                .andExpect(jsonPath("$.account.alertConsentAt").isNotEmpty())
                 .andExpect(jsonPath("$.account.createdAt").isNotEmpty())
                 .andExpect(jsonPath("$.profile.name").value("annsecret"))
                 .andExpect(jsonPath("$.fitRules.titles[0]").value("annsecret"))

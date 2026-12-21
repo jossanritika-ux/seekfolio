@@ -45,7 +45,9 @@ class JdbcSearchRepository implements SearchRepository {
     private static final String DELETE_SEARCH = "DELETE FROM saved_searches WHERE id = :id AND user_id = :userId";
 
     private static final String SET_FREQUENCY = """
-            UPDATE users SET alert_frequency = :frequency WHERE id = :userId AND deleted_at IS NULL
+            UPDATE users SET alert_frequency = :frequency,
+                alert_consent_at = CASE WHEN :frequency <> 'OFF' THEN now() ELSE alert_consent_at END
+            WHERE id = :userId AND deleted_at IS NULL
             """;
 
     private final ObjectMapper mapper = JacksonConfig.hardenedMapper();

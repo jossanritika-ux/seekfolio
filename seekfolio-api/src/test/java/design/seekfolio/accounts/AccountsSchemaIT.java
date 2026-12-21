@@ -86,7 +86,7 @@ class AccountsSchemaIT {
     }
 
     @Test
-    void aNewUserGetsTheDailyFrequencyAndNoVerification() throws SQLException {
+    void aNewUserGetsAlertsOffNoConsentAndNoVerification() throws SQLException {
         UUID id = user("a@example.com");
         try (Connection connection = pool.getConnection();
                 PreparedStatement statement = connection.prepareStatement(
@@ -94,7 +94,7 @@ class AccountsSchemaIT {
             statement.setObject(1, id);
             try (ResultSet rows = statement.executeQuery()) {
                 assertThat(rows.next()).isTrue();
-                assertThat(rows.getString(1)).isEqualTo("DAILY");
+                assertThat(rows.getString(1)).isEqualTo("OFF");
                 assertThat(rows.getTimestamp(2)).isNull();
                 assertThat(rows.getTimestamp(3)).isNull();
                 assertThat(rows.getTimestamp(4)).isNotNull();

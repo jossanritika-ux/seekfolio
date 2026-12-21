@@ -69,7 +69,7 @@ export function createAccount(h) {
     if (acct.failed) return panel("Your account", `<p class="t-body-14 muted" style="margin-top:8px">Couldn’t load your account details.</p><div style="margin-top:12px">${btn("Try again", { a: "acctretry" })}</div>`);
     if (!acct.me || !acct.searches) return panel("Your account", `<p class="t-body-14 muted" style="margin-top:8px" role="status">Loading your account…</p>`);
     const freq = acct.me.alertFrequency;
-    const alerts = panel("Job alerts", `<p class="t-body-14 muted" style="margin-top:4px">Email me when new jobs match a saved search. Sent to ${esc(acct.me.email)}. Every email has an unsubscribe link.</p>
+    const alerts = panel("Job alerts", `<p class="t-body-14 muted" style="margin-top:4px">Email me when new jobs match a saved search. Sent to ${esc(acct.me.email)}. Every email has an unsubscribe link.${freq === "OFF" ? " Alerts are off until you pick how often." : ""}</p>
       <div role="radiogroup" aria-label="Job alert emails" style="margin-top:8px">${FREQUENCIES.map(([k, l]) => `<button class="radio-row" role="radio" aria-checked="${freq === k}" data-a="alertfreq" data-v="${k}"><span class="radio ${freq === k ? "on" : ""}"></span><span class="t-body-14">${l}</span></button>`).join("")}</div>
       ${acct.alertError ? `<p class="t-body-14" style="margin-top:8px" role="alert">${esc(acct.alertError)}</p>` : ""}`);
     const searches = panel("Saved searches", acct.searches.length

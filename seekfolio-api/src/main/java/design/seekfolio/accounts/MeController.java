@@ -29,6 +29,7 @@ class MeController {
         body.put("id", user.id().toString());
         body.put("email", user.email());
         body.put("alertFrequency", user.alertFrequency());
+        body.put("alertConsentAt", user.alertConsentAt() == null ? null : user.alertConsentAt().toString());
         body.put("csrf", (String) request.getAttribute(SessionAuthenticationFilter.CSRF_ATTRIBUTE));
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).contentType(MediaType.APPLICATION_JSON).body(body);
     }

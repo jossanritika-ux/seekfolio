@@ -35,7 +35,8 @@ class AuthFlowIT extends AccountsIntegrationTest {
         MvcResult me = mvc.perform(from(get("/api/me")).cookie(cookie(session)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.email").value("ann@example.com"))
-                .andExpect(jsonPath("$.alertFrequency").value("DAILY"))
+                .andExpect(jsonPath("$.alertFrequency").value("OFF"))
+                .andExpect(jsonPath("$.alertConsentAt").value(org.hamcrest.Matchers.nullValue()))
                 .andExpect(jsonPath("$.id").isNotEmpty())
                 .andReturn();
         String csrf = com.jayway.jsonpath.JsonPath.read(me.getResponse().getContentAsString(), "$.csrf");

@@ -30,11 +30,17 @@ abstract class AlertIntegrationTest extends AccountsIntegrationTest {
 
     /** A user with alerts on at {@code frequency}, last alerted at {@code lastAlertAt} (may be null). */
     protected UserId user(String email, String frequency, Instant lastAlertAt) {
+        return user(email, frequency, lastAlertAt, NOW.minusSeconds(86_400L * 30));
+    }
+
+    /** As above, with the moment the user opted in ({@code null}: they never did). */
+    protected UserId user(String email, String frequency, Instant lastAlertAt, Instant consentAt) {
         UUID id = UUID.randomUUID();
         jdbc.getJdbcTemplate().update("""
-                INSERT INTO users (id, email, email_verified_at, created_at, alert_frequency, last_alert_at)
-                VALUES (?, ?, ?, ?, ?, ?)""", id, email, Timestamp.from(NOW), Timestamp.from(NOW.minusSeconds(86_400L * 30)),
-                frequency, lastAlertAt == null ? null : Timestamp.from(lastAlertAt));
+                INSERT INTO users (id, email, email_verified_at, created_at, alert_frequency, last_alert_at, alert_consent_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?)""", id, email, Timestamp.from(NOW), Timestamp.from(NOW.minusSeconds(86_400L * 30)),
+                frequency, lastAlertAt == null ? null : Timestamp.from(lastAlertAt),
+                consentAt == null ? null : Timestamp.from(consentAt));
         return new UserId(id);
     }
 

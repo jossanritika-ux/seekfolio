@@ -31,7 +31,7 @@ class JdbcAccountLifecycleRepository implements AccountLifecycleRepository {
             """;
 
     private static final String ACCOUNT = """
-            SELECT u.email, u.email_verified_at, u.created_at, u.last_seen_at, u.alert_frequency, u.last_alert_at,
+            SELECT u.email, u.email_verified_at, u.created_at, u.last_seen_at, u.alert_frequency, u.last_alert_at, u.alert_consent_at,
                    COALESCE((SELECT array_agg(i.provider ORDER BY i.provider) FROM user_identities i WHERE i.user_id = u.id),
                             ARRAY[]::text[]) AS methods
             FROM users u WHERE u.id = :userId AND u.deleted_at IS NULL
@@ -84,6 +84,7 @@ class JdbcAccountLifecycleRepository implements AccountLifecycleRepository {
                     (rs, row) -> new AccountRow(rs.getString("email"), instant(rs.getTimestamp("email_verified_at")),
                             instant(rs.getTimestamp("created_at")), instant(rs.getTimestamp("last_seen_at")),
                             rs.getString("alert_frequency"), instant(rs.getTimestamp("last_alert_at")),
+                            instant(rs.getTimestamp("alert_consent_at")),
                             List.of((String[]) rs.getArray("methods").getArray()))).stream().findFirst();
         } catch (DataAccessException e) {
             throw failure("account read failed", e);

@@ -68,6 +68,7 @@ class AccountLifecycleController {
         account.put("lastSeenAt", text(row.lastSeenAt()));
         account.put("alertFrequency", row.alertFrequency());
         account.put("lastAlertAt", text(row.lastAlertAt()));
+        account.put("alertConsentAt", text(row.alertConsentAt()));
         ArrayNode methods = account.putArray("signInMethods");
         row.signInMethods().forEach(methods::add);
         ArrayNode searchList = out.putArray("searches");

@@ -16,7 +16,7 @@ interface AccountLifecycleRepository {
      * @param signInMethods the providers the user has signed in with ({@code email}, {@code google})
      */
     record AccountRow(String email, Instant emailVerifiedAt, Instant createdAt, Instant lastSeenAt,
-            String alertFrequency, Instant lastAlertAt, List<String> signInMethods) {
+            String alertFrequency, Instant lastAlertAt, Instant alertConsentAt, List<String> signInMethods) {
     }
 
     /**

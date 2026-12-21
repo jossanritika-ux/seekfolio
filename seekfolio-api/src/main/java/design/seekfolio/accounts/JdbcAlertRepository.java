@@ -25,9 +25,9 @@ import org.springframework.transaction.annotation.Transactional;
 class JdbcAlertRepository implements AlertRepository {
 
     private static final String RECIPIENTS = """
-            SELECT u.id, u.email, u.alert_frequency, u.last_alert_at
+            SELECT u.id, u.email, u.alert_frequency, u.last_alert_at, u.alert_consent_at
             FROM users u
-            WHERE u.deleted_at IS NULL AND u.alert_frequency <> 'OFF'
+            WHERE u.deleted_at IS NULL AND u.alert_frequency <> 'OFF' AND u.alert_consent_at IS NOT NULL
               AND EXISTS (SELECT 1 FROM saved_searches s WHERE s.user_id = u.id)
             ORDER BY u.created_at, u.id
             """;
@@ -58,8 +58,10 @@ class JdbcAlertRepository implements AlertRepository {
         try {
             return jdbc.query(RECIPIENTS, (rs, row) -> {
                 OffsetDateTime last = rs.getObject("last_alert_at", OffsetDateTime.class);
+                OffsetDateTime consent = rs.getObject("alert_consent_at", OffsetDateTime.class);
                 return new Recipient(new UserId(rs.getObject("id", UUID.class)), rs.getString("email"),
-                        rs.getString("alert_frequency"), last == null ? null : last.toInstant());
+                        rs.getString("alert_frequency"), last == null ? null : last.toInstant(),
+                        consent == null ? null : consent.toInstant());
             });
         } catch (DataAccessException e) {
             throw failure("alert recipients read failed", e);

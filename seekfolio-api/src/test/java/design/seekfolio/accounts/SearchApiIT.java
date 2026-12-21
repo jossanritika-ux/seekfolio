@@ -123,14 +123,24 @@ class SearchApiIT extends StateIntegrationTest {
     @Test
     void theAlertFrequencyCanBeChangedAndSwitchedOffAndBackOn() throws Exception {
         Caller ann = caller("ann@example.com");
+        mvc.perform(getAs(ann, "/api/me")).andExpect(jsonPath("$.alertFrequency").value("OFF"))
+                .andExpect(jsonPath("$.alertConsentAt").value(org.hamcrest.Matchers.nullValue()));
 
         mvc.perform(putAs(ann, "/api/me/alerts", "{\"frequency\":\"WEEKLY\"}")).andExpect(status().isOk())
                 .andExpect(content().json("{\"frequency\":\"WEEKLY\"}", true));
         mvc.perform(getAs(ann, "/api/me")).andExpect(jsonPath("$.alertFrequency").value("WEEKLY"));
+        String consent = consentOf(ann);
+        assertThat(consent).isNotNull();
         mvc.perform(putAs(ann, "/api/me/alerts", "{\"frequency\":\"OFF\"}")).andExpect(status().isOk());
-        mvc.perform(getAs(ann, "/api/me")).andExpect(jsonPath("$.alertFrequency").value("OFF"));
+        mvc.perform(getAs(ann, "/api/me")).andExpect(jsonPath("$.alertFrequency").value("OFF"))
+                .andExpect(jsonPath("$.alertConsentAt").value(consent));
         mvc.perform(putAs(ann, "/api/me/alerts", "{\"frequency\":\"AFTER_CRAWL\"}")).andExpect(status().isOk());
         mvc.perform(getAs(ann, "/api/me")).andExpect(jsonPath("$.alertFrequency").value("AFTER_CRAWL"));
+    }
+
+    private String consentOf(Caller who) throws Exception {
+        return com.jayway.jsonpath.JsonPath.read(
+                mvc.perform(getAs(who, "/api/me")).andReturn().getResponse().getContentAsString(), "$.alertConsentAt");
     }
 
     @Test
@@ -142,7 +152,8 @@ class SearchApiIT extends StateIntegrationTest {
             mvc.perform(putAs(ann, "/api/me/alerts", bad)).andExpect(status().isBadRequest())
                     .andExpect(content().json("{\"error\":\"invalid\"}", true));
         }
-        mvc.perform(getAs(ann, "/api/me")).andExpect(jsonPath("$.alertFrequency").value("DAILY"));
+        mvc.perform(getAs(ann, "/api/me")).andExpect(jsonPath("$.alertFrequency").value("OFF"))
+                .andExpect(jsonPath("$.alertConsentAt").value(org.hamcrest.Matchers.nullValue()));
     }
 
     @Test
@@ -152,6 +163,6 @@ class SearchApiIT extends StateIntegrationTest {
 
         mvc.perform(putAs(ann, "/api/me/alerts", "{\"frequency\":\"OFF\"}")).andExpect(status().isOk());
 
-        mvc.perform(getAs(bob, "/api/me")).andExpect(jsonPath("$.alertFrequency").value("DAILY"));
+        mvc.perform(getAs(bob, "/api/me")).andExpect(jsonPath("$.alertFrequency").value("OFF"));
     }
 }

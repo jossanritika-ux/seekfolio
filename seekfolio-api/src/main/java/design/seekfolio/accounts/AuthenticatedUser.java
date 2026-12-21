@@ -5,9 +5,10 @@ package design.seekfolio.accounts;
  *
  * @param id             the user
  * @param email          the lower-case address; never logged
- * @param alertFrequency {@code AFTER_CRAWL}, {@code DAILY} or {@code WEEKLY}
+ * @param alertFrequency {@code AFTER_CRAWL}, {@code DAILY}, {@code WEEKLY} or {@code OFF}
+ * @param alertConsentAt when the user last chose to receive alerts, or {@code null} if never
  */
-public record AuthenticatedUser(UserId id, String email, String alertFrequency) {
+public record AuthenticatedUser(UserId id, String email, String alertFrequency, java.time.Instant alertConsentAt) {
 
     /** Printed by a logger that is handed the whole principal: the id only, never the address. */
     @Override

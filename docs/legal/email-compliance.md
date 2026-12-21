@@ -22,10 +22,10 @@ no login: `GET /api/alerts/unsubscribe?token=...`); no sale or transfer of the a
 ## Canada: CASL
 
 Applies to commercial electronic messages to recipients in Canada (even when sent from elsewhere).
-- **Consent:** express consent, recorded. Turning alerts on (default Daily when a user has a saved search) must be an
-  **opt-in the user can see**. `[CODE CHECK: today default is DAILY; confirm the Settings screen and the first-time flow make
-  the opt-in explicit, and that alert emails only go to users who have at least one saved search. If counsel prefers,
-  default alerts to OFF until the user switches them on.]` Keep proof of consent (the account's alert setting and timestamp).
+- **Consent:** express consent, recorded. **Implemented:** new accounts start with alerts OFF; the user turns them on by
+  choosing a frequency in Settings, which stores the time as `users.alert_consent_at` (kept if they later switch off). The
+  alert run never mails a user whose frequency is OFF or whose consent time is empty, and only users with at least one saved
+  search. Existing development accounts were left as they were.
 - **Identification:** sender name, postal address, and a working contact in every message.
 - **Unsubscribe:** free, easy, processed within **10 business days** (ours immediate).
 - Sign-in links are not commercial messages (requested transactional content).
