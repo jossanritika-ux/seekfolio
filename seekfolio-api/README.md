@@ -227,7 +227,7 @@ reaches a real job board by accident.
 ### Crawl mode and the crawl lock
 
 ```bash
-make crawl     # loads ./.env, runs ONE crawl of every board, then exits
+make crawl LIVE_CRAWL=yes   # loads ./.env, runs ONE crawl of every board, then exits (refuses without LIVE_CRAWL=yes)
 ```
 
 `make crawl` is `seekfolio.mode=crawl`: `ingest.CrawlRunner` runs one
@@ -255,7 +255,7 @@ always-on app. One macOS example, a cron line (nothing here installs it, and
 none has been installed on this machine):
 
 ```
-0 */6 * * * cd /Users/YOU/code/seekfolio && make crawl >> /tmp/seekfolio-crawl.log 2>&1
+0 */6 * * * cd /Users/YOU/code/seekfolio && make crawl LIVE_CRAWL=yes >> /tmp/seekfolio-crawl.log 2>&1
 ```
 
 The root README, section 4, has a launchd version. A hosted deployment would

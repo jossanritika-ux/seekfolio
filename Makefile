@@ -54,8 +54,9 @@ audit:
 run:
 	@$(LOAD_ENV) cd $(API_DIR) && $(MVN) $(RUN_TLS) spring-boot:run
 
-## crawl: run ONE crawl against the configured database, then exit (0 unless the crawl could not run). Loads .env. Reaches the real job boards; this is what an external scheduler runs every 6 hours (README, "Scheduling the crawl")
+## crawl: run ONE crawl against the configured database, then exit (0 unless the crawl could not run). Loads .env. Reaches the REAL job boards, so it refuses unless you pass LIVE_CRAWL=yes; this is what an external scheduler runs every 6 hours (README, "Scheduling the crawl")
 crawl:
+	@[ "$(LIVE_CRAWL)" = "yes" ] || { echo "refusing: make crawl contacts the REAL job boards. Run it only when you mean to: make crawl LIVE_CRAWL=yes" >&2; exit 1; }
 	@$(LOAD_ENV) cd $(API_DIR) && SEEKFOLIO_MODE=crawl $(MVN) -q $(RUN_TLS) spring-boot:run
 
 ## db-backup: dump the local database to db-backups/ (this Mac's disk, outside the Docker VM; newest 10 kept). Needs the seekfolio-db container running

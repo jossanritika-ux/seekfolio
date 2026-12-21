@@ -492,8 +492,10 @@ curl -sI http://localhost:8080/ | grep -iE 'content-security|strict-transport|x-
 ### Scheduling the crawl
 
 ```bash
-make crawl     # one crawl of every configured board, then exit; loads ./.env
+make crawl LIVE_CRAWL=yes   # one crawl of every configured board, then exit; loads ./.env
 ```
+
+**`make crawl` contacts the real job boards, so it refuses to run unless you pass `LIVE_CRAWL=yes`** (a guard against crawling by accident; tests never need it, they use fixtures and local mock servers).
 
 `make crawl` starts the application in crawl mode (`seekfolio.mode=crawl`,
 default `serve`): no web server, no in-app timer, one `CrawlService.crawlAll()`
@@ -533,7 +535,7 @@ path) and load it with `launchctl load ~/Library/LaunchAgents/org.seekfolio.craw
 `StartInterval` is in seconds (21600 = 6 hours). launchd agents run with a
 minimal `PATH`; if `make` or `java` is not found, add an `EnvironmentVariables`
 entry with a `PATH` that includes your JDK. The cron equivalent is
-`0 */6 * * * cd /Users/YOU/code/seekfolio && make crawl >> /tmp/seekfolio-crawl.log 2>&1`.
+`0 */6 * * * cd /Users/YOU/code/seekfolio && make crawl LIVE_CRAWL=yes >> /tmp/seekfolio-crawl.log 2>&1`.
 These are examples only: nothing in this repository installs them, and
 nothing has been installed on this machine.
 
