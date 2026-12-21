@@ -1,0 +1,501 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: https://www.google.com https://*.gstatic.com; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta name="referrer" content="no-referrer">
+  <title>Sign in — SeekFolio</title>
+  <link rel="icon" type="image/svg+xml" href="/assets/logo-mark.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif&family=JetBrains+Mono&family=Manrope:wght@400..800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="tokens.css">
+  <link rel="stylesheet" href="styles.css">
+  <style>
+    /* Login page. These rules live here rather than in styles.css so nothing on the app
+       screens is touched. Components (.btn, .logo, .header, .eyebrow, .input) and every
+       colour, space and radius come from tokens.css / styles.css. */
+    body { background: var(--surface-page); }
+
+    /* Two columns: the headline block reads first, the footage sits beside it
+       as a framed panel. Text and video never overlap, so nothing has to be
+       laid over the footage and the headline keeps the ordinary
+       --text-primary on --surface-page contrast. */
+    /* The landing area owns exactly one viewport: the hero takes the slack and centres in what
+       is left, so the whole thing is one screenful instead of stranding a second one. 64px is .header's height (styles.css:24). */
+    .landing {
+      min-height: calc(100vh - 64px);
+      display: flex;
+      flex-direction: column;
+    }
+    .hero {
+      flex: 1;
+      display: grid;
+      grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+      align-items: center;
+      gap: var(--space-48);
+      width: 100%;
+      max-width: 1440px;
+      margin: 0 auto;
+      padding: var(--space-48) var(--space-40);
+    }
+    .hero-content > * + * { margin-top: var(--space-16); }
+    .hero-title {
+      font: 700 clamp(36px, 4.4vw, 64px)/1.06 var(--font-sans);
+      letter-spacing: -0.03em;
+      color: var(--text-primary);
+    }
+    .hero-sub { max-width: 46ch; color: var(--text-secondary); }
+
+    /* Signed-out auth block. */
+    .hero-auth {
+      max-width: 380px;
+      margin-top: var(--space-32);
+    }
+    .hero-auth > * + * { margin-top: var(--space-12); }
+    .btn-auth {
+      width: 100%;
+      height: 48px;
+      min-height: 48px;
+      gap: var(--space-12);
+      font-weight: 500;
+    }
+    .btn-auth img { flex: none; width: 20px; height: 20px; }
+    .btn-auth.google { background: var(--surface-card); border-color: var(--border-default); color: var(--text-primary); }
+    a.btn-auth { text-decoration: none; }
+    .auth-or { color: var(--text-secondary); }
+    .auth-form > * + * { margin-top: var(--space-12); }
+    .auth-form .input { padding-right: var(--space-16); }
+    .auth-label { display: block; color: var(--text-secondary); margin-bottom: var(--space-8); }
+    .auth-msg { color: var(--text-primary); }
+    .auth-msg[hidden] { display: none; }
+
+    /* The still is mounted in a card: --surface-card pad around it reads as a
+       deliberate frame, where a hairline on --surface-subtle nearly vanished
+       against --surface-page. --border-strong was tried here and is too heavy —
+       a 1px ink rule around the screenshot fights the image. */
+    .hero-panel {
+      position: relative;
+      padding: var(--space-12);
+      border: 1px solid var(--border-default);
+      border-radius: var(--radius-md);
+      background: var(--surface-card);
+      box-shadow: var(--shadow-card-hover);
+    }
+    /* The aspect ratio lives on the inner frame, not the padded card, so the
+       pad cannot distort it. It is fixed here so the frame reserves its space
+       before the image decodes — no reflow on load. 8 / 5 is the real size of
+       hero-app.jpg (1280x800). */
+    /* 8 / 5 is the native ratio of hero-app.jpg (1280x800) and of the tour clip, so neither
+       the still nor the video is ever letterboxed or cropped. It was briefly 5 / 4 to make
+       room for animation zones inside the panel; the animation is outside the panel now, so
+       the panel has nothing extra to hold and the page keeps its original height. */
+    .hero-frame {
+      position: relative;
+      aspect-ratio: 8 / 5;
+      background: var(--surface-subtle);
+      border-radius: var(--radius-sm);
+    }
+    .hero-media {
+      display: block;
+      width: 100%;
+      height: 100%;
+      /* contain, not cover: hero-app.jpg is 1280x800 and the frame is 8/5, so
+         this is measurably identical to cover today, but it can never crop the
+         product UI if the asset's ratio changes. */
+      object-fit: contain;
+      /* radius on the media itself, so the frame needs no overflow:hidden that
+         would clip the play button's focus ring */
+      border-radius: var(--radius-sm);
+    }
+
+    /* The panel's video. It carries no autoplay attribute and preload="none", so with script
+       off it never downloads and the still above is what ships; hero-panel.js reveals it and
+       calls play(). Same box and same radius as the still, so the swap does not move
+       anything. */
+    .hero-video {
+      display: none;
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      border-radius: var(--radius-sm);
+    }
+    .hero-stage.animate .hero-media { display: none; }
+    .hero-stage.animate .hero-video { display: block; }
+    /* The cut, when the scene arrives. The clip stops on the bottom of a page scroll with a
+       burned-in caption over it, and that frame would be held for as long as anyone is signing
+       in — so the approved still comes back instead. A cut, not a fade: the owner said the
+       video runs "till" the figure moves. Both are 1280x800 in an 8/5 frame, so nothing moves
+       or reflows at the swap. `.rested` wins over `.animate` by coming later at equal
+       specificity, which is also why these two rules must stay in this order. */
+    .hero-stage.rested .hero-media { display: block; }
+    .hero-stage.rested .hero-video { display: none; }
+
+    /* The tour trigger sits on the still it plays against. Opaque
+       --surface-card, so the label and the focus ring stay legible over the
+       screenshot; no box-shadow here, which would override the global
+       :focus-visible ring. */
+    .panel-play {
+      position: absolute;
+      left: var(--space-16);
+      bottom: var(--space-16);
+      z-index: 1;
+      gap: var(--space-8);
+      background: var(--surface-card);
+      border-color: var(--border-default);
+      color: var(--text-primary);
+    }
+    .panel-play svg { flex: none; }
+
+    /* ---------- the animation, which is OUTSIDE the panel ----------
+       The owner's geometry: "both jobs are at bottom of hero panel and outside it. stick man
+       is outside hero panel and on top." So three bands, and only the middle one is the card:
+
+         above the panel   the office scene, absent until the jobs are gone
+         the panel         video only — no bubbles, no aperture, no boundary graphic
+         below the panel   the jobs, rising in page space
+
+       .hero-stage is the grid cell and the only positioned ancestor. .hero-panel sits in its
+       normal flow, so the stage is exactly the panel's height and `top: 100%` / `bottom: 100%`
+       resolve to the panel's own bottom and top edges — which is what makes the card edge the
+       boundary without anything being drawn to mark it.
+
+       The z-order IS the effect. Both bands sit under the panel, the panel is the card on top,
+       so a bubble is not faded or scaled away: it slides up behind the card's bottom edge and
+       is occluded. Same at the top, where the scene's floor line disappears behind the card.
+       That is why nothing is drawn to mark either boundary — the card physically covers them.
+
+       Nothing in this chain clips: the stage, the panel and the frame all stay
+       overflow: visible, so neither the bubbles below nor the scene above can be cropped, and
+       the play pill keeps the room its focus ring needs. */
+
+    .hero-stage { position: relative; }
+    /* The card over both bands. A z-index needs a positioned element to apply to, and
+       .hero-panel is already position: relative for the play pill. */
+    .hero-panel { z-index: 1; }
+    .hero-goo-defs { position: absolute; width: 0; height: 0; }
+
+    /* The rise area: page space from the panel's bottom edge down to the bottom of the
+       viewport. Its top edge is flush with the card, so a bubble reaching the top of this box
+       has reached the panel.
+       The height is set by hero-panel.js, not here: there is no CSS expression for "distance
+       from this element to the bottom of the screen", and measuring it is also what stops the
+       box running past the fold and adding scroll height to a one-screenful page.
+       overflow: hidden is deliberate and is the ONLY clip in this whole feature. The world is
+       taller than this box, and the surplus hangs below the bottom of the screen; clipping here
+       is what hides a bubble until it crosses the screen's bottom edge, which is the owner's
+       "coming from boundary of my screen from bottom".
+       CORRECTION, measured: an earlier version of this comment claimed it "clips at the screen
+       edge, never at the card". That is wrong. This box's TOP edge is the card's bottom edge, so
+       overflow: hidden crops at both ends, and the top crop is what a bubble crossing into the
+       card is cropped by. That turns out to be what you want — the card is directly above the
+       line and opaque, so cropping there is indistinguishable from the card covering it — but it
+       means the panel's z-index: 1 never actually does the occluding. It is real and correctly
+       ordered; the clip simply gets there first. Do not remove the clip expecting the z-index to
+       cover for it.
+       Measured at 1440x1000: this box resolves to 276px, its bottom lands exactly on the fold,
+       and the page renders with no scrollbar. The clip adds nothing to the document, so please
+       do not "fix" the height: 0 or the overflow — both are load-bearing. */
+    .hero-rise {
+      position: absolute;
+      top: 100%;
+      left: 0;
+      right: 0;
+      height: 0;
+      overflow: hidden;
+      /* Visible only on the animated path; with script off or motion reduced this box is
+         never populated and never painted. */
+      display: none;
+    }
+    .hero-stage.animate .hero-rise { display: block; }
+    .hero-layer { position: absolute; inset: 0; }
+    .hero-goo { filter: url(#hero-goo); }
+
+    /* Bubble treatment copied from portal-lab.css rather than referenced, so the two
+       prototypes read identically without this page depending on a lab stylesheet. */
+    .hero-blob {
+      position: absolute;
+      top: 0; left: 0;
+      border-radius: 50%;
+      background: var(--color-brand-300);
+      will-change: transform;
+    }
+    .hero-bubble {
+      position: absolute;
+      top: 0; left: 0;
+      border-radius: 50%;
+      /* Backstop for logos that do not fill the circle, so the page never shows through and the
+         bubble keeps reading as a bubble. It IS visible on this cast: Datadog, Google, Apple and
+         Bubble.io all have favicons that leave the circular corners uncovered. (With the previous
+         nine it was invisible everywhere — forcing it to #ff00ff produced no magenta pixel at
+         all — because three of those were full-bleed MARKS squares. Re-measure that way before
+         assuming either answer still holds.)
+         Neutral, NOT the hashed per-company colour: hero-panel.js sets that only on a bubble with
+         no logo at all, the same guard bubbles-lab.js:108 uses. A hashed colour here gave every
+         brand a rim it did not own — amber around purple Datadog, purple around Google.
+         White reverses the older note on this rule, which argued a white fill "made the logo look
+         like an icon sitting on a disc". That was about small icons floating in a large circle.
+         These are near-full-bleed squares under object-fit: cover, so white shows only in the
+         corners and reads as the mark's own chip. Compared side by side against --brand-default
+         over all eleven: the purple tinted Netflix's bars blue and ringed Google and Apple, while
+         white left every brand its own colour. */
+      background: var(--surface-card);
+      /* Deliberately NOT overflow: hidden — the circular crop comes from the <img>'s own
+         radius, same as the labs. */
+      overflow: visible;
+      /* The cast shadow lives in a custom property so any other rule that needs a box-shadow
+         composes it in rather than silently replacing it. */
+      --bubble-cast: 0 6px 12px -2px color-mix(in srgb, var(--color-ink-900) 30%, transparent);
+      box-shadow: var(--bubble-cast);
+      will-change: transform;
+    }
+    /* The logo IS the bubble: edge to edge, clipped to the circle by its own radius. */
+    .hero-bubble img {
+      width: 100%; height: 100%;
+      border-radius: 50%;
+      object-fit: cover;
+      pointer-events: none;
+    }
+    /* No spherical shading here, by instruction: "make it no 3d". The ::after gradient stack
+       copied from portal-lab.css — specular highlight, edge vignette, rim darkening — is gone,
+       so these are flat logo-filled circles.
+       Flat is not shadowless: --bubble-cast above stays, because the cast shadow was a separate
+       request the owner never withdrew, and so do the goo filter on the blob layer and the
+       brand backstop. No toggle either — the labs have a Toggle 3D button because they are
+       labs; this page plays one fixed sequence and the look is settled.
+       Both labs keep their gloss and their toggles; nothing here touches them. */
+
+    /* The office scene: page space ABOVE the panel. `bottom: 100%` is the panel's own top
+       edge, so the scene stands on the card, and its floor line and the bottom of the desk are
+       covered by it — the same occlusion that absorbs the bubbles at the other edge.
+       Centring is a negative margin, not translateX(-50%), so the entrance keyframe owns the
+       transform property outright and does not have to restate the centring in every stop. */
+    .hero-figure {
+      position: absolute;
+      bottom: 100%;
+      left: 50%;
+      /* 400x300 viewBox, so 280px wide renders 210px tall. The negative bottom margin tucks
+         the floor line behind the card. Measured room above the panel at 1440x1000 is ~216px,
+         so 210 - 12 = 198px of it is used and the header is never reached. */
+      width: 280px;
+      margin: 0 0 calc(var(--space-12) * -1) -140px;
+      color: var(--text-secondary);
+      /* Absent, not merely transparent, until the jobs are gone. */
+      display: none;
+    }
+    .hero-stage.up .hero-figure {
+      display: block;
+      animation: hero-pop .55s cubic-bezier(.3, .9, .4, 1) both;
+    }
+
+    /* The payoff is the scene ARRIVING, not a pose changing: it rises into place with a small
+       overshoot and then holds, and nothing inside it animates. There is deliberately no typing
+       motion and no recline — the committed asset already shows him at a keyboard, and both of
+       those were inferences the owner never asked for. */
+    @keyframes hero-pop {
+      0%   { transform: translateY(26px) scale(.9); opacity: 0; }
+      55%  { transform: translateY(-6px) scale(1.03); opacity: 1; }
+      100% { transform: none; opacity: 1; }
+    }
+
+    /* Reduced motion renders the END state directly: the scene is already present above the
+       panel, nothing animates, and the panel keeps its still screenshot. The class that
+       normally reveals it is added by script, which never runs here, so this rule has to stand
+       it up on its own rather than override anything. */
+    @media (prefers-reduced-motion: reduce) {
+      .hero-figure {
+        display: block;
+        animation: none;
+        transform: none;
+        opacity: 1;
+      }
+      .hero-stage.animate .hero-media { display: block; }
+      .hero-stage.animate .hero-video,
+      .hero-stage.animate .hero-rise { display: none; }
+    }
+
+    @media (max-width: 800px) {
+      /* one column, text first, the panel still framed beneath it. Height is
+         content-driven here: a viewport-tall hero on a phone would just stretch
+         into empty space. */
+      .landing { min-height: auto; display: block; }
+      .hero {
+        grid-template-columns: minmax(0, 1fr);
+        gap: var(--space-32);
+        padding: var(--space-32) var(--space-16) var(--space-40);
+      }
+    }
+
+    /* ---------- Tour dialog ---------- */
+    .tour {
+      width: min(960px, calc(100vw - var(--space-32)));
+      max-width: none;
+      padding: var(--space-16);
+      border: 1px solid var(--border-default);
+      border-radius: var(--radius-md);
+      background: var(--surface-card);
+      color: var(--text-primary);
+      box-shadow: 0 16px 64px rgba(23, 24, 28, .15);
+    }
+    .tour::backdrop { background: rgba(25, 25, 25, .45); }
+    .tour-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--space-12);
+      margin-bottom: var(--space-12);
+    }
+    .tour video {
+      display: block;
+      width: 100%;
+      height: auto;
+      border-radius: var(--radius-sm);
+      background: var(--surface-subtle);
+    }
+  </style>
+</head>
+<body>
+  <header class="header">
+    <a class="logo" href="/login.html"><img src="assets/logo-mark.svg" alt=""><span>Seek<b>Folio</b></span></a>
+  </header>
+
+  <main class="landing">
+    <section class="hero">
+      <div class="hero-content">
+        <p class="eyebrow brand">Live roles, matched to your work</p>
+        <h1 class="hero-title">Find the roles that want your work</h1>
+        <p class="hero-sub t-body-15">SeekFolio reads every live posting against your portfolio, so you
+          apply to the openings that already match what you have built.</p>
+
+        <div class="hero-auth">
+          <h2 class="t-heading-20">Sign in, or create an account</h2>
+          <a class="btn btn-auth google" id="google-btn" href="/api/auth/google">
+            <img src="assets/google-g.svg" alt="">Continue with Google
+          </a>
+          <p class="t-body-14 auth-or" aria-hidden="true">or</p>
+          <form class="auth-form" id="email-form" novalidate>
+            <label class="t-body-14 auth-label" for="email">Email address</label>
+            <input class="input" id="email" name="email" type="email" inputmode="email" autocomplete="email" required placeholder="you@example.com">
+            <button class="btn primary btn-auth" id="email-btn" type="submit">Email me a sign-in link</button>
+          </form>
+          <p class="t-body-14 banner auth-msg" id="auth-status" role="status" aria-live="polite" hidden></p>
+          <p class="t-body-14 muted">New here? Continuing with Google or email creates your account.</p>
+        </div>
+      </div>
+
+
+      <!-- The stage is the grid cell, so the two-column hero is unchanged; the panel sits in
+           its normal flow and the animated bands hang off its top and bottom edges. The
+           bubbles and the scene are deliberately NOT inside .hero-panel or .hero-frame:
+           they live in page space outside the card, and nothing in this chain clips. -->
+      <div class="hero-stage" data-stage>
+        <!-- Above the panel. Absent until the last job has been absorbed, then the whole scene
+             pops up and holds. These are the paths of assets/stickman-office.svg verbatim —
+             same desk, monitor, purple screen, keyboard, plant, boxes, floor line, and the arms
+             exactly as committed at a5cf0c3. It is inlined rather than referenced because an
+             SVG behind an <img> is a separate document: it cannot see tokens.css, so
+             currentColor and --brand-default would not resolve. The asset file is NOT modified.
+             Nothing inside this group animates — the payoff is the scene arriving. -->
+        <svg class="hero-figure" viewBox="0 0 400 300" aria-hidden="true" focusable="false">
+          <g fill="none" stroke="currentColor" stroke-width="3"
+             stroke-linecap="round" stroke-linejoin="round">
+            <!-- floor -->
+            <path d="M24 258h352"/>
+            <!-- desk: top, then two legs -->
+            <path d="M148 190h182"/>
+            <path d="M160 190v68M318 190v68"/>
+            <!-- monitor on a short stand -->
+            <rect x="230" y="140" width="74" height="46" rx="4"/>
+            <path d="M267 186v4M252 190h30"/>
+            <rect x="237" y="147" width="60" height="32" rx="2"
+                  fill="var(--brand-default)" stroke="none" opacity=".18"/>
+            <path d="M244 156h22M244 164h34M244 172h16" stroke-width="2.5"/>
+            <!-- keyboard -->
+            <path d="M168 186h44" stroke-width="2.5"/>
+            <path d="M174 182v4M184 182v4M194 182v4M204 182v4" stroke-width="2"/>
+            <!-- the person, standing at the desk -->
+            <circle cx="100" cy="120" r="14"/>
+            <path d="M100 134v62"/>
+            <path d="M92 138l8 18 8-18" stroke-width="2"/>
+            <rect x="94" y="156" width="12" height="9" rx="1.5" stroke-width="2"/>
+            <path d="M100 150l24 20 40 14"/>
+            <path d="M100 150l-16 28" stroke-width="2.5"/>
+            <path d="M100 196l-11 62M100 196l13 62"/>
+            <!-- two moving boxes, stacked -->
+            <rect x="336" y="210" width="48" height="48" rx="2"/>
+            <path d="M360 210v48M336 234h48" stroke-width="2.5"/>
+            <rect x="344" y="178" width="32" height="32" rx="2"/>
+            <path d="M360 178v32" stroke-width="2.5"/>
+            <!-- small plant -->
+            <path d="M44 258v-16"/>
+            <path d="M44 246c-11-4-13-15-13-15s11 1 13 11M44 244c9-5 11-16 11-16s-10 2-11 12"/>
+            <path d="M34 258h20" stroke-width="2.5"/>
+          </g>
+        </svg>
+
+        <div class="hero-panel">
+          <div class="hero-frame">
+            <!-- Shipped state: the still screenshot. hero-panel.js reveals the video over it
+                 only when motion is welcome, so script-off and prefers-reduced-motion both
+                 land here unchanged. -->
+            <img class="hero-media" src="/assets/hero-app.jpg" alt="" aria-hidden="true">
+
+            <!-- No autoplay attribute and preload="none" on purpose: the panel must be a
+                 still without script. hero-panel.js starts it, and pauses it for good the
+                 moment the figure appears. Not focusable and hidden from AT — the play pill
+                 below is the real control and the tour dialog is the real video. -->
+            <video class="hero-video" data-panel-video muted playsinline preload="none"
+                   tabindex="-1" aria-hidden="true" poster="/assets/hero-poster.jpg">
+              <source src="/assets/hero-clip.webm" type="video/webm">
+              <source src="/assets/hero-clip.mp4" type="video/mp4">
+            </video>
+          </div>
+          <p class="sr-only" data-hero-live aria-live="polite"></p>
+          <button class="btn sm panel-play" type="button" id="tour-open" aria-haspopup="dialog">
+            <svg width="12" height="14" viewBox="0 0 12 14" aria-hidden="true" focusable="false">
+              <path d="M1.5 1.1v11.8c0 .5.5.8 1 .6l9.1-5.9c.4-.3.4-.9 0-1.2L2.5.5c-.5-.3-1 0-1 .6Z" fill="currentColor"/>
+            </svg>Watch the tour
+          </button>
+        </div>
+
+        <!-- Below the panel, in page space. The top of this box is flush with the card's
+             bottom edge, which is the boundary: a bubble that reaches it is absorbed, and
+             nothing is drawn to mark the event. -->
+        <div class="hero-rise" data-rise aria-hidden="true">
+          <svg class="hero-goo-defs" aria-hidden="true" focusable="false">
+            <defs>
+              <filter id="hero-goo">
+                <feGaussianBlur in="SourceGraphic" stdDeviation="7" result="b"></feGaussianBlur>
+                <feColorMatrix in="b" mode="matrix"
+                  values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 20 -9" result="g"></feColorMatrix>
+                <feBlend in="SourceGraphic" in2="g"></feBlend>
+              </filter>
+            </defs>
+          </svg>
+          <div class="hero-layer hero-goo" data-goo></div>
+          <div class="hero-layer" data-bubbles></div>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <dialog class="tour" id="tour" aria-labelledby="tour-title">
+    <div class="tour-head">
+      <h2 class="t-heading-20" id="tour-title">The SeekFolio tour</h2>
+      <button class="btn sm" type="button" id="tour-close" autofocus>Close<span class="sr-only"> the tour</span></button>
+    </div>
+    <video id="tour-video" controls playsinline preload="metadata" poster="/assets/hero-poster.jpg">
+      <source src="/assets/hero-clip.webm" type="video/webm">
+      <source src="/assets/hero-clip.mp4" type="video/mp4">
+      Your browser cannot play this video. The tour shows SeekFolio matching a
+      portfolio against live job postings.
+    </video>
+  </dialog>
+
+  <script type="module" src="login.js"></script>
+</body>
+</html>
