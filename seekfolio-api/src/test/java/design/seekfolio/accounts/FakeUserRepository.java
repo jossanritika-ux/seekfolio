@@ -23,6 +23,7 @@ final class FakeUserRepository implements UserRepository {
     private final List<Token> tokens = new ArrayList<>();
     private final Map<String, UserId> usersByEmail = new HashMap<>();
     private final Map<UserId, String> emails = new HashMap<>();
+    private final Map<String, UserId> identities = new HashMap<>();
     private final Set<UserId> deleted = new HashSet<>();
     private final Map<String, Session> sessions = new HashMap<>();
 
@@ -82,6 +83,19 @@ final class FakeUserRepository implements UserRepository {
     @Override
     public void deleteSessionsOf(UserId user) {
         sessions.values().removeIf(s -> s.user.equals(user));
+    }
+
+    @Override
+    public UserId linkOrCreate(String provider, String subject, String verifiedEmail) {
+        UserId user = identities.get(provider + ":" + subject);
+        if (user == null) {
+            user = findOrCreateVerifiedUser(verifiedEmail, Instant.now()).orElseThrow(() -> new AccountException("account is being deleted"));
+            identities.put(provider + ":" + subject, user);
+        }
+        if (deleted.contains(user)) {
+            throw new AccountException("account is being deleted");
+        }
+        return user;
     }
 
     void markDeleted(UserId user) {

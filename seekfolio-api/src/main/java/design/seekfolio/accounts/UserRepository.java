@@ -42,4 +42,14 @@ interface UserRepository {
     void deleteSession(byte[] idHash);
 
     void deleteSessionsOf(UserId user);
+
+    /**
+     * The user for a sign-in by {@code provider} ({@code google}) and its stable {@code subject}: the one
+     * already linked to that subject, else the one registered under {@code verifiedEmail} (an email-link
+     * user is linked, never duplicated), else a new one; the address is marked verified and the identity
+     * recorded. Linking is by a verified address only, never by name.
+     *
+     * @throws AccountException when the account is being deleted
+     */
+    UserId linkOrCreate(String provider, String subject, String verifiedEmail);
 }

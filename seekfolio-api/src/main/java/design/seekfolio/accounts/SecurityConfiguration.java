@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 
 import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -32,6 +33,8 @@ import org.springframework.web.cors.CorsUtils;
  *   <li>anything else (static files): open.</li>
  * </ul>
  *
+ * <p>Google sign-in ({@link GoogleSignInHandler}) joins the chain only when it is configured.
+ *
  * <p>Web only: a crawl process (no web server) has no {@code HttpSecurity}.
  *
  * <p>The empty {@link UserDetailsService} stops Boot from creating a default user with a generated
@@ -42,8 +45,8 @@ import org.springframework.web.cors.CorsUtils;
 class SecurityConfiguration {
 
     @Bean
-    SecurityFilterChain filterChain(HttpSecurity http, SessionService sessions, AccountsProperties properties)
-            throws Exception {
+    SecurityFilterChain filterChain(HttpSecurity http, SessionService sessions, AccountsProperties properties,
+            ObjectProvider<GoogleSignInHandler> google) throws Exception {
         http.authorizeHttpRequests(requests -> requests
                         .requestMatchers("/api/auth/**").permitAll()
                         .requestMatchers(CorsUtils::isPreFlightRequest).permitAll()
@@ -60,6 +63,11 @@ class SecurityConfiguration {
                 .logout(AbstractHttpConfigurer::disable)
                 .requestCache(cache -> cache.disable())
                 .sessionManagement(managed -> managed.sessionCreationPolicy(SessionCreationPolicy.STATELESS));
+        // Present only when Google sign-in is configured.
+        GoogleSignInHandler googleSignIn = google.getIfAvailable();
+        if (googleSignIn != null) {
+            googleSignIn.configure(http);
+        }
         return http.build();
     }
 

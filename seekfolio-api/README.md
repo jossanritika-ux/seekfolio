@@ -74,6 +74,23 @@ see the root README's Secrets section.
 
 Do not enable `prod` on a machine where the app is reachable without a proxy that sets `X-Forwarded-For`: a client could then pick its own rate-limit key.
 
+### Google sign-in
+
+Off by default: `GET /api/auth/google` and `/api/auth/google/callback` answer `404` and nothing of the OAuth client starts, unless **both** `SEEKFOLIO_GOOGLE_CLIENT_ID` and `SEEKFOLIO_GOOGLE_CLIENT_SECRET` are set and not blank (`seekfolio.accounts.google.client-id` / `.client-secret`; the secret is never logged). It is the OpenID Connect authorization-code flow with `state`, `nonce` and PKCE (S256), run by Spring Security's `oauth2Login` and ended by `accounts.GoogleSignInHandler`, which starts our own session and cookie (no HTTP session). The ID token's signature (Google's published keys), issuer, audience, expiry and nonce are checked; any failure, a wrong `state`, or an address Google does not vouch for (`email_verified` not true) ends at `/?login=failed` with no session. A Google account is found by its stable `sub`; otherwise it is linked to the user registered under the same **verified email address** (an email-link user is never duplicated), never by name. Google's endpoints are read from its discovery document at the first sign-in, not at start-up. `seekfolio.accounts.google.issuer` (default `https://accounts.google.com`) is only ever changed by the tests, which point it at a WireMock stand-in for Google and never contact the real one.
+
+**The owner's setup** (one time, in the [Google Cloud Console](https://console.cloud.google.com/)):
+
+1. Create or pick a project, then *APIs & Services > OAuth consent screen*: user type External, app name SeekFolio, a support email, and the scopes `openid` and `email` (nothing sensitive, so no Google verification review). Add yourself as a test user while the app is in *Testing*; publish it to *In production* before real users sign in.
+2. *APIs & Services > Credentials > Create credentials > OAuth client ID*, application type **Web application**.
+3. **Authorized redirect URIs**: the callback is `<public base URL>/api/auth/google/callback`, and it must match `SEEKFOLIO_PUBLIC_BASE_URL` exactly (scheme, host and port). Register one per place the site runs:
+   - local: `http://localhost:8080/api/auth/google/callback` (Google accepts plain http for `localhost` only)
+   - staging: `https://<the staging host>/api/auth/google/callback`
+   - production: `https://seekfolio.org/api/auth/google/callback`
+   No Authorized JavaScript origins are needed (the flow is a server-side redirect).
+4. Put the client id and secret in the environment of each place (`SEEKFOLIO_GOOGLE_CLIENT_ID`, `SEEKFOLIO_GOOGLE_CLIENT_SECRET`), the secret in the same secret store as the other keys, never in git. Use a separate OAuth client per environment so a leak of one does not reach the others.
+
+The app's outbound calls to Google (the discovery document, the token endpoint, the signing keys) are ordinary HTTPS from the JVM. On a TLS-intercepting network the truststore that `make trust` builds (`.mvn/truststore.jks`, also handed to `spring-boot:run`) covers them like every other outbound call; on the VPS the JDK's own trust anchors do, as Google uses a public CA. Between the redirect to Google and the redirect back, the browser holds a short-lived `seekfolio_google_state` cookie (`__Host-google-state` where cookies are `Secure`), which ties the callback to the browser that started the sign-in; the pending request itself lives in the server's memory for ten minutes, so a restart in that window only makes the person start again.
+
 ## The `/api/jobs` contract
 
 ```

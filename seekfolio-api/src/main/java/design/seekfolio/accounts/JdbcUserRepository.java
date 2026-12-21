@@ -4,6 +4,7 @@ import java.sql.SQLException;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -69,6 +70,29 @@ class JdbcUserRepository implements UserRepository {
             SELECT id FROM person WHERE deleted_at IS NULL
             """;
 
+    /**
+     * The user already linked to the provider's subject, or else the one registered under the verified
+     * address (made if missing, marked verified), with the identity recorded. One statement, so a
+     * concurrent sign-in cannot make two users. {@code deleted_at} comes back so the caller can refuse a
+     * deleted account.
+     */
+    private static final String LINK_OR_CREATE = """
+            WITH existing AS (
+                SELECT u.id, u.deleted_at FROM user_identities i JOIN users u ON u.id = i.user_id
+                WHERE i.provider = :provider AND i.provider_subject = :subject
+            ), person AS (
+                INSERT INTO users (id, email, email_verified_at, created_at)
+                SELECT :newId, :email, now(), now() WHERE NOT EXISTS (SELECT 1 FROM existing)
+                ON CONFLICT (email) DO UPDATE SET email_verified_at = COALESCE(users.email_verified_at, EXCLUDED.email_verified_at)
+                RETURNING id, deleted_at
+            ), identity AS (
+                INSERT INTO user_identities (user_id, provider, provider_subject)
+                SELECT id, :provider, :subject FROM person WHERE deleted_at IS NULL
+                ON CONFLICT (provider, provider_subject) DO NOTHING
+            )
+            SELECT id, deleted_at FROM existing UNION ALL SELECT id, deleted_at FROM person
+            """;
+
     private static final String INSERT_SESSION = """
             INSERT INTO sessions (id_hash, user_id, created_at, last_used_at, expires_at, user_agent)
             VALUES (:idHash, :userId, :now, :now, :expiresAt, :userAgent)
@@ -132,6 +156,23 @@ class JdbcUserRepository implements UserRepository {
                     (rs, row) -> new UserId(rs.getObject("id", UUID.class))).stream().findFirst();
         } catch (DataAccessException e) {
             throw failure("user lookup failed", e);
+        }
+    }
+
+    @Override
+    public UserId linkOrCreate(String provider, String subject, String verifiedEmail) {
+        try {
+            List<Optional<UserId>> rows = jdbc.query(LINK_OR_CREATE, new MapSqlParameterSource()
+                            .addValue("provider", provider)
+                            .addValue("subject", subject)
+                            .addValue("email", verifiedEmail)
+                            .addValue("newId", UUID.randomUUID()),
+                    (rs, row) -> rs.getObject("deleted_at") == null
+                            ? Optional.of(new UserId(rs.getObject("id", UUID.class))) : Optional.<UserId>empty());
+            return rows.stream().findFirst().flatMap(row -> row)
+                    .orElseThrow(() -> new AccountException("account is being deleted"));
+        } catch (DataAccessException e) {
+            throw failure("identity link failed", e);
         }
     }
 
