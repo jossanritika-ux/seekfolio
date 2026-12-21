@@ -65,7 +65,7 @@ class GoogleSignInIT extends AccountsIntegrationTest {
     private static final String CLIENT_ID = "test-client-id";
     private static final String SUBJECT = "google-subject-1";
 
-    private static final WireMockServer GOOGLE = new WireMockServer(WireMockConfiguration.options().dynamicPort());
+    private static final WireMockServer GOOGLE = new WireMockServer(WireMockConfiguration.options().dynamicPort().bindAddress("127.0.0.1"));
     private static final RSAKey KEY = newKey("test-key");
     private static final RSAKey OTHER_KEY = newKey("test-key");
 
@@ -84,7 +84,7 @@ class GoogleSignInIT extends AccountsIntegrationTest {
     }
 
     private static String issuer() {
-        return "http://localhost:" + GOOGLE.port();
+        return "http://127.0.0.1:" + GOOGLE.port();
     }
 
     private static RSAKey newKey(String id) {
