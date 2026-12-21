@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300" width="400" height="300"
+     role="img" aria-labelledby="stickman-office-title">
+  <title id="stickman-office-title">A person working at a desk in an office</title>
+  <!--
+    Minimal line-art office scene. Deliberately generic: a desk, a monitor, moving
+    boxes and a badge lanyard read as "large tech employer" with no company's
+    wordmark, logo or trademarked colour anywhere.
+
+    Line art uses `currentColor`, so this inherits the surrounding text colour and
+    works on any surface. The one accent (the screen) reads the brand-default custom
+    property when the SVG is inlined, falling back to the repo's color-brand-500
+    value otherwise; an SVG loaded via an img element is a separate document and
+    cannot see tokens.css, which is why the literal is repeated here.
+  -->
+  <g fill="none" stroke="currentColor" stroke-width="3"
+     stroke-linecap="round" stroke-linejoin="round">
+
+    <!-- floor -->
+    <path d="M24 258h352"/>
+
+    <!-- desk: top, then two legs -->
+    <path d="M148 190h182"/>
+    <path d="M160 190v68M318 190v68"/>
+
+    <!-- monitor on a short stand -->
+    <rect x="230" y="140" width="74" height="46" rx="4"/>
+    <path d="M267 186v4M252 190h30"/>
+    <!-- screen glow: the only filled accent in the scene -->
+    <rect x="237" y="147" width="60" height="32" rx="2"
+          fill="var(--brand-default, #4324f5)" stroke="none" opacity=".18"/>
+    <path d="M244 156h22M244 164h34M244 172h16" stroke-width="2.5"/>
+
+    <!-- keyboard, sitting proud of the desk edge so it reads separately -->
+    <path d="M168 186h44" stroke-width="2.5"/>
+    <path d="M174 182v4M184 182v4M194 182v4M204 182v4" stroke-width="2"/>
+
+    <!-- The person stands at the desk. A seated side view needs a stool, and at this
+         scale the thigh, shin and stool legs read as a second desk rather than a
+         person, so standing is both clearer and fewer lines. -->
+    <circle cx="100" cy="120" r="14"/>
+    <path d="M100 134v62"/>
+    <!-- lanyard over the chest, with a badge -->
+    <path d="M92 138l8 18 8-18" stroke-width="2"/>
+    <rect x="94" y="156" width="12" height="9" rx="1.5" stroke-width="2"/>
+    <!-- near arm: shoulder down to elbow, forearm forward onto the keyboard -->
+    <path d="M100 150l24 20 40 14"/>
+    <!-- far arm, resting at the side -->
+    <path d="M100 150l-16 28" stroke-width="2.5"/>
+    <!-- legs -->
+    <path d="M100 196l-11 62M100 196l13 62"/>
+
+    <!-- two moving boxes, stacked -->
+    <rect x="336" y="210" width="48" height="48" rx="2"/>
+    <path d="M360 210v48M336 234h48" stroke-width="2.5"/>
+    <rect x="344" y="178" width="32" height="32" rx="2"/>
+    <path d="M360 178v32" stroke-width="2.5"/>
+
+    <!-- small plant -->
+    <path d="M44 258v-16"/>
+    <path d="M44 246c-11-4-13-15-13-15s11 1 13 11M44 244c9-5 11-16 11-16s-10 2-11 12"/>
+    <path d="M34 258h20" stroke-width="2.5"/>
+  </g>
+</svg>
