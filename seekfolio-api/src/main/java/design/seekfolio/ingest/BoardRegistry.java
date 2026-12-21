@@ -3,6 +3,7 @@ package design.seekfolio.ingest;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.OptionalLong;
 import java.util.Optional;
 import java.util.Set;
@@ -27,6 +28,23 @@ public interface BoardRegistry {
      * @param discoveredBy {@code SEED} or {@code PROBE}
      */
     void upsertNew(Board board, String discoveredBy);
+
+    /**
+     * Adds a board a probe found as {@code NEW}, tier {@code COLD}, discovered by {@code PROBE}, unless its
+     * provider and token are already there; an existing row is left exactly as it is.
+     *
+     * @return whether a row was added
+     */
+    boolean addProbed(Board board);
+
+    /** Whether any board of this company (name compared ignoring case) is {@code DO_NOT_COLLECT}. */
+    boolean takedown(String company);
+
+    /**
+     * The tokens of each company's boards that are not {@code DO_NOT_COLLECT}, keyed by company name. A
+     * Workday board contributes its company but no token, because a Workday address is never guessed.
+     */
+    Map<String, List<String>> tokensByCompany();
 
     /** Every {@code NEW} or {@code ACTIVE} board with its crawl history: the boards the scheduler chooses from. */
     List<BoardState> schedulable();

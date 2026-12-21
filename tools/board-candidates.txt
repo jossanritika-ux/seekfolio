@@ -1,4 +1,4 @@
-# Companies to probe with `make probe-boards`: one name per line; # comments and blank lines ignored.
+# Companies to probe with `make probe-candidates`: one name per line; # comments and blank lines ignored.
 Robinhood
 Affirm
 SoFi

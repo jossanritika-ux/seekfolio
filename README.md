@@ -398,12 +398,20 @@ jsoup 1.24.1 (the latest 1.x) parses posting HTML to plain text in
 
 ### Finding and checking company boards
 
-`make probe-boards` reads `tools/board-candidates.txt` (one company per line, `#`
+Two other commands fill the board registry from the database side, both refusing without `LIVE_CRAWL=yes`
+and reporting counts only: `make import-boards FILE=seed.txt` (one company per line, optional
+`| greenhouse:token`, `| lever:token`, `| ashby:token` or `| workday:host/tenant/site` hints after a `|`;
+`#` comments) and `make probe-boards` (every company already in the registry, at the providers it is
+not yet on). Each company gets one request per provider to that provider's own host; a hit is added as
+`NEW`, a company on none of them is skipped for 30 days (`board_probe_miss`), and a `DO_NOT_COLLECT`
+company is never probed. Workday is tried only from an explicit address. The older candidate-list tool follows.
+
+`make probe-candidates` reads `tools/board-candidates.txt` (one company per line, `#`
 comments allowed) and, for each name, guesses up to three board tokens, then asks
 Greenhouse, Ashby and Lever whether a board exists and how many roles are open
 (`design` counts titles the crawler's design rule would keep). The report is printed
 as a markdown table and saved to `tools/out/probe-report.md` (git-ignored).
-`make probe-boards ARGS=--existing` instead checks the boards already configured in
+`make probe-candidates ARGS=--existing` instead checks the boards already configured in
 `application.yml`, so you can see which current tokens still work (Workday boards are
 listed as "workday: not probed").
 

@@ -79,4 +79,37 @@ class JdbcBoardRegistryIT {
 
         assertThat(registry.activeBoards()).extracting(Board::token).containsExactly("b", "c");
     }
+
+    @Test
+    void aProbedBoardIsAddedAsNewColdByAProbeAndNeverTouchesAnExistingRow() {
+        assertThat(registry.addProbed(new Board("lever", "spotify", "Spotify", null, "spotify.com"))).isTrue();
+
+        assertThat(jdbc.queryForObject("SELECT status || tier || discovered_by FROM board", String.class))
+                .isEqualTo("NEWCOLDPROBE");
+        assertThat(registry.activeBoards()).isEmpty();
+        assertThat(registry.schedulable()).hasSize(1);
+
+        jdbc.update("UPDATE board SET status = 'DO_NOT_COLLECT'");
+        assertThat(registry.addProbed(new Board("lever", "spotify", "Spotify"))).isFalse();
+        assertThat(jdbc.queryForObject("SELECT status FROM board", String.class)).isEqualTo("DO_NOT_COLLECT");
+    }
+
+    @Test
+    void aTakedownIsFoundByCompanyIgnoringCase() {
+        registry.upsertNew(new Board("lever", "acme", "Acme Corp"), "SEED");
+        registry.upsertNew(new Board("lever", "other", "Other"), "SEED");
+        jdbc.update("UPDATE board SET status = 'DO_NOT_COLLECT' WHERE token = 'acme'");
+
+        assertThat(registry.takedown("ACME corp")).isTrue();
+        assertThat(registry.takedown("Other")).isFalse();
+        assertThat(registry.tokensByCompany()).containsOnlyKeys("Other");
+    }
+
+    @Test
+    void tokensByCompanyKeepsAWorkdayCompanyWithNoToken() {
+        registry.upsertNew(WORKDAY, "SEED");
+        registry.upsertNew(new Board("greenhouse", "etsy", "Etsy"), "SEED");
+
+        assertThat(registry.tokensByCompany()).containsEntry("Etsy", java.util.List.of("etsy"));
+    }
 }
