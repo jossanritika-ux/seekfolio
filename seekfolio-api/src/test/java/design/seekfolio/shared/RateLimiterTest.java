@@ -1,4 +1,4 @@
-package design.seekfolio.jobs;
+package design.seekfolio.shared;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -33,7 +33,7 @@ class RateLimiterTest {
     @Test
     void waitIsTheTimeUntilOneTokenIsBack() {
         Ticking clock = new Ticking();
-        RateLimiter limiter = new RateLimiter(new ApiProperties.RateLimit(1, 30), clock);
+        RateLimiter limiter = new RateLimiter(new RateLimit(1, 30), clock);
 
         assertThat(limiter.tryAcquire("a")).isZero();
         assertThat(limiter.tryAcquire("a")).isEqualTo(2);
@@ -46,7 +46,7 @@ class RateLimiterTest {
     @Test
     void memoryStaysBoundedAndRefilledBucketsAreDroppedFirst() {
         Ticking clock = new Ticking();
-        RateLimiter limiter = new RateLimiter(new ApiProperties.RateLimit(1, 60), clock);
+        RateLimiter limiter = new RateLimiter(new RateLimit(1, 60), clock);
         for (int i = 0; i < RateLimiter.MAX_KEYS; i++) {
             limiter.tryAcquire("ip-" + i);
         }

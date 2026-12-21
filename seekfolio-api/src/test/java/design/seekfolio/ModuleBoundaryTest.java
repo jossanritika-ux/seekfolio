@@ -6,8 +6,11 @@ import com.tngtech.archunit.core.importer.ImportOption;
 import design.seekfolio.ingest.PoliteHttpClient;
 import design.seekfolio.ingest.SourceUnavailableException;
 import design.seekfolio.jobs.Job;
+import design.seekfolio.shared.CrawlCompleted;
+import design.seekfolio.shared.CrawlEvents;
 import org.junit.jupiter.api.Test;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static com.tngtech.archunit.base.DescribedPredicate.not;
 import static com.tngtech.archunit.core.domain.JavaClass.Predicates.equivalentTo;
 import static com.tngtech.archunit.core.domain.JavaClass.Predicates.resideInAPackage;
@@ -17,6 +20,7 @@ import static com.tngtech.archunit.core.domain.properties.HasOwner.Predicates.Wi
 import static com.tngtech.archunit.core.domain.JavaClass.Predicates.assignableTo;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
+import static com.tngtech.archunit.core.domain.JavaClass.Predicates.resideInAnyPackage;
 
 /**
  * Spec §3: the {@code ingest} -> {@code jobs} dependency is one-way, and that
@@ -49,6 +53,46 @@ class ModuleBoundaryTest {
                 .should().dependOnClassesThat().resideInAPackage("design.seekfolio.contacts..")
                 .because("contacts is a leaf feature; jobs knows nothing of it")
                 .check(PRODUCTION_CLASSES);
+    }
+
+    /**
+     * Accounts sits on top: it may read jobs and use the shared pieces, and nothing it needs from the
+     * rest of the application is reached any other way. (Frameworks it is built on are listed by package.)
+     */
+    @Test
+    void accountsMayOnlyDependOnJobsSharedAndTheFrameworks() {
+        classes()
+                .that().resideInAPackage("design.seekfolio.accounts..")
+                .should().onlyDependOnClassesThat(resideInAnyPackage(
+                        "design.seekfolio.accounts..", "design.seekfolio.jobs..", "design.seekfolio.shared..",
+                        "java..", "javax..", "jakarta..", "org.springframework..", "org.slf4j..",
+                        "com.fasterxml.jackson..", "org.jspecify.."))
+                .because("accounts is the top of the stack: jobs and shared below it, never ingest or contacts")
+                .check(PRODUCTION_CLASSES);
+    }
+
+    @Test
+    void nothingBelowAccountsDependsOnIt() {
+        noClasses()
+                .that().resideInAnyPackage("design.seekfolio.jobs..", "design.seekfolio.ingest..",
+                        "design.seekfolio.contacts..", "design.seekfolio.shared..")
+                .should().dependOnClassesThat().resideInAPackage("design.seekfolio.accounts..")
+                .because("accounts depends on them, never the reverse; ingest tells accounts of a crawl through shared.CrawlEvents")
+                .check(PRODUCTION_CLASSES);
+    }
+
+    /** The crawl publishes through the {@code CrawlEvents} interface; the in-process listener list is not its business. */
+    @Test
+    void ingestUsesTheCrawlEventsInterfaceOnly() {
+        noClasses()
+                .that().resideInAPackage("design.seekfolio.ingest..")
+                .should().dependOnClassesThat(resideInAPackage("design.seekfolio.shared..")
+                        .and(simpleNameStartingWith("InMemory")))
+                .because("ingest publishes through shared.CrawlEvents and never names an implementation")
+                .check(PRODUCTION_CLASSES);
+        // The two names ingest is allowed (a rename or move would otherwise leave this rule vacuous).
+        assertThat(CrawlEvents.class).isInterface();
+        assertThat(CrawlCompleted.class).isNotNull();
     }
 
     /** Contacts reaches the network through the {@code PoliteHttpClient} interface and no other ingest class but its exception and the size-limit kind it names. */

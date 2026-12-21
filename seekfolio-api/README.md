@@ -69,6 +69,8 @@ see the root README's Secrets section.
 | `seekfolio.api.trust-forwarded` | `true` | the rate-limit key is the **last** `X-Forwarded-For` hop, the one Caddy added; a client-supplied earlier hop is ignored |
 | `seekfolio.api.rate-limit.burst` / `.requests-per-minute` | `20` / `20` | low on purpose |
 | `seekfolio.api.cors-origin` | `${SEEKFOLIO_API_CORS_ORIGIN}` | required, no default: an unset variable, or a value that is not an `https` origin (scheme and host, optional port, no path), stops the start-up with a message naming the variable |
+| `seekfolio.accounts.public-base-url` | `${SEEKFOLIO_PUBLIC_BASE_URL}` | required, no default: an unset variable, or a value that is not an `https` origin, stops the start-up (`accounts.ProdAccountsGuard`); it starts every emailed link |
+| `seekfolio.accounts.session.secure-cookie` / `.dev-sign-in-enabled` | `true` / `false` | the same guard stops the start-up if either is set the other way in `prod` |
 
 Do not enable `prod` on a machine where the app is reachable without a proxy that sets `X-Forwarded-For`: a client could then pick its own rate-limit key.
 

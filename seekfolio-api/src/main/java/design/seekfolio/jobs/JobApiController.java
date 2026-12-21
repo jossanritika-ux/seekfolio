@@ -16,7 +16,9 @@ import java.util.regex.Pattern;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import design.seekfolio.shared.ClientAddress;
 import design.seekfolio.shared.JacksonConfig;
+import design.seekfolio.shared.RateLimiter;
 import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -94,7 +96,7 @@ public class JobApiController {
     public ResponseEntity<byte[]> list(
             HttpServletRequest request,
             @RequestHeader(value = HttpHeaders.IF_NONE_MATCH, required = false) String ifNoneMatch) {
-        long wait = limiter.tryAcquire(clientAddress(request));
+        long wait = limiter.tryAcquire(ClientAddress.of(request, properties.trustForwarded()));
         if (wait > 0) {
             return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
                     .header(HttpHeaders.RETRY_AFTER, Long.toString(wait)).build();
@@ -119,7 +121,7 @@ public class JobApiController {
             @PathVariable("id") String id,
             HttpServletRequest request,
             @RequestHeader(value = HttpHeaders.IF_NONE_MATCH, required = false) String ifNoneMatch) {
-        long wait = limiter.tryAcquire(clientAddress(request));
+        long wait = limiter.tryAcquire(ClientAddress.of(request, properties.trustForwarded()));
         if (wait > 0) {
             return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
                     .header(HttpHeaders.RETRY_AFTER, Long.toString(wait)).build();
@@ -148,18 +150,6 @@ public class JobApiController {
     private static ResponseEntity<byte[]> error(HttpStatus status, String code) {
         return ResponseEntity.status(status).contentType(MediaType.APPLICATION_JSON)
                 .body(("{\"error\":\"" + code + "\"}").getBytes(StandardCharsets.UTF_8));
-    }
-
-    /** The connection's address; {@code X-Forwarded-For} (its last entry, the one our proxy added) only when trusted. */
-    private String clientAddress(HttpServletRequest request) {
-        if (properties.trustForwarded()) {
-            String forwarded = request.getHeader("X-Forwarded-For");
-            if (forwarded != null && !forwarded.isBlank()) {
-                String[] hops = forwarded.split(",");
-                return hops[hops.length - 1].strip();
-            }
-        }
-        return request.getRemoteAddr();
     }
 
     private Snapshot snapshot() {

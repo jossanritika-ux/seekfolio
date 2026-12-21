@@ -50,6 +50,24 @@ seekfolio:
     rate-limit:
       burst: 30
       requests-per-minute: 60
+  accounts:
+    # The site's own address: the start of every link we email. Development default; prod requires https.
+    public-base-url: http://localhost:8080
+    session:
+      # A session lasts this long without use; each use slides it.
+      lifetime: P30D
+      # The session cookie's Secure flag. False only so plain-http local development works; prod forces true.
+      secure-cookie: false
+    links:
+      # How long an emailed sign-in link works, and how many one address / one client address can ask for per hour.
+      lifetime: PT15M
+      per-address-per-hour: 5
+      per-ip-per-hour: 20
+    # Lets a developer sign in without an email. Never true in prod (ProdAccountsGuard stops the start-up).
+    dev-sign-in-enabled: false
+    alerts:
+      # Most jobs one alert email lists.
+      max-jobs-per-email: 25
   contacts:
     # Hunter lookups cost search credits: off until the owner switches them on.
     enabled: false

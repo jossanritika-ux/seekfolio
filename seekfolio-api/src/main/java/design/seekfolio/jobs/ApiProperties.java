@@ -2,6 +2,7 @@ package design.seekfolio.jobs;
 
 import java.time.Duration;
 
+import design.seekfolio.shared.RateLimit;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 /**
@@ -21,19 +22,5 @@ public record ApiProperties(String corsOrigin, boolean trustForwarded, Duration 
         corsOrigin = corsOrigin == null || corsOrigin.isBlank() ? "http://localhost:8080" : corsOrigin.strip();
         cacheMaxAge = cacheMaxAge == null ? Duration.ofMinutes(1) : cacheMaxAge;
         rateLimit = rateLimit == null ? new RateLimit(0, 0) : rateLimit;
-    }
-
-    /**
-     * A token bucket per address.
-     *
-     * @param burst             requests allowed back to back (the bucket size)
-     * @param requestsPerMinute the sustained rate the bucket refills at
-     */
-    public record RateLimit(int burst, int requestsPerMinute) {
-
-        public RateLimit {
-            burst = burst > 0 ? burst : 30;
-            requestsPerMinute = requestsPerMinute > 0 ? requestsPerMinute : 60;
-        }
     }
 }
