@@ -68,10 +68,11 @@ abstract class AccountsIntegrationTest {
 
         private final List<MailMessage> sent = new CopyOnWriteArrayList<>();
         private volatile boolean failing;
+        private volatile String failingFor;
 
         @Override
         public void send(MailMessage message) {
-            if (failing) {
+            if (failing || message.to().equals(failingFor)) {
                 throw new IllegalStateException("smtp down while sending to " + message.to());
             }
             sent.add(message);
@@ -83,6 +84,11 @@ abstract class AccountsIntegrationTest {
 
         void failing(boolean failing) {
             this.failing = failing;
+        }
+
+        /** Fails only the sends to this address (null: none), as one bad recipient would. */
+        void failingFor(String address) {
+            this.failingFor = address;
         }
 
         void clear() {
@@ -130,6 +136,7 @@ abstract class AccountsIntegrationTest {
         jdbc.getJdbcTemplate().update("DELETE FROM users");
         mailer.clear();
         mailer.failing(false);
+        mailer.failingFor(null);
         int n = NEXT_ADDRESS.incrementAndGet();
         address = "10.1." + n / 250 + "." + (n % 250 + 1);
     }

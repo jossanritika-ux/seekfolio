@@ -86,6 +86,11 @@ class CrawlServiceTest {
         }
 
         @Override
+        public List<Job> openJobsFirstSeenAfter(Instant since) {
+            return byKey.values().stream().filter(j -> j.firstSeenAt().isAfter(since)).toList();
+        }
+
+        @Override
         public Optional<String> findOpenText(String id) {
             return byKey.values().stream().filter(j -> j.id().equals(id)).map(Job::descriptionText).findFirst();
         }

@@ -176,7 +176,7 @@ final class StateValidator {
         return (ArrayNode) timeline;
     }
 
-    private static void requireOnly(ObjectNode document, Set<String> allowed) {
+    static void requireOnly(ObjectNode document, Set<String> allowed) {
         for (Iterator<String> names = document.fieldNames(); names.hasNext();) {
             if (!allowed.contains(names.next())) {
                 throw invalid();
@@ -197,7 +197,7 @@ final class StateValidator {
     }
 
     /** Parses a body into one JSON object and applies the limits that hold for every document. */
-    private ObjectNode document(byte[] body) {
+    ObjectNode document(byte[] body) {
         if (body.length > MAX_BODY_BYTES) {
             throw tooLarge();
         }
@@ -241,7 +241,7 @@ final class StateValidator {
         }
     }
 
-    private static Rejected invalid() {
+    static Rejected invalid() {
         return new Rejected("invalid", 400);
     }
 

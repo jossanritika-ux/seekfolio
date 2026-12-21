@@ -29,6 +29,8 @@ class AccountsPropertiesTest {
             .withInitializer(new ConfigDataApplicationContextInitializer())
             .withUserConfiguration(Minimal.class);
 
+    private static final String SECRET = "SEEKFOLIO_UNSUBSCRIBE_SECRET=0123456789abcdef0123456789abcdef";
+
     private final ApplicationContextRunner prod = runner.withPropertyValues("spring.profiles.active=prod");
 
     @Test
@@ -62,14 +64,37 @@ class AccountsPropertiesTest {
 
     @Test
     void prodBindsTheSafeValuesWhenTheBaseUrlIsSet() {
-        prod.withPropertyValues("SEEKFOLIO_PUBLIC_BASE_URL=https://seekfolio.org").run(context -> {
+        prod.withPropertyValues("SEEKFOLIO_PUBLIC_BASE_URL=https://seekfolio.org", SECRET).run(context -> {
             assertThat(context).hasNotFailed();
             AccountsProperties accounts = context.getBean(AccountsProperties.class);
             assertThat(accounts.publicBaseUrl()).isEqualTo("https://seekfolio.org");
             assertThat(accounts.session().secureCookie()).isTrue();
             assertThat(SessionCookies.nameFor(accounts.session().secureCookie())).isEqualTo("__Host-session");
             assertThat(accounts.devSignInEnabled()).isFalse();
+            assertThat(accounts.alerts().unsubscribeSecret()).hasSize(32);
         });
+    }
+
+    @Test
+    void prodRefusesAMissingOrShortUnsubscribeSecretNamingTheVariableNeverTheValue() {
+        prod.withPropertyValues("SEEKFOLIO_PUBLIC_BASE_URL=https://seekfolio.org").run(context -> {
+            assertThat(context).hasFailed();
+            assertThat(rootMessage(context.getStartupFailure())).contains("SEEKFOLIO_UNSUBSCRIBE_SECRET");
+        });
+        prod.withPropertyValues("SEEKFOLIO_PUBLIC_BASE_URL=https://seekfolio.org",
+                "SEEKFOLIO_UNSUBSCRIBE_SECRET=short-secret-value").run(context -> {
+            assertThat(context).hasFailed();
+            assertThat(rootMessage(context.getStartupFailure())).contains("SEEKFOLIO_UNSUBSCRIBE_SECRET")
+                    .doesNotContain("short-secret-value");
+        });
+    }
+
+    @Test
+    void theSecretIsNotPrintedByToString() {
+        AccountsProperties.Alerts alerts = new AccountsProperties.Alerts(25, "super-secret-signing-key-0123456789");
+
+        assertThat(alerts.toString()).doesNotContain("super-secret");
+        assertThat(new AccountsProperties(null, null, null, false, alerts).toString()).doesNotContain("super-secret");
     }
 
     @Test

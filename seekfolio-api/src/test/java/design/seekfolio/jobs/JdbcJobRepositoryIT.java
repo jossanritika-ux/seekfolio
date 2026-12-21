@@ -117,6 +117,17 @@ class JdbcJobRepositoryIT {
     }
 
     @Test
+    void openJobsFirstSeenAfterListsOnlyOpenPostingsSeenStrictlyAfterTheMomentNewestFirst() {
+        repository.upsertAll(List.of(job(LYFT, "old", "Engineer", T0), job(LYFT, "mid", "Engineer", T1),
+                job(LYFT, "new", "Engineer", T2), job(LYFT, "gone", "Engineer", T2)));
+        jdbc.getJdbcTemplate().update("UPDATE job SET closed_at = ? WHERE source_job_id = 'gone'",
+                java.sql.Timestamp.from(T2));
+
+        assertThat(repository.openJobsFirstSeenAfter(T0)).extracting(Job::sourceJobId).containsExactly("new", "mid");
+        assertThat(repository.openJobsFirstSeenAfter(T2)).isEmpty();
+    }
+
+    @Test
     void upsertInsertsNewJob() {
         Job j = job(LYFT, "1", "Engineer", T0);
         repository.upsertAll(List.of(j));

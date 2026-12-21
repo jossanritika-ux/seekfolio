@@ -21,7 +21,7 @@ public record AccountsProperties(String publicBaseUrl, Session session, LoginLin
         publicBaseUrl = publicBaseUrl == null || publicBaseUrl.isBlank() ? "http://localhost:8080" : publicBaseUrl.strip();
         session = session == null ? new Session(null, false) : session;
         links = links == null ? new LoginLinks(null, 0, 0) : links;
-        alerts = alerts == null ? new Alerts(0) : alerts;
+        alerts = alerts == null ? new Alerts(0, null) : alerts;
     }
 
     /**
@@ -49,11 +49,32 @@ public record AccountsProperties(String publicBaseUrl, Session session, LoginLin
         }
     }
 
-    /** @param maxJobsPerEmail most jobs one alert email lists */
-    public record Alerts(int maxJobsPerEmail) {
+    /**
+     * @param maxJobsPerEmail   most jobs one alert email lists
+     * @param unsubscribeSecret the key that signs the unsubscribe link in every alert email; at least 32
+     *                          characters and required in {@code prod} (see {@link ProdAccountsGuard}); never
+     *                          logged and left out of {@link #toString()}. Blank outside {@code prod} means a
+     *                          fixed development key, so a developer needs no setting.
+     */
+    public record Alerts(int maxJobsPerEmail, String unsubscribeSecret) {
+
+        /** The key used when none is set outside {@code prod}. Public in the source, so it protects nothing. */
+        static final String DEVELOPMENT_SECRET = "development-only-unsubscribe-key-not-a-secret";
+        static final int MIN_SECRET_LENGTH = 32;
 
         public Alerts {
             maxJobsPerEmail = maxJobsPerEmail > 0 ? maxJobsPerEmail : 25;
+            unsubscribeSecret = unsubscribeSecret == null ? "" : unsubscribeSecret.strip();
+        }
+
+        /** The key to sign with: the configured one, or the development key when none is configured. */
+        String signingKey() {
+            return unsubscribeSecret.isEmpty() ? DEVELOPMENT_SECRET : unsubscribeSecret;
+        }
+
+        @Override
+        public String toString() {
+            return "Alerts[maxJobsPerEmail=" + maxJobsPerEmail + "]";
         }
     }
 }

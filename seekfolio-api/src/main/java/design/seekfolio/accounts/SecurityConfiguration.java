@@ -24,6 +24,8 @@ import org.springframework.web.cors.CorsUtils;
  *
  * <ul>
  *   <li>{@code /api/auth/**}: open (sign-in has to be reachable without a session).</li>
+ *   <li>{@code /api/alerts/unsubscribe}: open (it is opened from a mail client; the signed token in the
+ *       link is the credential).</li>
  *   <li>a CORS preflight ({@code OPTIONS} with {@code Origin} and {@code Access-Control-Request-Method}):
  *       open, as it was; it carries no cookie and the controller's own CORS rules answer it.</li>
  *   <li>every other {@code /api/**}, the jobs API ({@code /api/jobs}, {@code /api/jobs/{id}}) and the paid
@@ -49,6 +51,7 @@ class SecurityConfiguration {
             ObjectProvider<GoogleSignInHandler> google) throws Exception {
         http.authorizeHttpRequests(requests -> requests
                         .requestMatchers("/api/auth/**").permitAll()
+                        .requestMatchers("/api/alerts/unsubscribe").permitAll()
                         .requestMatchers(CorsUtils::isPreFlightRequest).permitAll()
                         .requestMatchers("/api/**").authenticated()
                         .anyRequest().permitAll())

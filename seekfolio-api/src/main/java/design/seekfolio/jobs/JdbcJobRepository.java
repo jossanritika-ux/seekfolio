@@ -84,6 +84,16 @@ public class JdbcJobRepository implements JobRepository {
             ORDER BY posted_at DESC, id
             """;
 
+    private static final String FIND_OPEN_FIRST_SEEN_AFTER = """
+            SELECT id, source, source_job_id, company, title, location, workplace, foreign_only, country, countries, places,
+                   posted_at, posted_precision, url, description_text,
+                   salary_min, salary_max, salary_currency, salary_period, source_updated_at,
+                   content_hash, first_seen_at, last_seen_at, closed_at
+            FROM job
+            WHERE closed_at IS NULL AND first_seen_at > :since
+            ORDER BY first_seen_at DESC, id
+            """;
+
     private static final String FIND_OPEN_TEXT = """
             SELECT description_text FROM job WHERE id = :id AND closed_at IS NULL
             """;
@@ -180,6 +190,16 @@ public class JdbcJobRepository implements JobRepository {
     @Override
     public List<Job> findAllOpen() {
         return jdbc.query(FIND_ALL_OPEN, JdbcJobRepository::toJob);
+    }
+
+    @Override
+    public List<Job> openJobsFirstSeenAfter(Instant since) {
+        try {
+            return jdbc.query(FIND_OPEN_FIRST_SEEN_AFTER, new MapSqlParameterSource("since", utc(since)),
+                    JdbcJobRepository::toJob);
+        } catch (DataAccessException e) {
+            throw new JobPersistenceException("new postings read failed" + sqlStateOf(e));
+        }
     }
 
     @Override
