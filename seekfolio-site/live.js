@@ -255,7 +255,7 @@ export function createLive(h) {
     return `<div class="wrap"><h1 class="t-heading-28">Jobs</h1>
       <p class="t-body-15 muted" style="margin-top:8px">Real postings from ${boards() ? boards() + " " : ""}company job boards.${L.at ? ` Fetched at ${L.at.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}.` : ""} <button class="link" data-a="livereload">Refresh</button></p>
       ${L.failed.length ? `<div class="banner warn"><span class="t-body-14">Couldn’t load: ${esc(L.failed.join(", "))}.</span></div>` : ""}
-      <div class="row" style="padding-top:24px;gap:16px"><div class="grow"><input class="input" data-a="query" data-input placeholder="Search by role, company or location" value="${esc(S.query)}" aria-label="Search live jobs"></div><div class="sort-w">${select(["Newest", "Most rules fit"], S.liveSort, "livesort", "Sort")}</div></div>
+      <div class="row" style="padding-top:24px;gap:16px"><div class="grow"><input class="input" data-a="query" data-input placeholder="Search by role, company or location" value="${esc(S.query)}" aria-label="Search live jobs"></div><div class="sort-w">${select(["Newest", "Most rules fit"], S.liveSort, "livesort", "Sort")}</div>${h.saveSearch?.() ?? ""}</div>
       <div class="jobs-grid" style="margin-top:24px">
         <button class="btn rules-toggle" data-a="rulestoggle" aria-expanded="${!!h.ui().rulesOpen}">${h.ui().rulesOpen ? "Hide fit rules" : "Edit fit rules"}</button>
         <aside class="panel rules-panel ${h.ui().rulesOpen ? "open" : ""}"><h2 class="t-heading-16" style="margin-bottom:24px">Your fit rules</h2>${h.fitFields()}</aside>

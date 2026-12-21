@@ -4,6 +4,7 @@ import { logoImg } from "./logos.js";
 import { countryName, filterCountries } from "./job-fields.js";
 import { bubbles, togglePause, restoreRails } from "./bubbles.js";
 import { createAssistant } from "./assistant.js";
+import { createAccount } from "./account.js";
 import "./scroll.js";
 import { parseConnections, knownAt } from "./connections.js";
 
@@ -238,7 +239,7 @@ function today() {
     </div></div>`); });
   const top = live.top(5), news = top.rows;
   const n = prompts.length;
-  return `<div class="wrap">
+  return `<div class="wrap">${account.importBanner()}
     <div class="row between" style="align-items:flex-start"><div><h1 class="t-display-40">Good morning, Ritika</h1>
     <p class="t-body-15 muted" style="margin-top:8px">Thursday, Dec 4 · ${n} thing${n === 1 ? "" : "s"} need${n === 1 ? "s" : ""} you today</p></div>
     <div class="weekpill"><span class="eyebrow">This week</span><span class="t-body-14">${S.week.replies} replies · ${S.week.interviews} interview</span><span class="t-body-14 muted">↑ 1 vs last week</span></div></div>
@@ -522,7 +523,7 @@ function profile(tab) {
       ${row(4, `<div style="max-width:520px"><div class="t-heading-16">Your data</div><p class="t-body-14 muted" style="margin-top:4px">Everything stays in this browser.</p></div><div class="row">${btn("Download my data", { a: "dldata" })}${btn("Delete my data", { a: "delask", cls: "ghost u" })}</div>`)}
       </div><p class="t-body-14 muted" style="margin-top:16px">This is a prototype. Gmail, LinkedIn, and Hunter are simulated with sample data. Nothing is really sent.</p>`,
     settings: `<p class="t-body-14 muted">Your local workspace and demo preferences.</p><div class="panel" style="margin-top:16px"><div class="row between" style="align-items:flex-start;gap:24px"><div><div class="t-body-15-m">Ask before applying with a resume that isn’t tailored</div><p class="t-body-14 muted" style="margin-top:4px">Shows a short reminder when you choose Apply on company site. You can turn it off from the popup too.</p></div><button class="toggle ${S.prefs.askApply ? "on" : ""}" role="switch" aria-checked="${S.prefs.askApply}" aria-label="Ask before applying" data-a="toggleask"></button></div>
-      <div class="divider" style="margin-top:24px;padding-top:24px"><div class="t-heading-16">Stored in this browser</div><p class="t-body-15" style="margin-top:8px">Saved jobs, applications, resume versions, and messages stay on this device. Use Demo controls to show screen IDs or reset all starting data.</p><div style="margin-top:16px">${btn("Reset demo data", { a: "reset" })}${btn("Replay onboarding", { a: "nav", v: "welcome", cls: "ghost" })}</div></div></div>`,
+      <div class="divider" style="margin-top:24px;padding-top:24px"><div class="t-heading-16">Stored in this browser</div><p class="t-body-15" style="margin-top:8px">Saved jobs, applications, resume versions, and messages stay on this device. Use Demo controls to show screen IDs or reset all starting data.</p><div style="margin-top:16px">${btn("Reset demo data", { a: "reset" })}${btn("Replay onboarding", { a: "nav", v: "welcome", cls: "ghost" })}</div></div></div>${account.settingsBlocks()}`,
   }[cur[0]];
   return `<div class="wrap"><h1 class="t-heading-28">Profile</h1><p class="t-body-15 muted" style="margin-top:8px">Your preferences, original resume, and work links.</p>
     <div class="profile-grid" style="margin-top:32px"><nav class="panel" style="padding:12px" aria-label="Profile sections">${tabs.map(([k, l]) => `<a class="side-tab ${k === cur[0] ? "active" : ""}" href="#/profile/${k}"><span>${l}</span><span>›</span></a>`).join("")}</nav><section><h2 class="t-heading-20" style="margin-bottom:8px">${cur[1]}</h2>${body}</section></div></div>`;
@@ -811,8 +812,9 @@ const A = {
   savelink: () => { const l = A._lk || {}; if (!l.label || !l.url) return toast("Add a label and a URL."); S.links.push({ label: l.label, url: l.url, note: "", def: false }); S.addingLink = false; render(); },
 };
 
-const live = createLive({ resumeBar: liveResume, known: imported, way: liveWay, ava, S: () => S, ui: () => ui, render: () => render(), esc, btn, mono, select, fitFields, toast, go, visaOn, setUndo: (fn) => { A._undo = fn; } });
-Object.assign(A, live.actions);
+const account = createAccount({ esc, btn, render: () => render(), toast, download, S: () => S, ui: () => ui, navigate: (u) => location.assign(u) });
+const live = createLive({ saveSearch: () => account.saveSearchButton(), resumeBar: liveResume, known: imported, way: liveWay, ava, S: () => S, ui: () => ui, render: () => render(), esc, btn, mono, select, fitFields, toast, go, visaOn, setUndo: (fn) => { A._undo = fn; } });
+Object.assign(A, live.actions, account.actions);
 
 const assistant = createAssistant({
   esc, go, name: () => S.onb.profile.name.split(" ")[0],
