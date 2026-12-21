@@ -1,10 +1,10 @@
-/* Hero prototype only. The page's CSP allows no inline script, so the one piece
-   of behaviour this page needs lives here: the "Watch the tour" dialog — open,
-   close, and pause on close.
+/* Hero prototype only. The page's CSP allows no inline script, so the behaviour this page
+   needs lives here: the "Watch the tour" dialog, and starting the animated hero panel.
 
-   The hero panel is a still image, so there is nothing to autoplay and no
-   reduced-motion handling to do. Everything else on the page works with script
-   disabled. */
+   The panel ships as a still screenshot and is upgraded to the animated story by
+   hero-panel.js, which declines to start under prefers-reduced-motion. Everything else on
+   the page, including sign-in and the tour, works with script disabled. */
+import { startHeroPanel } from "./hero-panel.js";
 
 const dialog = document.getElementById("tour");
 const openBtn = document.getElementById("tour-open");
@@ -27,3 +27,7 @@ if (dialog && openBtn && closeBtn && tourVideo) {
     openBtn.focus();
   });
 }
+
+/* ---------- Animated hero panel ---------- */
+// Returns null and leaves the screenshot in place when motion is reduced.
+startHeroPanel();

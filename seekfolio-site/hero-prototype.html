@@ -124,6 +124,132 @@
     }
     .panel-play svg { flex: none; }
 
+    /* ---------- animated panel ----------
+       The scene replaces the screenshot only once hero-panel.js adds .animate, so the
+       shipped markup still works with script disabled. Clipping lives on .hero-scene, not
+       on .hero-frame: the play pill is a sibling of the frame, but keeping the frame
+       unclipped preserves the reason its media carries its own border-radius. */
+    .hero-scene { display: none; }
+    .hero-frame.animate .hero-media { display: none; }
+    .hero-frame.animate .hero-scene {
+      display: block;
+      position: absolute;
+      inset: 0;
+      overflow: hidden;
+      border-radius: var(--radius-sm);
+      background: var(--surface-subtle);
+      color: var(--text-secondary);
+    }
+    .hero-goo-defs { position: absolute; width: 0; height: 0; }
+
+    /* output band above the aperture, then the tank below it */
+    .hero-out { position: absolute; left: 0; right: 0; top: 0; height: 28%; }
+    .hero-tank { position: absolute; left: 0; right: 0; top: 28%; bottom: 0; }
+    .hero-layer { position: absolute; inset: 0; }
+    .hero-goo { filter: url(#hero-goo); }
+
+    .hero-blob {
+      position: absolute;
+      top: 0; left: 0;
+      border-radius: 50%;
+      background: var(--color-brand-300);
+      will-change: transform;
+    }
+    .hero-bubble {
+      position: absolute;
+      top: 0; left: 0;
+      border-radius: 50%;
+      background: var(--brand-default);
+      will-change: transform;
+    }
+    .hero-bubble img {
+      width: 100%; height: 100%;
+      border-radius: 50%;
+      object-fit: cover;
+    }
+
+    /* the aperture, straddling the boundary between output and tank */
+    .hero-mouth {
+      position: absolute;
+      top: 28%; left: 50%;
+      z-index: 2;
+      display: grid;
+      place-items: center;
+      height: 0;
+      transform: translateX(-50%);
+    }
+    .hero-mouth-core, .hero-mouth-rim { grid-area: 1 / 1; border-radius: 50%; }
+    .hero-mouth-core { width: 100%; height: 26px; background: var(--color-ink-900); }
+    .hero-mouth-rim {
+      width: 90%; height: 8px;
+      background: linear-gradient(to bottom, var(--brand-accent), var(--color-brand-500));
+    }
+
+    .hero-offer {
+      position: absolute;
+      top: 0; left: 0;
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      padding: 2px var(--space-8);
+      border: 1px solid var(--border-brand);
+      border-radius: var(--radius-pill);
+      background: var(--surface-card);
+      color: var(--text-primary);
+      font: 400 11px/16px var(--font-sans);
+      white-space: nowrap;
+      will-change: transform, opacity;
+    }
+    .hero-offer .kind {
+      font: 400 9px/14px var(--font-mono);
+      text-transform: uppercase;
+      letter-spacing: .5px;
+      color: var(--text-brand);
+    }
+    .hero-offer.is-offer { border-color: var(--status-success); }
+    .hero-offer.is-offer .kind { color: var(--status-success); }
+
+    /* The figure sits bottom-left, clear of the bubble stream, which enters around the
+       aperture's centre. */
+    .hero-figure {
+      position: absolute;
+      left: 2%;
+      bottom: 0;
+      width: 52%;
+      color: var(--text-secondary);
+    }
+
+    /* The payoff: hips are the pivot, so rotating the torso and each leg about (100,196)
+       folds the figure into a seated recline with its feet up on the desk. transform-box:
+       view-box makes transform-origin resolve in viewBox units, which is what lets the
+       origin be stated as the hip coordinate rather than guessed from a bounding box. */
+    .sm-torso, .sm-leg-a, .sm-leg-b {
+      transform-box: view-box;
+      transform-origin: 100px 196px;
+      transition: transform .9s cubic-bezier(.22, .8, .3, 1);
+    }
+    .sm-arm {
+      transform-box: view-box;
+      transform-origin: 100px 150px;
+      transition: transform .9s cubic-bezier(.22, .8, .3, 1);
+    }
+    .sm-chair { opacity: 0; transition: opacity .5s ease .2s; }
+
+    .hero-scene.relaxed .sm-torso { transform: rotate(-25deg); }
+    /* each leg gets its own angle so both feet land on the desk top rather than crossing */
+    .hero-scene.relaxed .sm-leg-a { transform: rotate(-113deg); }
+    .hero-scene.relaxed .sm-leg-b { transform: rotate(-91deg); }
+    .hero-scene.relaxed .sm-arm { transform: rotate(-105deg); }
+    .hero-scene.relaxed .sm-chair { opacity: 1; }
+
+    /* Belt and braces: even if .animate were somehow set, motion-reduced users keep the
+       still screenshot and no transform ever runs. */
+    @media (prefers-reduced-motion: reduce) {
+      .hero-frame.animate .hero-media { display: block; }
+      .hero-frame.animate .hero-scene { display: none; }
+      .sm-torso, .sm-leg-a, .sm-leg-b, .sm-arm, .sm-chair { transition: none; transform: none; }
+    }
+
     @media (max-width: 800px) {
       /* one column, text first, the panel still framed beneath it. Height is
          content-driven here: a viewport-tall hero on a phone would just stretch
@@ -206,8 +332,80 @@
 
       <div class="hero-panel">
         <div class="hero-frame">
+          <!-- Shipped state: the still screenshot. hero-panel.js swaps in the scene below
+               only when motion is welcome, so script-off and prefers-reduced-motion both
+               land here unchanged. -->
           <img class="hero-media" src="/assets/hero-app.jpg" alt="" aria-hidden="true">
+
+          <div class="hero-scene" data-scene aria-hidden="true">
+            <svg class="hero-goo-defs" aria-hidden="true" focusable="false">
+              <defs>
+                <filter id="hero-goo">
+                  <feGaussianBlur in="SourceGraphic" stdDeviation="7" result="b"></feGaussianBlur>
+                  <feColorMatrix in="b" mode="matrix"
+                    values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 20 -9" result="g"></feColorMatrix>
+                  <feBlend in="SourceGraphic" in2="g"></feBlend>
+                </filter>
+              </defs>
+            </svg>
+
+            <!-- output: offers rise out above the portal -->
+            <div class="hero-out" data-out></div>
+            <div class="hero-mouth" data-mouth><span class="hero-mouth-core"></span><span class="hero-mouth-rim"></span></div>
+
+            <!-- input: jobs rise from the bottom into the portal -->
+            <div class="hero-tank" data-tank>
+              <div class="hero-layer hero-goo" data-goo></div>
+              <div class="hero-layer" data-bubbles></div>
+            </div>
+
+            <!-- Derived from assets/stickman-office.svg, which stays untouched: same line
+                 art, re-grouped so the hips, torso and arm can be rotated, with a chair that
+                 fades in for the relaxed pose. An SVG behind an <img> is a separate document
+                 and cannot be animated from this page, so it is inlined here. -->
+            <svg class="hero-figure" viewBox="0 0 400 300" aria-hidden="true" focusable="false">
+              <g fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M24 258h352"/>
+                <path d="M148 190h182"/>
+                <path d="M160 190v68M318 190v68"/>
+                <rect x="230" y="140" width="74" height="46" rx="4"/>
+                <path d="M267 186v4M252 190h30"/>
+                <rect x="237" y="147" width="60" height="32" rx="2" fill="var(--brand-default)" stroke="none" opacity=".18"/>
+                <path d="M244 156h22M244 164h34M244 172h16" stroke-width="2.5"/>
+                <path d="M168 186h44" stroke-width="2.5"/>
+                <path d="M174 182v4M184 182v4M194 182v4M204 182v4" stroke-width="2"/>
+
+                <!-- the chair only exists once the figure sits back -->
+                <g class="sm-chair">
+                  <path d="M72 210h52"/>
+                  <path d="M74 210l-12 -44" stroke-width="2.5"/>
+                  <path d="M98 210v40M80 250h36" stroke-width="2.5"/>
+                </g>
+
+                <!-- hips are the pivot for the torso and both legs -->
+                <g class="sm-torso">
+                  <circle cx="100" cy="120" r="14"/>
+                  <path d="M100 134v62"/>
+                  <path d="M92 138l8 18 8-18" stroke-width="2"/>
+                  <rect x="94" y="156" width="12" height="9" rx="1.5" stroke-width="2"/>
+                  <g class="sm-arm"><path d="M100 150l24 20 40 14"/></g>
+                  <path class="sm-arm-far" d="M100 150l-16 28" stroke-width="2.5"/>
+                </g>
+                <g class="sm-leg-a"><path d="M100 196l-11 62"/></g>
+                <g class="sm-leg-b"><path d="M100 196l13 62"/></g>
+
+                <rect x="336" y="210" width="48" height="48" rx="2"/>
+                <path d="M360 210v48M336 234h48" stroke-width="2.5"/>
+                <rect x="344" y="178" width="32" height="32" rx="2"/>
+                <path d="M360 178v32" stroke-width="2.5"/>
+                <path d="M44 258v-16"/>
+                <path d="M44 246c-11-4-13-15-13-15s11 1 13 11M44 244c9-5 11-16 11-16s-10 2-11 12"/>
+                <path d="M34 258h20" stroke-width="2.5"/>
+              </g>
+            </svg>
+          </div>
         </div>
+        <p class="sr-only" data-hero-live aria-live="polite"></p>
         <button class="btn sm panel-play" type="button" id="tour-open" aria-haspopup="dialog">
           <svg width="12" height="14" viewBox="0 0 12 14" aria-hidden="true" focusable="false">
             <path d="M1.5 1.1v11.8c0 .5.5.8 1 .6l9.1-5.9c.4-.3.4-.9 0-1.2L2.5.5c-.5-.3-1 0-1 .6Z" fill="currentColor"/>
