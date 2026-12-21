@@ -9,7 +9,9 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalLong;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -44,9 +46,14 @@ import org.springframework.stereotype.Service;
 @Service
 public class CrawlService {
 
+    private static final List<String> FAMILY_NAMES = List.of("design", "tech", "sales", "marketing");
+
     private static final Logger LOG = LoggerFactory.getLogger(CrawlService.class);
 
     private final BoardRegistry registry;
+    private final BoardScheduler scheduler;
+    private final int runBudget;
+    private final JobFamilies families;
     private final Map<String, SourceAdapter> adapters;
     private final Normalizer normalizer;
     private final JobRepository jobs;
@@ -72,6 +79,9 @@ public class CrawlService {
             JobRepository jobs, JobRawStore rawStore, CrawlStatusRepository statusRepository, ClosureSweep closureSweep,
             Clock clock, BoardRegistry registry, Sleeper sleeper) {
         this.registry = registry;
+        this.scheduler = new BoardScheduler(registry, properties);
+        this.runBudget = properties.tiers().runBudget();
+        this.families = new JobFamilies(properties);
         this.adapters = adapters.stream().collect(Collectors.toMap(SourceAdapter::provider, Function.identity()));
         this.normalizer = normalizer;
         this.jobs = jobs;
@@ -87,10 +97,10 @@ public class CrawlService {
         this.sizeWarningRatio = properties.http().sizeWarningRatio();
     }
 
-    /** Crawls every board in turn, one after another with a short pause between them, and records the outcome. */
+    /** Crawls the boards that are due in turn, one after another with a short pause between them, and records the outcome. */
     public CrawlResult crawlAll() {
         Instant start = clock.instant();
-        List<Board> boards = registry.activeBoards();
+        List<Board> boards = scheduler.dueBoards(start, runBudget);
         List<String> failed = new ArrayList<>();
         List<BoardQuality> quality = new ArrayList<>();
         int upserted = 0;
@@ -101,7 +111,10 @@ public class CrawlService {
                 break;
             }
             try {
-                BoardQuality q = crawlBoard(board, start);
+                Crawled crawled = ListCap.with(registry.sizeCapBytes(board), () -> crawlBoard(board, start));
+                BoardQuality q = crawled.quality();
+                registry.recordSuccess(board, start, crawled.openJobs(), crawled.countries(), crawled.families(),
+                        q.listBytes());
                 quality.add(q);
                 upserted += q.normalized();
                 LOG.info("crawled {}: read={} normalized={} skipped={} withPay={} withCountry={} detailFailed={}",
@@ -112,12 +125,25 @@ public class CrawlService {
                 }
             } catch (RuntimeException e) {
                 failed.add(board.source());
+                recordFailure(board, start);
                 LOG.warn("board {} failed: {}", board.source(), describe(e));
             }
         }
         List<BoardQuality> swept = closureSweep.run(start, quality);
         statusRepository.save(new CrawlStatus(start, failed));
         return new CrawlResult(start, failed, upserted, swept);
+    }
+
+    /** What a crawl of one board read, for its quality entry and the registry's history of it. */
+    private record Crawled(BoardQuality quality, int openJobs, Set<String> countries, Set<String> families) {
+    }
+
+    private void recordFailure(Board board, Instant start) {
+        try {
+            registry.recordFailure(board, start);
+        } catch (RuntimeException e) {
+            LOG.warn("board {} failure not recorded: {}", board.source(), describe(e));
+        }
     }
 
     private boolean pauseBetweenBoards() {
@@ -133,7 +159,7 @@ public class CrawlService {
         }
     }
 
-    private BoardQuality crawlBoard(Board board, Instant start) {
+    private Crawled crawlBoard(Board board, Instant start) {
         SourceAdapter adapter = adapters.get(board.provider());
         if (adapter == null) {
             throw new IllegalStateException("no adapter for provider " + board.provider());
@@ -165,9 +191,20 @@ public class CrawlService {
         int withPay = (int) stored.stream().filter(j -> j.salary() != null).count();
         int withCountry = (int) stored.stream().filter(j -> j.country() != null).count();
         boolean nearCap = result.listBytes() > maxListBytes * sizeWarningRatio;
-        return new BoardQuality(board.source(), read.size(), stored.size(), read.size() - stored.size(), withPay,
-                withCountry, result.failedSourceJobIds().size(), read.isEmpty() && seen.isEmpty(), false,
+        BoardQuality quality = new BoardQuality(board.source(), read.size(), stored.size(), read.size() - stored.size(),
+                withPay, withCountry, result.failedSourceJobIds().size(), read.isEmpty() && seen.isEmpty(), false,
                 result.listBytes(), nearCap);
+        Set<String> countries = new TreeSet<>();
+        stored.forEach(j -> countries.addAll(j.countries()));
+        Set<String> seenFamilies = new TreeSet<>();
+        for (Job job : stored) {
+            for (String name : FAMILY_NAMES) {
+                if (this.families.fits(name, job.title())) {
+                    seenFamilies.add(name);
+                }
+            }
+        }
+        return new Crawled(quality, stored.size() + seen.size(), countries, seenFamilies);
     }
 
     /**

@@ -1,7 +1,11 @@
 package design.seekfolio.ingest;
 
+import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
+import java.util.OptionalLong;
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * The boards the crawl may read, held in the database. The configured list is only the seed
@@ -23,4 +27,28 @@ public interface BoardRegistry {
      * @param discoveredBy {@code SEED} or {@code PROBE}
      */
     void upsertNew(Board board, String discoveredBy);
+
+    /** Every {@code NEW} or {@code ACTIVE} board with its crawl history: the boards the scheduler chooses from. */
+    List<BoardState> schedulable();
+
+    /** The list-response cap learned for this board, empty until a crawl has measured it. */
+    OptionalLong sizeCapBytes(Board board);
+
+    /**
+     * Records a crawl that read the board: its open job count, the countries and job families seen
+     * (added to those already known), the list size (folded into the average, which sets the cap), a
+     * reset failure counter, the tier it now belongs in and, for a {@code NEW} board, status {@code ACTIVE}.
+     */
+    void recordSuccess(Board board, Instant at, int openJobs, Set<String> countries, Set<String> families,
+            long listBytes);
+
+    /** Records a crawl that could not read the board; at the failure limit it becomes {@code DISABLED}. */
+    void recordFailure(Board board, Instant at);
+
+    /** Notes that a user needed these boards: they are {@code HOT} for the next 14 days. */
+    void markDemanded(Collection<Board> boards, Instant at);
+
+    /** Calls {@code listener} after every change that can alter which boards are crawlable. */
+    default void onChange(Runnable listener) {
+    }
 }
