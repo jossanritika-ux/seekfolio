@@ -166,11 +166,62 @@ class CrawlServiceTest {
     private final List<Long> pauses = new ArrayList<>();
 
     private MemoryBoardRegistry registry;
+    private final MemoryLocks locks = new MemoryLocks();
+
+    /** In-memory board locks that record what is held and what was released. */
+    private static final class MemoryLocks implements BoardLocks {
+        final Set<String> taken = new HashSet<>();
+        final List<String> released = new ArrayList<>();
+
+        @Override
+        public Optional<Held> tryLock(String boardId) {
+            if (!taken.add(boardId)) {
+                return Optional.empty();
+            }
+            return Optional.of(() -> {
+                taken.remove(boardId);
+                released.add(boardId);
+            });
+        }
+    }
+
+    @Test
+    void aBoardHeldElsewhereIsSkippedNotFailedAndOthersStillCrawl() {
+        List<String> fetched = new ArrayList<>();
+        SourceAdapter greenhouse = new Adapter("greenhouse", b -> {
+            fetched.add(b.source());
+            return read(b);
+        });
+        CrawlService crawl = service(props(List.of(GH_A, GH_B)), greenhouse);
+        locks.taken.add(GH_A.source());
+
+        CrawlResult result = crawl.crawlAll();
+
+        assertThat(fetched).containsExactly(GH_B.source());
+        assertThat(result.failedSources()).isEmpty();
+        assertThat(locks.taken).containsExactly(GH_A.source());
+    }
+
+    @Test
+    void theLockIsReleasedWhenTheBoardFailsAndWhenItSucceeds() {
+        SourceAdapter greenhouse = new Adapter("greenhouse", b -> {
+            if (b.equals(GH_A)) {
+                throw new IllegalStateException("boom");
+            }
+            return read(b);
+        });
+
+        CrawlResult result = service(props(List.of(GH_A, GH_B)), greenhouse).crawlAll();
+
+        assertThat(result.failedSources()).containsExactly(GH_A.source());
+        assertThat(locks.released).containsExactlyInAnyOrder(GH_A.source(), GH_B.source());
+        assertThat(locks.taken).isEmpty();
+    }
 
     private CrawlService service(IngestProperties properties, SourceAdapter... adapters) {
         registry = new MemoryBoardRegistry(properties.boards());
         return new CrawlService(properties, List.of(adapters), new Normalizer(CLOCK), jobs, raw, status,
-                new ClosureSweep(properties, jobs, successes), CLOCK, registry, pauses::add);
+                new ClosureSweep(properties, jobs, successes), CLOCK, registry, locks, pauses::add);
     }
 
     private static IngestProperties props(List<Board> boards) {
@@ -669,7 +720,7 @@ class CrawlServiceTest {
         CrawlService crawl = new CrawlService(props(List.of(GH_A, GH_B, LEVER_C)), List.of(greenhouse),
                 new Normalizer(CLOCK), jobs, raw, status,
                 new ClosureSweep(props(List.of(GH_A, GH_B, LEVER_C)), jobs, successes), CLOCK,
-                new MemoryBoardRegistry(List.of(GH_A, GH_B, LEVER_C)), millis -> {
+                new MemoryBoardRegistry(List.of(GH_A, GH_B, LEVER_C)), new MemoryLocks(), millis -> {
                     throw new InterruptedException();
                 });
 
