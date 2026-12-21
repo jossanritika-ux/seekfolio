@@ -4,6 +4,7 @@ import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 /**
  * Persistence for {@link Job}, keyed on the natural key
@@ -76,6 +77,12 @@ public interface JobRepository {
 
     /** Every posting that has not been closed. */
     List<Job> findAllOpen();
+
+    /**
+     * The description text of one open posting, by its {@code id}; empty for an unknown or closed one.
+     * The list the API serves leaves the text out, so the job page reads it here.
+     */
+    Optional<String> findOpenText(String id);
 
     /** How many postings of one board are open ({@code closed_at IS NULL}). */
     int countOpen(String source);

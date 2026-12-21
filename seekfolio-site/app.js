@@ -1,5 +1,5 @@
 import * as D from "./data.js";
-import { createLive, matchesTitle, skillsIn, BOARDS } from "./live.js";
+import { createLive, matchesTitle, skillsOf, BOARDS } from "./live.js";
 import { logoImg } from "./logos.js";
 import { countryName, filterCountries } from "./job-fields.js";
 import { bubbles, togglePause, restoreRails } from "./bubbles.js";
@@ -132,7 +132,7 @@ const SKILL_LINE = D.RESUME_LINES.length - 1;
 function kit() {
   const j = currentJob();
   if (!j.live) return { changes: D.CHANGES, ask: D.TAILOR_SKILLS };
-  const named = skillsIn(j.text), ask = named.filter((n) => !IN_RESUME.includes(n)).map((n) => [n, "Named in the posting"]);
+  const named = skillsOf(j), ask = named.filter((n) => !IN_RESUME.includes(n)).map((n) => [n, "Named in the posting"]);
   const changes = REWORDS.filter(([skill]) => named.includes(skill)).map(([skill, line, after]) => ({ id: "lv" + line, skill, line, after, note: "The posting names this. Uses experience already in your resume." }));
   const have = D.RESUME_LINES[SKILL_LINE].split(" · "), first = have.filter((s) => named.includes(s)), added = ask.map(([s]) => s).filter((s) => S.tailor.skills[s] === "have");
   const after = [...first, ...have.filter((s) => !first.includes(s)), ...added].join(" · ");
@@ -170,7 +170,7 @@ const resumeText = () => {
 
 /* Resume actions on a live posting */
 function liveResume(j) {
-  S.current = j.id; useJob(j.id); S.target = { id: j.id, company: j.company, title: j.title, location: j.location, text: j.text };
+  S.current = j.id; useJob(j.id); S.target = { id: j.id, company: j.company, title: j.title, location: j.location, signals: j.signals, text: live.textFor(j) };
   const t = tailorInfo(), apply = (cls) => btn("Apply on company site ↗", { a: "liveapply", v: j.id, cls });
   if (t.state !== "done") return `<p class="t-body-14">Your resume: <b>Original</b> · Ritika_Jossan_Resume.docx</p><div class="foot-actions">${btn(t.state === "part" ? "Continue tailoring" : "Tailor resume", { a: "nav", v: "tailor", cls: "primary full" })}${btn("Create cover letter", { a: "nav", v: "cover", cls: "full" })}</div>`;
   return `<p class="t-body-14"><b>Your tailored resume for this job is ready.</b> You apply on ${esc(j.company)}’s site.</p><div class="foot-actions">${apply("primary full")}${btn("View", { a: "viewresume", cls: "sm" })}${btn("Word", { a: "dlresume", cls: "sm" })}${btn("PDF", { a: "pdfresume", cls: "sm" })}${btn("Edit resume", { a: "nav", v: "tailor", cls: "sm span" })}${btn("Create cover letter", { a: "nav", v: "cover", cls: "sm span2" })}</div>`;

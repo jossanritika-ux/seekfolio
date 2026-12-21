@@ -1,7 +1,7 @@
 # `design.seekfolio.jobs`
 
 The `Job` aggregate, its persistence, and the public read API
-(`GET /api/jobs`). This module never depends on `ingest` or `contacts`
+(`GET /api/jobs`, and `GET /api/jobs/{id}` for one open posting's text). This module never depends on `ingest` or `contacts`
 (`ModuleBoundaryTest` enforces both directions) — it knows nothing about how
 a posting arrived, only what one looks like once it has.
 
@@ -39,6 +39,16 @@ those rules to drift out of sync.
   The place resolver (`ingest.PlaceResolver`) reads the location the same way
   as the country resolver, so the countries of the places are the job's
   `countries`.
+- **The list carries no text.** `JobResponse.Item` has `signals` (`JobSignals`:
+  `yearsRequired`, `skills`, `sponsorship`) instead of `text`; they are computed
+  from `descriptionText` when the response is built, so there is no column and
+  no migration, and the existing ETag and rebuild rules apply. The text is read
+  per request by `JobRepository.findOpenText(id)` (one parameterised
+  `SELECT description_text ... WHERE id = :id AND closed_at IS NULL`) and served
+  by `GET /api/jobs/{id}` as `{id, text}`. The list went from 2.1 MB to 0.17 MB
+  raw (538 KB to 20 KB gzipped) for 295 postings. The patterns in
+  `JobSignals` are ports of `live.js`'s; `JobSignalsTest` holds them to a table
+  produced by the JavaScript originals.
 - **`boardCount`** in the `/api/jobs` response comes from the `BoardCount`
   interface (implemented by the ingest configuration, like `LogoDomains`), so
   this package still knows nothing of ingest.

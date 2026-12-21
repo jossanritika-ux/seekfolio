@@ -45,6 +45,9 @@ class SqlInjectionIT {
     @Autowired
     private Normalizer normalizer;
 
+    @Autowired
+    private design.seekfolio.jobs.JobApiController controller;
+
     private static void awaitConnectable() {
         long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(30);
         while (true) {
@@ -140,6 +143,36 @@ class SqlInjectionIT {
         String title = ("Designer'); DROP TABLE job;-- ").repeat(20_000);
 
         assertThat(storeAndRead(raw("1", title, "Co", "Remote", "d")).title()).isEqualTo(title);
+        assertTheTableIsStillThere();
+    }
+
+    @Test
+    void theTextLookupBindsAHostileIdAndOnlyEverReadsOpenRows() {
+        Job posted = normalizer.normalize(raw("1", "Product Designer", "Co", "Remote", "the 'real' text; --")).orElseThrow();
+        repository.upsertAll(List.of(posted));
+
+        assertThat(repository.findOpenText(posted.id())).contains("the 'real' text; --");
+        for (String hostile : List.of(posted.id() + "' OR '1'='1", "x'; DROP TABLE job;--", "%", "_", "")) {
+            assertThat(repository.findOpenText(hostile)).as(hostile).isEmpty();
+        }
+        assertTheTableIsStillThere();
+
+        repository.closeNotSeenSince(posted.source(), Instant.now().plusSeconds(3600));
+        assertThat(repository.findOpenText(posted.id())).as("a closed posting has no text to serve").isEmpty();
+    }
+
+    @Test
+    void theTextEndpointRefusesAHostileIdBeforeTheStore() {
+        Job posted = normalizer.normalize(raw("1", "Product Designer", "Co", "Remote", "text")).orElseThrow();
+        repository.upsertAll(List.of(posted));
+
+        for (String hostile : List.of(posted.id() + "' OR '1'='1", "x'; DROP TABLE job;--", "a b", "../x")) {
+            var response = controller.text(hostile, new org.springframework.mock.web.MockHttpServletRequest(), null);
+            assertThat(response.getStatusCode().value()).as(hostile).isEqualTo(400);
+            assertThat(new String(response.getBody(), java.nio.charset.StandardCharsets.UTF_8)).isEqualTo("{\"error\":\"bad_id\"}");
+        }
+        var found = controller.text(posted.id(), new org.springframework.mock.web.MockHttpServletRequest(), null);
+        assertThat(found.getStatusCode().value()).isEqualTo(200);
         assertTheTableIsStillThere();
     }
 

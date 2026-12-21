@@ -14,6 +14,8 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
 import java.util.TreeSet;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -80,6 +82,10 @@ public class JdbcJobRepository implements JobRepository {
             FROM job
             WHERE closed_at IS NULL
             ORDER BY posted_at DESC, id
+            """;
+
+    private static final String FIND_OPEN_TEXT = """
+            SELECT description_text FROM job WHERE id = :id AND closed_at IS NULL
             """;
 
     private static final String CLOSE_NOT_SEEN = """
@@ -174,6 +180,16 @@ public class JdbcJobRepository implements JobRepository {
     @Override
     public List<Job> findAllOpen() {
         return jdbc.query(FIND_ALL_OPEN, JdbcJobRepository::toJob);
+    }
+
+    @Override
+    public Optional<String> findOpenText(String id) {
+        try {
+            return jdbc.query(FIND_OPEN_TEXT, new MapSqlParameterSource("id", id), (rs, row) -> Objects.requireNonNullElse(rs.getString(1), ""))
+                    .stream().findFirst();
+        } catch (DataAccessException e) {
+            throw new JobPersistenceException("text read failed" + sqlStateOf(e));
+        }
     }
 
     @Override

@@ -184,11 +184,14 @@ class LogHygieneIT {
         try (LogCapture logs = new LogCapture(LOGGERS)) {
             crawlService.crawlAll();
 
-            String served = new String(new JobApiController(jobRepository, crawlStatusRepository,
-                    new ApiProperties(null, false, null, null), Clock.systemUTC())
-                    .list(new org.springframework.mock.web.MockHttpServletRequest(), null).getBody());
+            JobApiController api = new JobApiController(jobRepository, crawlStatusRepository,
+                    new ApiProperties(null, false, null, null), Clock.systemUTC());
+            String served = new String(api.list(new org.springframework.mock.web.MockHttpServletRequest(), null).getBody());
+            String id = jobRepository.findAllOpen().get(0).id();
+            String text = new String(api.text(id, new org.springframework.mock.web.MockHttpServletRequest(), null).getBody());
             assertThat(served).as("the posting was really crawled, stored and served")
-                    .contains("CANARY-DESC-7f3a", "CANARY-TITLE-91bc", "CANARY-LOC-55d0");
+                    .contains("CANARY-TITLE-91bc", "CANARY-LOC-55d0");
+            assertThat(text).as("and its text is served on request").contains("CANARY-DESC-7f3a");
             assertThat(logs.text()).as("the capture is live").contains("crawled greenhouse:acme");
             assertNoCanaryIn(logs.text());
         }

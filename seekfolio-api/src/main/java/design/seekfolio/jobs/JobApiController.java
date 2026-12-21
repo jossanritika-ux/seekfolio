@@ -1,5 +1,6 @@
 package design.seekfolio.jobs;
 
+import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Clock;
@@ -11,6 +12,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.regex.Pattern;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -26,13 +28,15 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.CrossOrigin;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestMethod;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * {@code GET /api/jobs}: every open posting plus how the last crawl went, in the shape of spec §4.1.
+ * {@code GET /api/jobs}: every open posting plus how the last crawl went, in the shape of spec §4.1, without
+ * the postings' text; {@code GET /api/jobs/{id}} serves one open posting's text.
  *
  * <p>The body is built from the store and kept in memory. Each request does one single-row read of the
  * stored {@link CrawlStatus}; the body is rebuilt only when that crawl's {@code fetchedAt} changed (or
@@ -52,6 +56,7 @@ public class JobApiController {
 
     private static final Logger LOG = LoggerFactory.getLogger(JobApiController.class);
     private static final ObjectMapper JSON = JacksonConfig.hardenedMapper();
+    private static final Pattern ID = Pattern.compile("^[A-Za-z0-9_-]{1,100}$");
 
     private final JobRepository jobs;
     private final CrawlStatusRepository statuses;
@@ -102,6 +107,47 @@ public class JobApiController {
         return ResponseEntity.ok()
                 .eTag(snapshot.etag()).cacheControl(CacheControl.noCache())
                 .contentType(MediaType.APPLICATION_JSON).body(snapshot.body());
+    }
+
+    /**
+     * One open posting's full text, which the list leaves out. The id is checked against a whitelist before
+     * it goes near the store (where it is a bound parameter regardless); an unknown or closed posting is a
+     * 404 with the same fixed body.
+     */
+    @GetMapping("/{id}")
+    public ResponseEntity<byte[]> text(
+            @PathVariable("id") String id,
+            HttpServletRequest request,
+            @RequestHeader(value = HttpHeaders.IF_NONE_MATCH, required = false) String ifNoneMatch) {
+        long wait = limiter.tryAcquire(clientAddress(request));
+        if (wait > 0) {
+            return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                    .header(HttpHeaders.RETRY_AFTER, Long.toString(wait)).build();
+        }
+        if (!ID.matcher(id).matches()) {
+            return error(HttpStatus.BAD_REQUEST, "bad_id");
+        }
+        Optional<String> text = jobs.findOpenText(id);
+        if (text.isEmpty()) {
+            return error(HttpStatus.NOT_FOUND, "not_found");
+        }
+        byte[] body;
+        try {
+            body = JSON.writeValueAsBytes(new JobTextResponse(id, text.get()));
+        } catch (JsonProcessingException e) {
+            throw new IllegalStateException("job text could not be serialised", e);
+        }
+        String etag = '"' + sha256Hex(body) + '"';
+        if (matches(ifNoneMatch, etag)) {
+            return ResponseEntity.status(HttpStatus.NOT_MODIFIED).eTag(etag).cacheControl(CacheControl.noCache()).build();
+        }
+        return ResponseEntity.ok().eTag(etag).cacheControl(CacheControl.noCache())
+                .contentType(MediaType.APPLICATION_JSON).body(body);
+    }
+
+    private static ResponseEntity<byte[]> error(HttpStatus status, String code) {
+        return ResponseEntity.status(status).contentType(MediaType.APPLICATION_JSON)
+                .body(("{\"error\":\"" + code + "\"}").getBytes(StandardCharsets.UTF_8));
     }
 
     /** The connection's address; {@code X-Forwarded-For} (its last entry, the one our proxy added) only when trusted. */

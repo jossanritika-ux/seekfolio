@@ -13,7 +13,8 @@ import com.fasterxml.jackson.annotation.JsonInclude.Include;
  * The wire shape of {@code GET /api/jobs} (spec §4.1): what {@code live.js} consumes, plus the
  * additive {@code boardCount} (how many boards are configured), {@code pay}, {@code country},
  * {@code countries} and {@code places} (never null, empty when none; each place a country, a region and a city, the last two may be null) and {@code logoDomain} (the company's website host, from the
- * board's configuration). A field that has no value is {@code null}, never absent,
+ * board's configuration) and {@code signals} (what the text says about years of experience, skills and sponsorship; the
+ * text itself is served per posting, see {@link JobTextResponse}). A field that has no value is {@code null}, never absent,
  * and nothing outside this list (raw payloads, hashes, source ids, {@code closedAt}) is exposed.
  */
 @JsonInclude(Include.ALWAYS)
@@ -23,7 +24,10 @@ public record JobResponse(
         List<String> failedSources,
         List<Item> jobs) {
 
-    /** One posting. {@code foreign} and {@code text} are the names {@code live.js} already reads. */
+    /**
+     * One posting. {@code foreign} is the name {@code live.js} already reads. The posting's text is not here:
+     * {@code signals} carries what the list needs from it, and {@code GET /api/jobs/{id}} serves the text.
+     */
     @JsonInclude(Include.ALWAYS)
     public record Item(
             String id,
@@ -38,7 +42,7 @@ public record JobResponse(
             String posted,
             String postedPrecision,
             String url,
-            String text,
+            JobSignals signals,
             LegacySalary salary,
             Pay pay,
             String logoDomain) {
@@ -49,7 +53,7 @@ public record JobResponse(
             return new Item(
                     job.id(), job.company(), job.title(), job.location(), job.workplace(), job.foreignOnly(),
                     job.country(), job.countries(), job.places(), posted(job), job.postedPrecision() == null ? null : job.postedPrecision().name(),
-                    job.url(), job.descriptionText(),
+                    job.url(), JobSignals.of(job.descriptionText()),
                     yearlyDollars ? new LegacySalary(amount(pay.min()), amount(pay.max())) : null,
                     pay == null ? null : new Pay(amount(pay.min()), amount(pay.max()), pay.currency(), pay.period().name()),
                     logoDomain);

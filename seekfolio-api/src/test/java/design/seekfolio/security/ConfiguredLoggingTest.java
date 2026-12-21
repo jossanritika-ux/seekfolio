@@ -77,11 +77,15 @@ class ConfiguredLoggingTest {
         when(jobs.findAllOpen()).thenReturn(List.of(Job.of("gh-acme-1", "greenhouse:acme", "1", "Acme",
                 "Product Designer CANARY-TITLE-91bc", "CANARY-LOC-55d0", "remote", false, null, at,
                 PostedPrecision.TIMESTAMP, "https://example.com/1", DESCRIPTION, null, at, at, at, null)));
+        when(jobs.findOpenText("gh-acme-1")).thenReturn(Optional.of(DESCRIPTION));
 
         try (LogCapture logs = new LogCapture("org.springframework", "design.seekfolio")) {
             String body = mvc.perform(get("/api/jobs")).andReturn().getResponse().getContentAsString();
 
-            assertThat(body).as("the caller does get the posting").contains("CANARY-DESC-7f3a");
+            String text = mvc.perform(get("/api/jobs/gh-acme-1")).andReturn().getResponse().getContentAsString();
+
+            assertThat(body).as("the caller does get the posting").contains("CANARY-TITLE-91bc");
+            assertThat(text).as("and its text from the text endpoint").contains("CANARY-DESC-7f3a");
             assertThat(logs.events()).as("the capture is live").isNotEmpty();
             assertThat(logs.text()).doesNotContain("CANARY-DESC", "CANARY-TITLE", "CANARY-LOC");
         }

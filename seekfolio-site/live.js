@@ -101,9 +101,9 @@ export function fitFor(job, S, sponsorNeeded) {
   const level = /\b(staff|principal)\b/.test(t) ? "Staff" : /\b(senior|sr\.?|lead)\b/.test(t) ? "Senior" : /\b(junior|jr\.?|intern|associate|new grad|early career)\b/.test(t) ? "Entry" : null;
   add("Level", !level ? "unknown" : level === S.level ? "fit" : "miss", level ? `Title says ${level}` : "Level not stated in the title");
 
-  const exp = job.text.match(/(\d{1,2})\s*(?:\+|(?:-|–|to)\s*\d{1,2}\+?)?\s*years?(?:['’])?\s*(?:of)?\s*[^.\n]{0,40}?(?:experience|design)/i);
+  const sig = signalsOf(job), years = sig.yearsRequired;
   const mine = parseInt(S.exp, 10);
-  add("Experience", !exp ? "unknown" : +exp[1] <= mine ? "fit" : "miss", exp ? `Asks for ${exp[1]}+ years` : "Years not stated");
+  add("Experience", years == null ? "unknown" : years <= mine ? "fit" : "miss", years != null ? `Asks for ${years}+ years` : "Years not stated");
 
   const where = `${job.location} ${job.workplace}`.toLowerCase();
   const remote = /remote/.test(where), hybrid = /hybrid/.test(where), onsite = /on-?site/.test(where);
@@ -118,18 +118,28 @@ export function fitFor(job, S, sponsorNeeded) {
   add("Salary floor", !job.salary ? "unknown" : job.salary.max >= floor ? "fit" : "miss", job.salary ? `${money(job.salary.min)}–${money(job.salary.max)}` : "Salary not stated");
 
   const must = Object.keys(S.skills).filter((k) => S.skills[k]);
-  const absent = must.filter((k) => !SKILL_PATTERNS.find(([n]) => n === k)?.[1].test(job.text));
+  const absent = must.filter((k) => !sig.skills.includes(k));
   add("Must-have skills", absent.length ? "miss" : "fit", absent.length ? `${absent.join(", ")} not mentioned` : must.length ? `Mentions ${must.join(", ")}` : "None selected");
 
   if (sponsorNeeded) {
-    const no = /(unable|not able|not eligible|do(es)? not|don['’]t|cannot|can['’]t|will not|won['’]t|no)\b[^.\n]{0,60}sponsor|without[^.\n]{0,40}sponsorship/i.test(job.text);
-    const yes = !no && /sponsorship (is )?(available|offered)|we (do |will |can )?sponsor\b|visa sponsorship:?\s*yes/i.test(job.text);
+    const no = sig.sponsorship === "no", yes = sig.sponsorship === "yes";
     add("Work authorization", no ? "miss" : yes ? "fit" : "unknown", no ? "Posting says no sponsorship" : yes ? "Posting offers sponsorship" : "Sponsorship not stated");
   }
   return { rules, fit: rules.filter((r) => r.state === "fit").length, miss: rules.filter((r) => r.state === "miss").length, unknown: rules.filter((r) => r.state === "unknown").length };
 }
 
 export const skillsIn = (text) => SKILL_PATTERNS.filter(([, re]) => re.test(text)).map(([n]) => n);
+
+// The API sends what the fit rules read from a posting's text as `signals` ({yearsRequired, skills, sponsorship}),
+// so the list does not carry the text. A job that has only `text` (saved before the API changed) gets them from the same patterns.
+export function textSignals(text) {
+  const exp = text.match(/(\d{1,2})\s*(?:\+|(?:-|–|to)\s*\d{1,2}\+?)?\s*years?(?:['’])?\s*(?:of)?\s*[^.\n]{0,40}?(?:experience|design)/i);
+  const no = /(unable|not able|not eligible|do(es)? not|don['’]t|cannot|can['’]t|will not|won['’]t|no)\b[^.\n]{0,60}sponsor|without[^.\n]{0,40}sponsorship/i.test(text);
+  const yes = !no && /sponsorship (is )?(available|offered)|we (do |will |can )?sponsor\b|visa sponsorship:?\s*yes/i.test(text);
+  return { yearsRequired: exp ? +exp[1] : null, skills: skillsIn(text), sponsorship: no ? "no" : yes ? "yes" : null };
+}
+export const signalsOf = (job) => job.signals || (typeof job.text === "string" ? textSignals(job.text) : { yearsRequired: null, skills: [], sponsorship: null });
+export const skillsOf = (job) => signalsOf(job).skills;
 
 /* ---------- Screens and actions ---------- */
 export function createLive(h) {
@@ -181,6 +191,25 @@ export function createLive(h) {
 
   // The API's board count; an API without it gives the number of companies among the loaded jobs.
   const boards = () => L.boardCount ?? new Set(L.jobs.map((j) => j.company)).size;
+
+  // The posting's text is not in the list: it is fetched when its page opens and kept in memory per id.
+  const TEXTS = {};
+  async function fetchText(id) {
+    try {
+      const d = await getJson("/api/jobs/" + encodeURIComponent(id));
+      if (typeof d.text !== "string") throw new Error("no text");
+      TEXTS[id] = { status: "ready", text: d.text };
+    } catch { TEXTS[id] = { status: "error" }; }
+    h.render();
+  }
+  const textFor = (j) => (typeof j.text === "string" ? j.text : TEXTS[j.id]?.status === "ready" ? TEXTS[j.id].text : undefined);
+  function postingText(j) {
+    const t = textFor(j);
+    if (t !== undefined) return `<div class="live-text t-body-15">${esc(t)}</div>`;
+    if (!TEXTS[j.id]) { TEXTS[j.id] = { status: "loading" }; setTimeout(() => fetchText(j.id), 0); }
+    if (TEXTS[j.id].status === "error") return `<p class="t-body-14" style="margin-top:16px">Could not load the posting.${/^https?:\/\//i.test(j.url || "") ? ` <a class="link" target="_blank" rel="noopener noreferrer" href="${esc(j.url)}">Open the original posting ↗</a>` : ""}</p>`;
+    return `<p class="t-body-14 muted" style="margin-top:16px" role="status">Loading the posting…</p>`;
+  }
 
   const find = (id) => L.jobs.find((j) => j.id === id) || h.S().liveSaved[id];
   const initials = (s) => s.slice(0, 2).toUpperCase();
@@ -243,7 +272,7 @@ export function createLive(h) {
   function detailView(id) {
     const S = h.S(), j = find(id);
     if (!j) { ensure(); return `<div class="wrap"><a class="back t-body-14" href="#/jobs">← Back</a><div class="panel" style="margin-top:16px">${L.status === "ready" ? "This posting is no longer on the company’s board." : L.status === "error" ? "Couldn’t load live jobs. Go back and try again." : "Loading the posting…"}</div></div>`; }
-    const f = fitFor(j, S, h.visaOn()), named = skillsIn(j.text);
+    const f = fitFor(j, S, h.visaOn()), named = skillsOf(j);
     const mine = new Set([...S.onb.skills, ...(S.onb.skills.includes("Component library") ? ["Design systems"] : []), ...(S.onb.skills.includes("Accessibility") ? ["Accessibility (WCAG)"] : [])]);
     const has = named.filter((n) => mine.has(n)), not = named.filter((n) => !mine.has(n));
     const asking = S.opened.some((o) => o.id === j.id), isApplied = S.apps.some((a) => a.id === j.id + "-app");
@@ -259,7 +288,7 @@ export function createLive(h) {
           <div class="strip"><div class="eyebrow">Search LinkedIn in your own account</div><div class="row wrap-row" style="margin-top:8px"><a class="btn" style="text-decoration:none" target="_blank" rel="noopener noreferrer" href="${li(j.company + (isDesign(j.title) ? " design" : " " + j.title.split(/[,(\-–]/)[0].trim()))}">${isDesign(j.title) ? "Design team" : "People in similar roles"} ↗</a><a class="btn" style="text-decoration:none" target="_blank" rel="noopener noreferrer" href="${li(j.company + " recruiter")}">Recruiters ↗</a></div></div>
           ${teamBlock(j)}
           <div class="divider" style="margin:16px -24px 0"></div>
-          <div class="live-text t-body-15">${esc(j.text)}</div></article>
+          ${postingText(j)}</article>
         <aside class="panel side-fit">
           <div class="side-scroll skill-groups"><h2 class="t-heading-20">Does this job fit you?</h2><p class="t-body-14-m" style="margin-top:8px">${summary(f)}</p>
             <div style="margin-top:16px">${f.rules.map((r) => `<div class="rule-row"><span class="${r.state === "fit" ? "ok" : r.state === "miss" ? "bad" : "muted"}" aria-label="${r.state === "fit" ? "Fits" : r.state === "miss" ? "Does not fit" : "Not stated"}">${r.state === "fit" ? "✓" : r.state === "miss" ? "✕" : "?"}</span><div><div class="t-body-14-m">${r.name}</div><div class="t-body-14 muted">${esc(r.detail)}</div></div></div>`).join("")}</div>
@@ -317,5 +346,5 @@ export function createLive(h) {
   const regions = (country) => { ensure(); return regionOptions(L.jobs, country); };
   const cities = (country, region) => { ensure(); return cityOptions(L.jobs, country, region); };
 
-  return { jobsView, detailView, actions, find, top, newest, recent, loadState, countries, regions, cities };
+  return { jobsView, detailView, actions, find, textFor, top, newest, recent, loadState, countries, regions, cities };
 }

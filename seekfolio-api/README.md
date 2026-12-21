@@ -60,7 +60,7 @@ see the root README's Secrets section.
 
 ### Production profile
 
-`SPRING_PROFILES_ACTIVE=prod` adds `application-prod.yml` on top of the defaults above. It is for the VPS, where only the local Caddy talks to the app, and it keeps bandwidth small (`/api/jobs` measured 2.2 MB raw / 0.58 MB gzipped for about 295 jobs, so the rate limit stays low):
+`SPRING_PROFILES_ACTIVE=prod` adds `application-prod.yml` on top of the defaults above. It is for the VPS, where only the local Caddy talks to the app, and it keeps bandwidth small (`/api/jobs` measured 2.2 MB raw / 0.58 MB gzipped for about 295 jobs while every job carried its full text; without the text it is 0.17 MB raw / 0.02 MB gzipped, see below, so the rate limit stays low):
 
 | Property | `prod` value | Why |
 | --- | --- | --- |
@@ -102,7 +102,7 @@ CORS-restricted to the one configured origin. A field with no value is
       "posted": "2026-12-18T09:00:00.000Z",
       "postedPrecision": "TIMESTAMP",
       "url": "https://job-boards.greenhouse.io/figma/jobs/6201114004",
-      "text": "We're looking for a Senior Product Designer...",
+      "signals": { "yearsRequired": 5, "skills": ["Figma", "Prototyping"], "sponsorship": "no" },
       "salary": { "min": 150000, "max": 180000 },
       "pay": { "min": 150000, "max": 180000, "currency": "USD", "period": "YEAR" },
       "logoDomain": "figma.com"
@@ -111,6 +111,26 @@ CORS-restricted to the one configured origin. A field with no value is
 }
 ```
 
+- **No `text` in the list.** The posting's full text is not part of this
+  response; `GET /api/jobs/{id}` serves it (below). On the same 295 open
+  postings of the local database (average text 6.8 KB, longest 19 KB) the
+  response went from 2,130 KB raw / 538 KB gzipped to 168 KB raw / 20 KB
+  gzipped (about 92 % and 96 % smaller), and it no longer grows with the
+  length of the postings.
+- **`signals`** is what the list needs from the text, worked out from the
+  stored text each time the response is built (no migration): 
+  `yearsRequired` is the first number of "N+ years ... experience|design"
+  (`5` for "5+ years", `3` for "3-5 years" or "3 to 5 years"), or `null`;
+  `skills` are the names of the skills the text mentions, in a fixed order
+  (`Figma`, `Interaction design`, `Prototyping`, `Design systems`,
+  `Accessibility (WCAG)`, `Usability testing`, `User research`, `Wireframing`,
+  `Visual design`, `Cross-functional collaboration`, `A/B testing`, `SQL`,
+  `B2B SaaS`), `[]` when none; `sponsorship` is `"no"` when the text says it
+  will not sponsor, else `"yes"` when it offers sponsorship, else `null`. The
+  patterns are verbatim ports of the ones `live.js` used to run on the text
+  (`JobSignals`); `JobSignalsTest` replays 40 texts whose expected values came
+  from the original JavaScript patterns, and `tools/job-text.test.mjs` checks
+  the frontend against the same table.
 - **`salary`** is the legacy shape the current frontend's `fitFor` matching
   reads; it is filled **only** when `pay.currency` is `USD` and
   `pay.period` is `YEAR`, and is `null` otherwise. Pay is never converted
@@ -147,6 +167,24 @@ CORS-restricted to the one configured origin. A field with no value is
   already special-cases that exact format), otherwise a full instant.
 - Nothing else is exposed: no raw crawl payloads, no content hash, no
   internal source ids, no `closedAt`.
+
+### `GET /api/jobs/{id}`
+
+```
+GET /api/jobs/gh-figma-6201114004
+```
+
+```json
+{ "id": "gh-figma-6201114004", "text": "We're looking for a Senior Product Designer..." }
+```
+
+The full text of one **open** posting, which the job page fetches when it
+opens. Same per-address rate limit (the same bucket as the list), same CORS
+rule (one origin, GET only), a strong ETag with `If-None-Match` answered by
+304, and `Cache-Control: no-cache` like the list. The id must match
+`^[A-Za-z0-9_-]{1,100}$`, else `400 {"error":"bad_id"}` (checked before the
+store is touched; it is a bound parameter regardless). An unknown id, or one
+whose posting has closed, is `404 {"error":"not_found"}`.
 
 An empty database answers `200` with `"jobs": []` and `"fetchedAt": null`
 (no crawl has run yet) rather than an error.

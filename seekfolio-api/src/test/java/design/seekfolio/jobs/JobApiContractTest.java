@@ -27,7 +27,11 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 import static org.mockito.Mockito.doAnswer;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -49,7 +53,7 @@ class JobApiContractTest {
     private static final Set<String> TOP_LEVEL = Set.of("fetchedAt", "boardCount", "failedSources", "jobs");
     private static final Set<String> JOB_FIELDS = Set.of(
             "id", "company", "title", "location", "workplace", "foreign", "country", "countries", "places", "posted", "postedPrecision",
-            "url", "text", "salary", "pay", "logoDomain");
+            "url", "signals", "salary", "pay", "logoDomain");
 
     private JobRepository jobs;
     private Optional<CrawlStatus> status;
@@ -83,7 +87,11 @@ class JobApiContractTest {
         assertThat(job.get("id").asText()).isEqualTo("gh-figma-1");
         assertThat(job.get("company").asText()).isEqualTo("Figma");
         assertThat(job.get("foreign").isBoolean()).isTrue();
-        assertThat(job.get("text").asText()).isEqualTo("plain text");
+        assertThat(job.has("text")).as("the list carries no posting text").isFalse();
+        assertThat(names(job.get("signals"))).containsExactly("skills", "sponsorship", "yearsRequired");
+        assertThat(job.get("signals").get("yearsRequired").isNull()).isTrue();
+        assertThat(job.get("signals").get("skills")).isEmpty();
+        assertThat(job.get("signals").get("sponsorship").isNull()).isTrue();
         assertThat(job.get("country").asText()).isEqualTo("US");
         assertThat(job.get("countries").isArray()).isTrue();
         assertThat(job.get("countries").get(0).asText()).isEqualTo("CA");
@@ -99,6 +107,19 @@ class JobApiContractTest {
         assertThat(job.get("postedPrecision").asText()).isEqualTo("TIMESTAMP");
         assertThat(body.get("boardCount").asInt()).isZero();
         assertThat(body.get("fetchedAt").asText()).isEqualTo("2026-12-19T22:14:03Z");
+    }
+
+    @Test
+    void signalsAreWorkedOutFromTheStoredTextAndTheTextStaysOutOfTheList() throws Exception {
+        open(jobWithText("a", "We want 5+ years of design experience with Figma and prototyping. We will not sponsor visas."));
+
+        String raw = raw(controller(30));
+        JsonNode signals = JSON.readTree(raw).get("jobs").get(0).get("signals");
+
+        assertThat(signals.get("yearsRequired").asInt()).isEqualTo(5);
+        assertThat(signals.get("skills").toString()).isEqualTo("[\"Figma\",\"Prototyping\"]");
+        assertThat(signals.get("sponsorship").asText()).isEqualTo("no");
+        assertThat(raw).doesNotContain("We want 5+ years");
     }
 
     @Test
@@ -379,6 +400,87 @@ class JobApiContractTest {
         mvc(controller(30)).perform(post("/api/jobs")).andExpect(status().isMethodNotAllowed());
     }
 
+    // ---- GET /api/jobs/{id} -------------------------------------------------------------------
+
+    @Test
+    void anOpenPostingsTextIsServedWithAnEtagAndNoCache() throws Exception {
+        when(jobs.findOpenText("gh-figma-1")).thenReturn(Optional.of("Full \"text\"\nof the posting"));
+
+        MvcResult result = mvc(controller(30)).perform(get("/api/jobs/gh-figma-1")).andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-cache")).andReturn();
+
+        JsonNode body = JSON.readTree(result.getResponse().getContentAsByteArray());
+        assertThat(names(body)).containsExactly("id", "text");
+        assertThat(body.get("id").asText()).isEqualTo("gh-figma-1");
+        assertThat(body.get("text").asText()).isEqualTo("Full \"text\"\nof the posting");
+        assertThat(result.getResponse().getContentType()).startsWith("application/json");
+        assertThat(result.getResponse().getHeader(HttpHeaders.ETAG)).matches("\"[0-9a-f]{64}\"");
+    }
+
+    @Test
+    void anUnknownOrClosedPostingIsNotFound() throws Exception {
+        // the store answers empty for both: it only ever looks at open rows
+        MvcResult result = mvc(controller(30)).perform(get("/api/jobs/gone-1")).andExpect(status().isNotFound()).andReturn();
+
+        assertThat(result.getResponse().getContentAsString()).isEqualTo("{\"error\":\"not_found\"}");
+        verify(jobs).findOpenText("gone-1");
+    }
+
+    @Test
+    void aMalformedIdIsABadRequestAndNeverReachesTheStore() throws Exception {
+        MockMvc mvc = mvc(controller(100));
+
+        for (String id : List.of("a b", "..", "x'y", "a%3Bb", "a.b", "%E2%80%AE", "a".repeat(101), "id%00")) {
+            MvcResult result = mvc.perform(get("/api/jobs/" + id)).andExpect(status().isBadRequest()).andReturn();
+            assertThat(result.getResponse().getContentAsString()).as(id).isEqualTo("{\"error\":\"bad_id\"}");
+        }
+        mvc.perform(get("/api/jobs/{id}", "../etc")).andExpect(status().is4xxClientError());
+        verify(jobs, never()).findOpenText(anyString());
+    }
+
+    @Test
+    void aHundredCharacterIdIsAccepted() throws Exception {
+        String id = "A-_z0".repeat(20);
+        when(jobs.findOpenText(id)).thenReturn(Optional.of("t"));
+
+        mvc(controller(30)).perform(get("/api/jobs/" + id)).andExpect(status().isOk());
+    }
+
+    @Test
+    void aPostingsTextHonoursIfNoneMatch() throws Exception {
+        when(jobs.findOpenText("gh-figma-1")).thenReturn(Optional.of("text"));
+        MockMvc mvc = mvc(controller(30));
+        String etag = mvc.perform(get("/api/jobs/gh-figma-1")).andReturn().getResponse().getHeader(HttpHeaders.ETAG);
+
+        MvcResult notModified = mvc.perform(get("/api/jobs/gh-figma-1").header(HttpHeaders.IF_NONE_MATCH, etag))
+                .andExpect(status().isNotModified()).andReturn();
+        assertThat(notModified.getResponse().getContentAsByteArray()).isEmpty();
+        assertThat(notModified.getResponse().getHeader(HttpHeaders.ETAG)).isEqualTo(etag);
+
+        when(jobs.findOpenText("gh-figma-1")).thenReturn(Optional.of("edited text"));
+        mvc.perform(get("/api/jobs/gh-figma-1").header(HttpHeaders.IF_NONE_MATCH, etag)).andExpect(status().isOk());
+    }
+
+    @Test
+    void aPostingsTextSharesTheRateLimitAndTheCorsRule() throws Exception {
+        when(jobs.findOpenText("gh-figma-1")).thenReturn(Optional.of("text"));
+        MockMvc mvc = mvc(controller(2));
+
+        mvc.perform(get("/api/jobs").with(from("203.0.113.5"))).andExpect(status().isOk());
+        mvc.perform(get("/api/jobs/gh-figma-1").with(from("203.0.113.5"))).andExpect(status().isOk());
+        MvcResult limited = mvc.perform(get("/api/jobs/gh-figma-1").with(from("203.0.113.5")))
+                .andExpect(status().isTooManyRequests()).andReturn();
+        assertThat(Long.parseLong(limited.getResponse().getHeader(HttpHeaders.RETRY_AFTER))).isPositive();
+
+        MockMvc open = mvc(controller(30));
+        open.perform(get("/api/jobs/gh-figma-1").header(HttpHeaders.ORIGIN, ORIGIN))
+                .andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN, ORIGIN));
+        open.perform(get("/api/jobs/gh-figma-1").header(HttpHeaders.ORIGIN, "https://evil.example"))
+                .andExpect(status().isForbidden());
+        open.perform(post("/api/jobs/gh-figma-1")).andExpect(status().isMethodNotAllowed());
+    }
+
     // ---- helpers -----------------------------------------------------------------------------
 
     private JobApiController controller(int burst) {
@@ -441,6 +543,12 @@ class JobApiContractTest {
         TreeSet<String> names = new TreeSet<>();
         node.fieldNames().forEachRemaining(names::add);
         return names;
+    }
+
+    private static Job jobWithText(String id, String text) {
+        return Job.of(id, "greenhouse:a", id, "A", "Product Designer", "Remote", "Remote", false, "US", List.of("US"),
+                List.of(), POSTED, PostedPrecision.TIMESTAMP, "https://boards.greenhouse.io/x/jobs/1", text, null, null,
+                Instant.parse("2026-12-01T00:00:00Z"), Instant.parse("2026-12-19T22:14:00Z"), null);
     }
 
     private static Job job(String id, String source, String company, Instant postedAt, PostedPrecision precision, Salary salary) {
