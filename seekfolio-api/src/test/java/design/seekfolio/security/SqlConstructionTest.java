@@ -114,7 +114,15 @@ class SqlConstructionTest {
     void theScanCoversTheAccountsRepositoryToo() throws IOException {
         assertThat(repositories()).extracting(p -> p.getFileName().toString())
                 .contains("JdbcJobRepository.java", "JdbcUserRepository.java", "JdbcStateRepository.java",
-                        "JdbcSearchRepository.java", "JdbcAlertRepository.java");
+                        "JdbcSearchRepository.java", "JdbcAlertRepository.java", "JdbcAccountLifecycleRepository.java");
+    }
+
+    @Test
+    void theCredentialCleanupStatementsAreLiteralConstantsWithBoundParameters() throws IOException {
+        String code = Files.readString(Path.of("src/main/java/design/seekfolio/accounts/JdbcAccountLifecycleRepository.java"));
+
+        assertThat(code).contains("jdbc.update(PURGE_EXPIRED_SESSIONS,", "jdbc.update(PURGE_SPENT_TOKENS,")
+                .contains("expires_at < :now", "expires_at < :cutoff OR used_at < :cutoff");
     }
 
     @Test

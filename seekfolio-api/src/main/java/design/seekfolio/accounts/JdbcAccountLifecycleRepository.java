@@ -53,6 +53,13 @@ class JdbcAccountLifecycleRepository implements AccountLifecycleRepository {
             SELECT count(*) FROM removed
             """;
 
+    private static final String PURGE_EXPIRED_SESSIONS = "DELETE FROM sessions WHERE expires_at < :now";
+
+    /** Tokens hold an email address and the requester's IP address, also for people with no account. */
+    private static final String PURGE_SPENT_TOKENS = """
+            DELETE FROM login_tokens WHERE expires_at < :cutoff OR used_at < :cutoff
+            """;
+
     private final NamedParameterJdbcTemplate jdbc;
 
     JdbcAccountLifecycleRepository(NamedParameterJdbcTemplate jdbc) {
@@ -99,6 +106,24 @@ class JdbcAccountLifecycleRepository implements AccountLifecycleRepository {
             return removed == null ? 0 : removed;
         } catch (DataAccessException e) {
             throw failure("account purge failed", e);
+        }
+    }
+
+    @Override
+    public int purgeExpiredSessions(Instant now) {
+        try {
+            return jdbc.update(PURGE_EXPIRED_SESSIONS, new MapSqlParameterSource("now", Timestamp.from(now)));
+        } catch (DataAccessException e) {
+            throw failure("expired session purge failed", e);
+        }
+    }
+
+    @Override
+    public int purgeSpentTokens(Instant cutoff) {
+        try {
+            return jdbc.update(PURGE_SPENT_TOKENS, new MapSqlParameterSource("cutoff", Timestamp.from(cutoff)));
+        } catch (DataAccessException e) {
+            throw failure("spent token purge failed", e);
         }
     }
 

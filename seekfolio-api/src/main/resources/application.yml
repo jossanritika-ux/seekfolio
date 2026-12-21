@@ -68,6 +68,11 @@ seekfolio:
       per-ip-per-hour: 20
     # A deleted account is kept this long (sessions already gone, sign-in refused), then the purge after a crawl removes it for good.
     purge-after: P7D
+    cleanup:
+      # Deletes expired sessions and spent sign-in tokens after each crawl and once a day in serve mode.
+      enabled: true
+      # A sign-in token is kept this long after it expires or is used (it holds an email address and an IP address).
+      token-grace: P7D
     # Lets a developer sign in without an email. Never true in prod (ProdAccountsGuard stops the start-up).
     dev-sign-in-enabled: false
     # Google sign-in is off (its endpoints answer 404) unless both the client id and the secret are set.

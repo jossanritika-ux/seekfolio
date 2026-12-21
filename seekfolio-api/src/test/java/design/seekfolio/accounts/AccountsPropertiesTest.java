@@ -19,7 +19,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class AccountsPropertiesTest {
 
     @Configuration
-    @EnableConfigurationProperties(AccountsProperties.class)
+    @EnableConfigurationProperties({AccountsProperties.class, CleanupProperties.class})
     @ComponentScan(basePackages = "design.seekfolio.accounts", useDefaultFilters = false,
             includeFilters = @ComponentScan.Filter(type = FilterType.REGEX, pattern = ".*ProdAccountsGuard"))
     static class Minimal {
@@ -63,6 +63,19 @@ class AccountsPropertiesTest {
         assertThat(new AccountsProperties(null, null, null, false, null, Duration.ofDays(-2)).purgeAfter()).isEqualTo(Duration.ofDays(7));
         assertThat(new AccountsProperties.Session(Duration.ofDays(-1), true).lifetime()).isEqualTo(Duration.ofDays(30));
         assertThat(new AccountsProperties.LoginLinks(Duration.ZERO, -3, 0).perAddressPerHour()).isEqualTo(5);
+    }
+
+    @Test
+    void cleanupDefaultsToOnWithASevenDayGraceNeverBelowTheSendLimitWindow() {
+        assertThat(new CleanupProperties(true, null).tokenGrace()).isEqualTo(Duration.ofDays(7));
+        assertThat(new CleanupProperties(true, Duration.ofDays(-1)).tokenGrace()).isEqualTo(Duration.ofDays(7));
+        assertThat(new CleanupProperties(true, Duration.ZERO).tokenGrace()).isEqualTo(LoginTokenService.WINDOW);
+        assertThat(new CleanupProperties(true, Duration.ofDays(2)).tokenGrace()).isEqualTo(Duration.ofDays(2));
+        runner.run(context -> {
+            CleanupProperties cleanup = context.getBean(CleanupProperties.class);
+            assertThat(cleanup.enabled()).isTrue();
+            assertThat(cleanup.tokenGrace()).isEqualTo(Duration.ofDays(7));
+        });
     }
 
     @Test
