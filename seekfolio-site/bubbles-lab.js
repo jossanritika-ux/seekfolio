@@ -38,7 +38,7 @@ const FAKE = [
   ["Coinbase", 4], ["MongoDB", 7], ["Expedia", 32],
 ];
 
-const state = { world: null, nodes: [], goo: true, source: "fake", raf: 0, last: 0, companies: [] };
+const state = { world: null, nodes: [], goo: true, threed: true, source: "fake", raf: 0, last: 0, companies: [] };
 
 // ---- data -------------------------------------------------------------------------------
 
@@ -298,6 +298,12 @@ document.addEventListener("click", (e) => {
       state.goo = !state.goo;
       gooLayer.classList.toggle("on", state.goo);
       control.setAttribute("aria-pressed", String(state.goo));
+    } else if (action === "threed") {
+      // Gates only the spherical shading. The cast shadow is on .bubble-body itself, so it
+      // survives in both states — flat circles still sit above the tank.
+      state.threed = !state.threed;
+      tank.classList.toggle("threed", state.threed);
+      control.setAttribute("aria-pressed", String(state.threed));
     } else if (action === "source") setSource(state.source === "real" ? "fake" : "real");
     return;
   }

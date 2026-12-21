@@ -91,6 +91,32 @@
   will-change: transform;
 }
 
+/* Spherical shading, painted over the logo: a feathered specular highlight toward the
+   top-left, an edge vignette for volume, and rim darkening along the bottom. Kept
+   deliberately weak — the logo now fills the circle, so this sits on brand artwork and
+   legibility wins over gloss. Its own border-radius does the clipping, which is why the
+   button itself does not need overflow: hidden.
+   Gated behind .threed on the tank, same as portal-lab.css: with 3D off the bubbles are
+   flat logo-filled circles that keep their cast shadow, which is a separate request. */
+.threed .bubble-body::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  pointer-events: none;
+  background:
+    radial-gradient(circle at 32% 28%,
+      color-mix(in srgb, var(--color-white) 50%, transparent),
+      color-mix(in srgb, var(--color-white) 16%, transparent) 24%,
+      transparent 48%),
+    radial-gradient(circle at 50% 50%,
+      transparent 58%,
+      color-mix(in srgb, var(--color-ink-900) 20%, transparent) 100%),
+    radial-gradient(circle at 50% 112%,
+      color-mix(in srgb, var(--color-ink-900) 32%, transparent),
+      transparent 46%);
+}
+
 /* The logo IS the bubble: edge to edge, clipped to the circle by its own radius. */
 .bubble-body img {
   width: 100%;
@@ -136,6 +162,10 @@
 
 .bubble-badge {
   position: absolute;
+  /* Above the ::after gloss (3D on), which is generated after the children and would
+     otherwise paint over the part of the badge that overlaps the circle. Harmless with
+     3D off, where there is no overlay to outrank. */
+  z-index: 1;
   top: -4px;
   right: -6px;
   padding: 1px 6px;
