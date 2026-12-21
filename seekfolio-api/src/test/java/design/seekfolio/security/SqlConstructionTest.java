@@ -106,14 +106,14 @@ class SqlConstructionTest {
             }
         }
 
-        assertThat(checked).as("the scan must find the repositories' statements").hasSizeGreaterThanOrEqualTo(10);
+        assertThat(checked).as("the scan must find the repositories' statements").hasSizeGreaterThanOrEqualTo(25);
         assertThat(offenders).as("statements that are not plain literals or constants").isEmpty();
     }
 
     @Test
     void theScanCoversTheAccountsRepositoryToo() throws IOException {
         assertThat(repositories()).extracting(p -> p.getFileName().toString())
-                .contains("JdbcJobRepository.java", "JdbcUserRepository.java");
+                .contains("JdbcJobRepository.java", "JdbcUserRepository.java", "JdbcStateRepository.java");
     }
 
     @Test
@@ -132,7 +132,7 @@ class SqlConstructionTest {
             }
         }
 
-        assertThat(found).as("the scan must find the SQL constants").hasSizeGreaterThanOrEqualTo(6);
+        assertThat(found).as("the scan must find the SQL constants").hasSizeGreaterThanOrEqualTo(20);
         assertThat(offenders).isEmpty();
     }
 
