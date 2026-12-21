@@ -108,11 +108,10 @@ test("a signed-out visitor on an app page is sent to the login page, carrying ?l
   assert.equal(loginUrl("?login=expired"), "/login.html?login=expired");
 });
 
-test("login.html has no Apple button, stand-in or prototype wording, and no Terms line", () => {
+test("login.html has no Apple button, stand-in or prototype wording", () => {
   assert.ok(!/apple/i.test(LOGIN_HTML.replace(/\/\*[\s\S]*?\*\//g, "").replace(/<!--[\s\S]*?-->/g, "")), "no Apple in the markup or CSS");
   assert.ok(!/apple-logo/.test(LOGIN_HTML));
   assert.ok(!/stand-in|inert|Prototype note/i.test(LOGIN_HTML));
-  assert.ok(!/Terms|Privacy Policy/.test(LOGIN_HTML));
   assert.match(LOGIN_HTML, /Continuing with Google or email creates your account/);
 });
 

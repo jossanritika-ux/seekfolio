@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: https://www.google.com https://*.gstatic.com; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="index">
+  <title>Subprocessors and service providers</title>
+  <link rel="icon" type="image/svg+xml" href="/assets/logo-mark.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif&family=JetBrains+Mono&family=Manrope:wght@400..800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="tokens.css">
+  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="legal.css">
+</head>
+<body>
+  <header class="header">
+    <a class="logo" href="/"><img src="assets/logo-mark.svg" alt=""><span>Seek<b>Folio</b></span></a>
+  </header>
+  <main class="legal">
+    <a class="legal-back t-body-14" href="/">&larr; Back</a>
+    <article>
+<h1 id="subprocessors-and-service-providers">Subprocessors and service providers</h1>
+<blockquote><p><strong>DRAFT.</strong> The providers marked <code><mark>[TBD]</mark></code> are undecided (see <code>docs/superpowers/specs/2026-12-20-seekfolio-accounts-design.md</code>). Update this page <strong>before</strong> a new provider receives personal data, and tell users when it changes materially.</p></blockquote>
+<div class="table-wrap"><table><thead><tr><th scope="col">Provider</th><th scope="col">What it does</th><th scope="col">Personal data it can see</th><th scope="col">Location</th></tr></thead><tbody><tr><td><code><mark>[VPS HOST, TBD]</mark></code></td><td>Runs the website, API and (possibly) database</td><td>Everything the app stores, unencrypted at the application layer</td><td><code><mark>[REGION]</mark></code></td></tr><tr><td><code><mark>[DATABASE HOST, TBD: on the VPS, Neon or Supabase]</mark></code></td><td>Stores accounts and saved state</td><td>Everything in the database</td><td><code><mark>[REGION]</mark></code></td></tr><tr><td><code><mark>[EMAIL PROVIDER, TBD: Amazon SES, Resend or Postmark]</mark></code></td><td>Delivers sign-in links and alerts</td><td>Recipient email address and the message (job titles, company names, links)</td><td><code><mark>[REGION]</mark></code></td></tr><tr><td>Google (Google LLC)</td><td>&quot;Continue with Google&quot; sign-in, only if you choose it</td><td>Google sees that you sign in to SeekFolio. We receive your verified email and stable Google ID. Google&#39;s own policy applies to its side</td><td>United States and other Google locations</td></tr><tr><td>Porkbun</td><td>Domain name registration and DNS</td><td>No user data. DNS queries only</td><td>United States</td></tr><tr><td>Caddy (our own web server software on the VPS)</td><td>Serves the site and terminates HTTPS</td><td>Network addresses in access logs</td><td>same as VPS</td></tr></tbody></table></div>
+<p><strong>Not used:</strong> advertising networks, analytics services, social-media pixels, payment processors, AI model providers.</p>
+<p><strong>Not active (never switched on without updating this page and the Privacy Policy):</strong> Hunter (verified-email lookup for recruiters). It is disabled in configuration (<code>seekfolio.contacts.enabled=false</code>).</p>
+<p>Each provider is bound by a contract (a data processing agreement or equivalent terms) that limits it to providing the service to us and requires appropriate security. <code><mark>[Sign and file the provider&#39;s DPA at purchase time.]</mark></code></p>
+    </article>
+  </main>
+  <footer class="site-footer t-caption-12"><nav aria-label="Legal"><a href="/terms.html">Terms</a><span aria-hidden="true"> · </span><a href="/privacy.html">Privacy</a><span aria-hidden="true"> · </span><a href="/cookies.html">Cookies</a><span aria-hidden="true"> · </span><a href="/takedown.html">Takedown</a><span aria-hidden="true"> · </span><a href="/subprocessors.html">Subprocessors</a><span aria-hidden="true"> · </span><a href="mailto:[CONTACT]">Contact</a></nav></footer>
+</body>
+</html>

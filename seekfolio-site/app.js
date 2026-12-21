@@ -7,6 +7,7 @@ import { createAssistant } from "./assistant.js";
 import { createAccount } from "./account.js";
 import "./scroll.js";
 import { parseConnections, knownAt } from "./connections.js";
+import { footerHtml } from "./site-footer.js";
 
 /* ---------------- state ---------------- */
 const KEY = "seekfolio-prototype-v2";
@@ -680,7 +681,7 @@ function render() {
   if (!(onb && p === "finding") && ui.findTimer) { clearInterval(ui.findTimer); ui.findTimer = null; }
   const cur = { today: "today", jobs: "jobs", job: "jobs", message: "jobs", tailor: "jobs", cover: "jobs", live: "jobs", applied: "applied", app: "applied", profile: "profile" }[r] || "today";
   const view = { today: today, jobs: () => live.jobsView(), live: () => live.detailView(p), job: () => jobDetail(p), message: () => compose(p, p2), tailor, cover, applied, app: () => appDetail(p), profile: () => profile(p || S.profileTab) }[r] || today;
-  document.getElementById("app").innerHTML = (onb ? onboarding(r === "welcome" ? "welcome" : p || "resume") : header(cur) + `<main class="page">${view()}</main>`)
+  document.getElementById("app").innerHTML = (onb ? onboarding(r === "welcome" ? "welcome" : p || "resume") : header(cur) + `<main class="page">${view()}</main>` + footerHtml())
     + (ui.modal?.type === "apply" ? applyModal() : ui.modal?.type === "followup" ? followupModal() : ui.modal?.type === "confirm" ? confirmModal() : "")
     + (ui.sheet?.type === "people" ? peopleSheet() : ui.sheet?.type === "resume" ? resumeSheet() : "")
     + (ui.toast ? `<div class="toast" role="status">${esc(ui.toast.msg)} ${ui.toast.undo ? `<button class="link" style="color:#fff;margin-left:12px" data-a="undo">Undo</button>` : ""}</div>` : "")
