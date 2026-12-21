@@ -1,4 +1,4 @@
-package design.seekfolio.jobs;
+package design.seekfolio.shared;
 
 import java.time.Clock;
 import java.util.concurrent.ConcurrentHashMap;
@@ -9,7 +9,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * {@link #MAX_KEYS} the buckets that have refilled completely are dropped (nothing is lost by that),
  * and if the map is still full the remaining newcomers share one bucket.
  */
-final class RateLimiter {
+public final class RateLimiter {
 
     static final int MAX_KEYS = 10_000;
     private static final String OVERFLOW = "*";
@@ -19,14 +19,14 @@ final class RateLimiter {
     private final double refillPerMilli;
     private final ConcurrentHashMap<String, Bucket> buckets = new ConcurrentHashMap<>();
 
-    RateLimiter(ApiProperties.RateLimit limit, Clock clock) {
+    public RateLimiter(RateLimit limit, Clock clock) {
         this.clock = clock;
         this.burst = limit.burst();
         this.refillPerMilli = limit.requestsPerMinute() / 60_000.0;
     }
 
     /** Spends a token for {@code key}: {@code 0} when allowed, else the whole seconds to wait (at least 1). */
-    long tryAcquire(String key) {
+    public long tryAcquire(String key) {
         long now = clock.millis();
         Bucket bucket = buckets.get(key);
         if (bucket == null) {

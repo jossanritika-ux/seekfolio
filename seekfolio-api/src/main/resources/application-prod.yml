@@ -17,3 +17,10 @@ seekfolio:
     rate-limit:
       burst: 20
       requests-per-minute: 20
+  accounts:
+    # REQUIRED, no default: ProdAccountsGuard stops the start-up, naming this variable, when it is unset or
+    # is not an https address (for example https://seekfolio.org).
+    public-base-url: ${SEEKFOLIO_PUBLIC_BASE_URL}
+    session:
+      secure-cookie: true
+    dev-sign-in-enabled: false

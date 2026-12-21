@@ -14,6 +14,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import design.seekfolio.shared.RateLimit;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpHeaders;
@@ -489,7 +490,7 @@ class JobApiContractTest {
 
     private static ApiProperties properties(int burst, boolean trustForwarded) {
         // 60 a minute: one token a second.
-        return new ApiProperties(ORIGIN, trustForwarded, Duration.ofMinutes(1), new ApiProperties.RateLimit(burst, 60));
+        return new ApiProperties(ORIGIN, trustForwarded, Duration.ofMinutes(1), new RateLimit(burst, 60));
     }
 
     private CrawlStatusRepository statusRepository() {
