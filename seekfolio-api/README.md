@@ -13,8 +13,15 @@ design.seekfolio
 │                allowed to reach the network
 │   └── adapters — one class per source (Greenhouse, Ashby, Lever, Workday)
 ├── jobs       — the Job aggregate, its persistence, and the read API
+├── accounts   — sign-in, sessions, per-user state, saved searches, alerts,
+│                account deletion and export; may read `jobs` and `shared`
+├── shared     — events and small contracts several modules use (`CrawlEvents`, `TitleFamilies`)
 └── contacts   — the Hunter.io proxy (disabled by default)
 ```
+
+`accounts` is the only module that knows about users; `ingest`, `jobs` and
+`contacts` never depend on it (a crawl tells it about itself through
+`shared.CrawlEvents`).
 
 `ingest` depends on `jobs` (it writes `Job`s through `JobRepository`); the
 reverse is never allowed, and `jobs` may not depend on `contacts` either —
@@ -23,6 +30,27 @@ interface it needs. This is enforced, not just documented: `ModuleBoundaryTest`
 runs on every build and fails immediately if any class crosses a boundary
 the wrong way. `contacts` may depend on exactly `ingest.PoliteHttpClient` and
 `ingest.SourceUnavailableException` — the HTTP seam, nothing else in `ingest`.
+
+## Accounts
+
+| Topic | Behavior |
+| --- | --- |
+| Sign-in | Email link (token valid 15 minutes, single use, stored only as a hash) or Google. No passwords |
+| Session | Random id, stored only as a SHA-256 hash; 30 days, sliding. Cookie `__Host-session` (`Secure`, `HttpOnly`, `SameSite=Lax`, path `/`) when `secure-cookie` is true, otherwise `seekfolio_session` for plain-HTTP development (`prod` refuses the second) |
+| CSRF | Every state-changing request needs header `X-SeekFolio-CSRF`; its value comes from `GET /api/me` |
+| Dev sign-in | `POST /api/auth/dev` exists only when `SEEKFOLIO_ACCOUNTS_DEV_SIGN_IN_ENABLED=true` (local `.env`); `prod` refuses to start with it on |
+| Alerts | Per user: after each crawl, daily (default) or weekly, or off. One email per run at most, up to 25 jobs, each job at most once per user. Every email has a one-click unsubscribe link (`List-Unsubscribe` headers) |
+| Privacy | The resume file is never stored, only the extracted profile fields. `DELETE /api/me` ends the session at once and the account is purged after 7 days (`seekfolio.accounts.purge-after`); `GET /api/me/export` returns the user's own data as JSON, without hashes. Logs never hold tokens, session ids, full email addresses or profile content |
+
+Environment variables, in one place (all required in `prod` except the Google pair):
+
+| Variable | Purpose |
+| --- | --- |
+| `SEEKFOLIO_PUBLIC_BASE_URL` | `https` origin that starts every emailed link and the Google callback |
+| `SEEKFOLIO_UNSUBSCRIBE_SECRET` | at least 32 random characters; signs unsubscribe links |
+| `SEEKFOLIO_MAIL_HOST`, `_PORT`, `_USERNAME`, `_PASSWORD`, `_FROM`, `_STARTTLS` | the SMTP account (see Mail below) |
+| `SEEKFOLIO_GOOGLE_CLIENT_ID`, `SEEKFOLIO_GOOGLE_CLIENT_SECRET` | optional; both set turns Google sign-in on |
+| `SEEKFOLIO_ACCOUNTS_DEV_SIGN_IN_ENABLED` | local development only |
 
 ## Configuration
 

@@ -201,17 +201,35 @@ answers `401 {"error":"unauthenticated"}` unless the visitor is signed in.
 | --- | --- |
 | [`design.seekfolio.ingest`](seekfolio-api/src/main/java/design/seekfolio/ingest/README.md) | Fetches, normalizes and stores job postings from source boards; the only module allowed to touch the network |
 | [`design.seekfolio.jobs`](seekfolio-api/src/main/java/design/seekfolio/jobs/README.md) | The `Job` aggregate, its persistence, and the public read API |
+| `design.seekfolio.accounts` | Sign-in (email link and Google), sessions, per-user saved state, saved searches, alert emails, account deletion and export. Reads `jobs` and `shared`; nothing depends on it |
 | `design.seekfolio.contacts` | The Hunter.io verified-email proxy — ported, but disabled by configuration until the owner turns on paid lookups |
 
 See [`seekfolio-api/README.md`](seekfolio-api/README.md) for the service-level
 view: configuration, the full `/api/jobs` contract, and the security posture
 in one place.
 
-**What is deliberately not built yet.** This is the ingestion slice only. Not
-present: user accounts, billing, server-side match scoring, saved-job/document
-storage, and outreach — all frontend-local today, exactly as before. See the
-spec's slice order (`docs/superpowers/specs/2026-12-19-seekfolio-ingestion-design.md`)
-for where those are expected to land.
+**Accounts (backend built; the login screens are not yet).** Sign-in is required
+to read jobs. Alerts are triggered by an event, so `ingest` never depends on
+`accounts`:
+
+```
+  crawl finishes (inside the crawl lock, after retention)
+        │  shared.CrawlEvents → CrawlCompleted
+        ▼
+  accounts.AlertListener → AlertService → Mailer (console in dev, SMTP in prod)
+        ▼
+  accounts.PurgeListener → removes accounts deleted more than 7 days ago
+```
+
+Sessions, sign-in tokens, saved state, saved searches and the alert log live in
+PostgreSQL. See "Accounts" in [`seekfolio-api/README.md`](seekfolio-api/README.md)
+for cookies, lifetimes, environment variables, and privacy behavior; the design is
+`docs/superpowers/specs/2026-12-20-seekfolio-accounts-design.md`.
+
+**What is deliberately not built yet.** Billing, server-side match scoring,
+resume file storage, outreach, and the signed-out login page, account menu and
+alert settings screens (they wait for design approval). The browser still keeps
+its own saved state until the import prompt exists.
 
 ---
 
