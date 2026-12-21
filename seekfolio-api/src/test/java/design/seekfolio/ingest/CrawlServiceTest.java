@@ -86,6 +86,11 @@ class CrawlServiceTest {
         }
 
         @Override
+        public Optional<String> findOpenText(String id) {
+            return byKey.values().stream().filter(j -> j.id().equals(id)).map(Job::descriptionText).findFirst();
+        }
+
+        @Override
         public int countOpen(String source) {
             return findSourceUpdatedAt(source).size();
         }
