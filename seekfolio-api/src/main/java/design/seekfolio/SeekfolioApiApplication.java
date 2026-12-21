@@ -12,9 +12,10 @@ import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.annotation.Bean;
 
 /**
- * Two run modes, chosen by {@code seekfolio.mode} (an argument, a system property or the
+ * Three run modes, chosen by {@code seekfolio.mode} (an argument, a system property or the
  * {@code SEEKFOLIO_MODE} environment variable): {@code serve}, the default, is the web API;
- * {@code crawl} runs one crawl with no web server and exits (see {@code ingest.CrawlRunner}).
+ * {@code crawl} runs one crawl with no web server and exits (see {@code ingest.CrawlRunner});
+ * {@code rederive} re-reads stored raw payloads to refill countries and places, offline (see {@code ingest.RederiveRunner}).
  */
 @SpringBootApplication
 @ConfigurationPropertiesScan
@@ -29,7 +30,7 @@ public class SeekfolioApiApplication {
     }
 
     /**
-     * The application, not yet running. In crawl mode it is made web-free here, before the context
+     * The application, not yet running. In crawl and rederive mode it is made web-free here, before the context
      * is created, because the web server cannot be switched off once the context exists. A mode
      * that is neither of the two fails the start rather than quietly serving.
      */
@@ -39,21 +40,22 @@ public class SeekfolioApiApplication {
             String mode = event.getEnvironment().getProperty(MODE, "serve");
             switch (mode) {
                 case "serve" -> { }
-                case "crawl" -> application.setWebApplicationType(WebApplicationType.NONE);
-                default -> throw new IllegalArgumentException(MODE + " must be serve or crawl");
+                case "crawl", "rederive" -> application.setWebApplicationType(WebApplicationType.NONE);
+                default -> throw new IllegalArgumentException(MODE + " must be serve, crawl or rederive");
             }
         });
         return application;
     }
 
     /**
-     * Serve mode returns once the server is up. Crawl mode has done its one crawl by the time the
+     * Serve mode returns once the server is up. Crawl and rederive modes have done its one crawl by the time the
      * context is up, so the JVM exits with 0; a crawl that could not run throws out of
      * {@code run}, which ends the JVM with a non-zero code.
      */
     public static void main(String[] args) {
         ConfigurableApplicationContext context = application().run(args);
-        if ("crawl".equals(context.getEnvironment().getProperty(MODE))) {
+        String mode = context.getEnvironment().getProperty(MODE);
+        if ("crawl".equals(mode) || "rederive".equals(mode)) {
             System.exit(SpringApplication.exit(context));
         }
     }

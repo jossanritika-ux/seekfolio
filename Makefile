@@ -32,7 +32,7 @@ MVN := MAVEN_OPTS="$(MAVEN_TLS) $$MAVEN_OPTS" ./mvnw
 # (empty on a normal network, where no truststore exists).
 RUN_TLS := $(if $(MAVEN_TLS),-Dspring-boot.run.jvmArguments="$(MAVEN_TLS)")
 
-.PHONY: check verify audit run crawl trust hooks hooks-test record-fixtures probe-boards legal legal-publish-check db-backup db-restore clean
+.PHONY: check verify audit run crawl rederive-places trust hooks hooks-test record-fixtures probe-boards legal legal-publish-check db-backup db-restore clean
 
 ## check: unit tests and the hook tests — fast, no Docker required, no secrets loaded
 check: hooks-test
@@ -58,6 +58,11 @@ run:
 crawl:
 	@[ "$(LIVE_CRAWL)" = "yes" ] || { echo "refusing: make crawl contacts the REAL job boards. Run it only when you mean to: make crawl LIVE_CRAWL=yes" >&2; exit 1; }
 	@$(LOAD_ENV) cd $(API_DIR) && SEEKFOLIO_MODE=crawl $(MVN) -q $(RUN_TLS) spring-boot:run
+
+## rederive-places: refill `countries` and `places` of every stored posting from its saved raw payload, then exit. OFFLINE: no web server, no timer, no request to any board (it cannot make one). Changes those two columns only. Loads .env and writes to the configured database, so it refuses unless you pass REDERIVE=yes
+rederive-places:
+	@[ "$(REDERIVE)" = "yes" ] || { echo "refusing: make rederive-places rewrites countries and places in the configured database. Run it only when you mean to: make rederive-places REDERIVE=yes" >&2; exit 1; }
+	@$(LOAD_ENV) cd $(API_DIR) && SEEKFOLIO_MODE=rederive $(MVN) -q $(RUN_TLS) spring-boot:run
 
 ## db-backup: dump the local database to db-backups/ (this Mac's disk, outside the Docker VM; newest 10 kept). Needs the seekfolio-db container running
 db-backup:

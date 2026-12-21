@@ -167,12 +167,29 @@ public final class WorkdayAdapter implements SourceAdapter {
         }
     }
 
+    /**
+     * The posting this adapter read from a stored payload (the {@code list} entry and {@code detail} document), with
+     * no request and no title filter: the payload was kept because the posting was read. The board needs no
+     * Workday address for this, since none is requested. Empty when the payload is not that shape.
+     */
+    public static Optional<RawPosting> reparse(Board board, String payload) {
+        JsonNode stored = parse(payload);
+        if (stored == null || !stored.path("detail").isObject()) {
+            return Optional.empty();
+        }
+        return build(board, stored.path("list"), stored.get("detail"));
+    }
+
     private Optional<RawPosting> read(Board board, JsonNode entry, JsonNode doc) {
+        return build(board, entry, doc).filter(p -> loadable(p.title()));
+    }
+
+    private static Optional<RawPosting> build(Board board, JsonNode entry, JsonNode doc) {
         JsonNode info = doc.path("jobPostingInfo");
         String title = text(info, "title");
         String url = text(info, "externalUrl");
         String reqId = text(info, "jobReqId");
-        if (blank(title) || blank(url) || blank(reqId) || !loadable(title)) {
+        if (blank(title) || blank(url) || blank(reqId)) {
             return Optional.empty();
         }
         String idPart = UNSAFE_ID_CHARS.matcher(reqId).replaceAll("");

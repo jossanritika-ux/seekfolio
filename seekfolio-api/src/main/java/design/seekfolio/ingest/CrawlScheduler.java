@@ -20,7 +20,7 @@ import org.springframework.stereotype.Component;
 @Component
 @EnableScheduling
 @ConditionalOnExpression(
-        "'${seekfolio.ingest.schedule.enabled:false}' == 'true' and '${seekfolio.mode:serve}' != 'crawl'")
+        "'${seekfolio.ingest.schedule.enabled:false}' == 'true' and '${seekfolio.mode:serve}' != 'crawl' and '${seekfolio.mode:serve}' != 'rederive'")
 public class CrawlScheduler {
 
     private static final Logger LOG = LoggerFactory.getLogger(CrawlScheduler.class);

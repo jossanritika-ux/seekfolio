@@ -80,7 +80,7 @@ see the root README's Secrets section.
 | `seekfolio.ingest.closure.empty-answer-min-open` | `1` | a board that lists zero postings while at least this many are stored open is treated as a failed read, not a real closure signal |
 | `seekfolio.ingest.schedule.enabled` | `false` | master switch for the in-app timer; **off means nothing ever reaches the network**, which is why tests and a fresh `make run` are silent by default. The intended production use is the external scheduler with crawl mode (below), not this timer |
 | `seekfolio.ingest.schedule.interval` / `.initial-delay` / `.stagger` | `PT6H` / `PT1M` / `PT2S` | cadence and start delay of the in-app timer (only when `enabled`; it is 6 hours, the same cadence the external scheduler is meant to run crawl mode at) and per-board stagger within one crawl |
-| `seekfolio.mode` (env `SEEKFOLIO_MODE`) | `serve` | `serve` is the web API. `crawl` starts no web server and no in-app timer, runs one crawl and exits (`make crawl`); anything else refuses to start |
+| `seekfolio.mode` (env `SEEKFOLIO_MODE`) | `serve` | `serve` is the web API. `crawl` starts no web server and no in-app timer, runs one crawl and exits (`make crawl`); `rederive` starts no web server and no timer, re-reads the stored raw payloads and exits (`make rederive-places`, below); anything else refuses to start |
 | `seekfolio.ingest.boards` | 60 entries (22 from `live.js` + 35 more verified live on 2026-12-20 + 3 Workday) | the configured source boards. Every board of `fixtures/boards.json` (generated from `live.js`'s `BOARDS`) must be present with the same provider, token and company, no board may appear twice, and the extras are pinned by name: `BoardConfigurationTest` enforces all three. Each board also names its `logoDomain` (below) |
 | `seekfolio.ingest.boards[].logoDomain` | set on every board | the company's website host (e.g. `figma.com`), lower case, no scheme, port or path; anything else stops the start-up. `/api/jobs` sends it as `logoDomain` on each of the board's postings, so the frontend can draw the logo. Optional: a board without one sends `null` |
 | `seekfolio.ingest.families.{design,tech,sales,marketing}.enabled` | all `true` | which job families are kept. A posting is kept when its **title** fits any enabled family. Switch one off in a live deploy with the environment, e.g. `SEEKFOLIO_INGEST_FAMILIES_SALES_ENABLED=false`, then restart (or let the next `make crawl` start). Postings of a family switched off stay in the store until their board has been crawled without them for `closure.required-crawls` crawls |
@@ -367,6 +367,29 @@ obtained the crawl is skipped, one line `crawl already running` is logged, and
 crawl mode exits `0`. A session lock dies with its connection, so a crash
 cannot leave it held. Lock errors follow the `JobPersistenceException`
 convention: SQLState only, no cause.
+
+### Re-deriving countries and places offline
+
+```bash
+make rederive-places REDERIVE=yes   # loads ./.env, runs once against the configured database, then exits
+```
+
+For postings stored before `countries` (V4) and `places` (V5) existed, or after the place resolvers
+improve: `seekfolio.mode=rederive` reads each posting's `job_raw` payload, rebuilds the posting with the
+same adapter code a crawl uses (`GreenhouseAdapter.reparse` and its siblings, which share their parsing
+with `fetch`), runs the `Normalizer`, and writes **only** `countries` and `places`. It makes no request to
+any board: the re-deriver (`ingest.PlacesRederiver`) holds no HTTP client and no adapter instance, there is
+no web server and no timer, and `RederiveModeIT` fails if the client is ever used. It refuses to run
+without `REDERIVE=yes`, because it writes to the configured database; it takes the crawl lock, so it skips
+(and says so) while a crawl runs.
+
+The content hash is left as it is, on purpose. The hash covers `countries` and `places`, so the next crawl
+of a board computes a different hash from the stored one and rewrites that posting in full from the fresh
+read, which is the right outcome and cannot disagree with the crawl; recomputing it here from a stored
+payload could only add a way to. Title, text, URLs, status and the first/last-seen and closed dates are never
+touched. It is idempotent: a second run reports everything unchanged. The log holds three counts and no
+posting text: `updated`, `unchanged`, and `unparsable` (a payload that no longer parses to its own posting;
+that job is left exactly as it was).
 
 ### Scheduling the crawl
 
