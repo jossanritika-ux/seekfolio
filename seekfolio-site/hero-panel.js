@@ -3,12 +3,13 @@
 // With script disabled, or prefers-reduced-motion set, the panel stays exactly as authored.
 //
 // Nothing here is forked: the circle engine comes from bubbles-physics.js, the aperture and
-// the offer cards from portal-sim.js, and the five-beat pacing from hero-narrative.js. Both
-// labs keep importing the same modules unchanged.
+// the aperture from portal-sim.js, and the pacing from hero-narrative.js. Both labs keep
+// importing the same modules unchanged — the portal lab keeps its continuous feed and its
+// offer cards; this page has neither.
 import { logoImg } from "./logos.js";
 import { FIXED_DT, addBody, advance, createWorld } from "./bubbles-physics.js";
-import { absorbed, createOffer, createPortal, funnelForce, offerLabel, stepOffers } from "./portal-sim.js";
-import { createNarrative, isRelaxed, stepNarrative } from "./hero-narrative.js";
+import { absorbed, createPortal, funnelForce } from "./portal-sim.js";
+import { createNarrative, isDone, isFast, isJumping, isRelaxed, stepNarrative } from "./hero-narrative.js";
 
 // Sample companies with a mark in logos.js, so the panel never shows an empty circle.
 const CAST = [
@@ -23,8 +24,9 @@ const CAST = [
   ["Lumen Health", "Health Data Scientist"],
 ];
 
-const OFFER_LIFE = 2.8;
-const OFFER_SPEED = 26;
+// How hard the aperture pulls during the "light speed" beat. The bubble layer is hidden by
+// then, so this is only flushing the tank to a genuinely empty state behind the streaks.
+const FLUSH_LIFT = 5;
 
 export function startHeroPanel() {
   const frame = document.querySelector(".hero-frame");
@@ -39,15 +41,14 @@ export function startHeroPanel() {
   const tank = scene.querySelector("[data-tank]");
   const gooLayer = scene.querySelector("[data-goo]");
   const bubbleLayer = scene.querySelector("[data-bubbles]");
-  const outLayer = scene.querySelector("[data-out]");
   const liveEl = document.querySelector("[data-hero-live]");
-  if (!tank || !gooLayer || !bubbleLayer || !outLayer) return null;
+  if (!tank || !gooLayer || !bubbleLayer) return null;
 
   frame.classList.add("animate"); // hides the <img>, reveals the scene
   const DPR = Math.min(window.devicePixelRatio || 1, 2);
   const snap = (v) => Math.round(v * DPR) / DPR;
 
-  const state = { world: null, portal: null, offers: [], nodes: new Map(), raf: 0, last: 0, seq: 0, cast: 0 };
+  const state = { world: null, portal: null, raf: 0, last: 0, seq: 0, cast: 0, flushed: false };
   const narrative = createNarrative();
 
   function size() {
@@ -100,33 +101,6 @@ export function startHeroPanel() {
     body.node = { el, blob };
   }
 
-  function emit() {
-    const { width } = size();
-    const [company, title] = CAST[Math.floor(Math.random() * CAST.length)];
-    const kind = Math.random() < 0.4 ? "Offer" : "Interview";
-    const offer = createOffer({
-      id: `offer-${state.seq++}`,
-      kind,
-      title,
-      company,
-      x: width / 2 + (Math.random() - 0.5) * width * 0.4,
-      y: outLayer.getBoundingClientRect().height || 60,
-    });
-    state.offers.push(offer);
-
-    const card = document.createElement("div");
-    card.className = `hero-offer${kind === "Offer" ? " is-offer" : ""}`;
-    const k = document.createElement("span");
-    k.className = "kind";
-    k.textContent = kind; // text, never markup
-    const rest = document.createElement("span");
-    rest.textContent = `${title} · ${company}`;
-    card.append(k, rest);
-    outLayer.append(card);
-    state.nodes.set(offer.id, card);
-    if (liveEl) liveEl.textContent = offerLabel(offer);
-  }
-
   function absorbReached() {
     const bodies = state.world.bodies;
     for (let i = bodies.length - 1; i >= 0; i--) {
@@ -143,13 +117,6 @@ export function startHeroPanel() {
       b.node.el.style.transform = t;
       b.node.blob.style.transform = t;
     }
-    for (const o of state.offers) {
-      const card = state.nodes.get(o.id);
-      if (card) {
-        card.style.transform = `translate(${snap(o.x)}px, ${snap(o.y)}px) translateX(-50%)`;
-        card.style.opacity = String(o.opacity);
-      }
-    }
   }
 
   function frameStep(now) {
@@ -160,16 +127,22 @@ export function startHeroPanel() {
 
     const act = stepNarrative(narrative, dt, { bodies: state.world.bodies.length });
     for (let i = 0; i < act.admit; i++) admit();
-    for (let i = 0; i < act.emit; i++) emit();
 
-    // The payoff pose is a class, so the limbs move on CSS transitions rather than per-frame
-    // maths — cheaper, and it respects the transition timing the stylesheet declares.
+    // Every beat's look is a class, so the figure and the streaks run on CSS transitions and
+    // keyframes rather than per-frame maths.
+    scene.classList.toggle("fast", isFast(narrative));
+    scene.classList.toggle("jumping", isJumping(narrative));
     scene.classList.toggle("relaxed", isRelaxed(narrative));
-    // A fresh cycle clears anything still on screen from the last one.
-    if (act.entered === "feeding") {
-      for (const [, card] of state.nodes) card.remove();
-      state.nodes.clear();
-      state.offers = [];
+
+    // Entering the fast beat, the aperture is given a much stronger pull. The bubble layer
+    // is hidden by then, so this only flushes the tank to a real empty state behind the
+    // streaks rather than being something the viewer watches.
+    if (act.entered === "fast" && !state.flushed) {
+      state.flushed = true;
+      state.portal.lift *= FLUSH_LIFT;
+      state.portal.reach = state.world.height * 2;
+      state.portal.width = state.world.width * 2; // nothing can miss the mouth
+      state.portal.centerX = state.world.width / 2;
     }
 
     for (const b of state.world.bodies) {
@@ -179,16 +152,13 @@ export function startHeroPanel() {
     }
     advance(state.world, dtMs, FIXED_DT);
     absorbReached();
-
-    const before = state.offers;
-    state.offers = stepOffers(before, dt, { speed: OFFER_SPEED, life: OFFER_LIFE });
-    if (state.offers.length !== before.length) {
-      const alive = new Set(state.offers.map((o) => o.id));
-      for (const [id, card] of state.nodes) {
-        if (!alive.has(id)) { card.remove(); state.nodes.delete(id); }
-      }
-    }
     draw();
+
+    // Terminal: the final frame is held by CSS, so the loop stops rather than idling.
+    if (isDone(narrative)) {
+      stop();
+      if (liveEl) liveEl.textContent = "SeekFolio matched your portfolio against every new posting.";
+    }
   }
 
   function start() {
@@ -203,7 +173,12 @@ export function startHeroPanel() {
 
   layout();
   // Nothing should run while the tab is hidden.
-  document.addEventListener("visibilitychange", () => (document.hidden ? stop() : start()));
+  // Pause in a hidden tab, but never restart once the sequence has already finished —
+  // coming back to the held frame must not schedule another frame.
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) stop();
+    else if (!isDone(narrative)) start();
+  });
   let resizeTimer = 0;
   window.addEventListener("resize", () => {
     clearTimeout(resizeTimer);

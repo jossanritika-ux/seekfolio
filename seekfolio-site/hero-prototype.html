@@ -142,9 +142,9 @@
     }
     .hero-goo-defs { position: absolute; width: 0; height: 0; }
 
-    /* output band above the aperture, then the tank below it */
-    .hero-out { position: absolute; left: 0; right: 0; top: 0; height: 28%; }
-    .hero-tank { position: absolute; left: 0; right: 0; top: 28%; bottom: 0; }
+    /* The tank fills the frame: the aperture is at the ceiling and nothing comes out of it,
+       so there is no output band to sit empty above it. */
+    .hero-tank { position: absolute; inset: 0; }
     .hero-layer { position: absolute; inset: 0; }
     .hero-goo { filter: url(#hero-goo); }
 
@@ -171,7 +171,7 @@
     /* the aperture, straddling the boundary between output and tank */
     .hero-mouth {
       position: absolute;
-      top: 28%; left: 50%;
+      top: 0; left: 50%;
       z-index: 2;
       display: grid;
       place-items: center;
@@ -185,29 +185,28 @@
       background: linear-gradient(to bottom, var(--brand-accent), var(--color-brand-500));
     }
 
-    .hero-offer {
+    /* "Light speed". Individual bubbles are hidden and replaced by gradient bars running
+       up the tank. transform + opacity only: a real filter: blur() over ten moving
+       elements, on top of the goo filter, is the stack that costs frames. */
+    .hero-streaks { position: absolute; inset: 0; opacity: 0; transition: opacity .25s ease; }
+    .hero-streaks i {
       position: absolute;
-      top: 0; left: 0;
-      display: flex;
-      align-items: center;
-      gap: 5px;
-      padding: 2px var(--space-8);
-      border: 1px solid var(--border-brand);
+      top: 0;
+      width: 3px;
+      height: 46%;
       border-radius: var(--radius-pill);
-      background: var(--surface-card);
-      color: var(--text-primary);
-      font: 400 11px/16px var(--font-sans);
-      white-space: nowrap;
-      will-change: transform, opacity;
+      background: linear-gradient(to top, transparent, var(--color-brand-300), transparent);
+      transform: translateY(240%);
+      will-change: transform;
     }
-    .hero-offer .kind {
-      font: 400 9px/14px var(--font-mono);
-      text-transform: uppercase;
-      letter-spacing: .5px;
-      color: var(--text-brand);
+    .hero-scene.fast .hero-streaks { opacity: 1; }
+    .hero-scene.fast .hero-streaks i { animation: hero-streak .42s linear infinite; }
+    /* the bubbles themselves stop being legible, which is the whole point of this beat */
+    .hero-scene.fast .hero-layer { opacity: 0; transition: opacity .3s ease; }
+    @keyframes hero-streak {
+      from { transform: translateY(240%); }
+      to   { transform: translateY(-120%); }
     }
-    .hero-offer.is-offer { border-color: var(--status-success); }
-    .hero-offer.is-offer .kind { color: var(--status-success); }
 
     /* The figure sits bottom-left, clear of the bubble stream, which enters around the
        aperture's centre. */
@@ -242,12 +241,26 @@
     .hero-scene.relaxed .sm-arm { transform: rotate(-105deg); }
     .hero-scene.relaxed .sm-chair { opacity: 1; }
 
+    /* The celebratory jump: the whole person leaves the ground and lands, while the desk,
+       floor and plant stay put. Jump first, settle second — a figure frozen mid-air would
+       read as a glitch, which is why the relaxed pose is what actually gets held. */
+    .sm-body { transform-box: view-box; transform-origin: 100px 258px; }
+    .hero-scene.jumping .sm-body { animation: sm-jump .75s cubic-bezier(.3, .9, .4, 1); }
+    @keyframes sm-jump {
+      0%   { transform: translateY(0) scaleY(.94); }
+      18%  { transform: translateY(-8px) scaleY(1.04); }
+      45%  { transform: translateY(-34px) scaleY(1); }
+      75%  { transform: translateY(-4px) scaleY(.97); }
+      100% { transform: translateY(0) scaleY(1); }
+    }
+
     /* Belt and braces: even if .animate were somehow set, motion-reduced users keep the
        still screenshot and no transform ever runs. */
     @media (prefers-reduced-motion: reduce) {
       .hero-frame.animate .hero-media { display: block; }
       .hero-frame.animate .hero-scene { display: none; }
-      .sm-torso, .sm-leg-a, .sm-leg-b, .sm-arm, .sm-chair { transition: none; transform: none; }
+      .sm-torso, .sm-leg-a, .sm-leg-b, .sm-arm, .sm-chair, .sm-body { transition: none; transform: none; animation: none; }
+      .hero-streaks i { animation: none; }
     }
 
     @media (max-width: 800px) {
@@ -349,14 +362,24 @@
               </defs>
             </svg>
 
-            <!-- output: offers rise out above the portal -->
-            <div class="hero-out" data-out></div>
+            <!-- The aperture sits at the ceiling. With the offer cards dropped there is no
+                 "out" half to show, so there is no band above it to leave empty. -->
             <div class="hero-mouth" data-mouth><span class="hero-mouth-core"></span><span class="hero-mouth-rim"></span></div>
 
-            <!-- input: jobs rise from the bottom into the portal -->
+            <!-- input: jobs rise from the bottom and vanish into the aperture -->
             <div class="hero-tank" data-tank>
               <div class="hero-layer hero-goo" data-goo></div>
               <div class="hero-layer" data-bubbles></div>
+              <!-- "light speed": throughput instead of items. Plain gradient bars on a
+                   transform keyframe — no filter: blur(), which would cost far more per
+                   frame than elongation and opacity do. -->
+              <div class="hero-streaks" aria-hidden="true">
+                <i style="left:12%;animation-delay:0s"></i><i style="left:22%;animation-delay:.07s"></i>
+                <i style="left:31%;animation-delay:.14s"></i><i style="left:39%;animation-delay:.04s"></i>
+                <i style="left:47%;animation-delay:.11s"></i><i style="left:55%;animation-delay:.02s"></i>
+                <i style="left:63%;animation-delay:.09s"></i><i style="left:71%;animation-delay:.16s"></i>
+                <i style="left:80%;animation-delay:.05s"></i><i style="left:89%;animation-delay:.12s"></i>
+              </div>
             </div>
 
             <!-- Derived from assets/stickman-office.svg, which stays untouched: same line
@@ -382,7 +405,10 @@
                   <path d="M98 210v40M80 250h36" stroke-width="2.5"/>
                 </g>
 
-                <!-- hips are the pivot for the torso and both legs -->
+                <!-- sm-body is the jump: translating the whole person leaves the desk,
+                     floor and plant still. Inside it, hips are the pivot for the torso and
+                     both legs. -->
+                <g class="sm-body">
                 <g class="sm-torso">
                   <circle cx="100" cy="120" r="14"/>
                   <path d="M100 134v62"/>
@@ -393,6 +419,7 @@
                 </g>
                 <g class="sm-leg-a"><path d="M100 196l-11 62"/></g>
                 <g class="sm-leg-b"><path d="M100 196l13 62"/></g>
+                </g>
 
                 <rect x="336" y="210" width="48" height="48" rx="2"/>
                 <path d="M360 210v48M336 234h48" stroke-width="2.5"/>
