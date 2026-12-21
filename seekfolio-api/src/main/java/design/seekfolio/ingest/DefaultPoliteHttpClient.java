@@ -23,6 +23,7 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.DoubleSupplier;
+import java.util.function.Supplier;
 
 import javax.net.ssl.SNIHostName;
 import javax.net.ssl.SSLContext;
@@ -121,7 +122,7 @@ public class DefaultPoliteHttpClient implements PoliteHttpClient {
     private record Robots(RobotsRules rules, long expiresAtMillis) {
     }
 
-    private final Set<String> allowedHosts;
+    private final Supplier<Set<String>> allowedHosts;
     private final IngestProperties.Http limits;
     private final Clock clock;
     private final Wiring wiring;
@@ -132,18 +133,30 @@ public class DefaultPoliteHttpClient implements PoliteHttpClient {
     private final Map<String, Robots> robots = new HashMap<>();
 
     @Autowired
-    public DefaultPoliteHttpClient(IngestProperties properties, Clock clock,
+    public DefaultPoliteHttpClient(IngestProperties properties, BoardRegistry registry, Clock clock,
             @Value("${seekfolio.contacts.enabled:false}") boolean contactsEnabled) {
-        this(allowedHosts(properties.boards(), contactsEnabled), properties.http(), clock, Wiring.production());
+        this(() -> allowedHosts(registry.activeBoards(), contactsEnabled), properties.http(), clock,
+                Wiring.production());
     }
 
     DefaultPoliteHttpClient(Set<String> allowedHosts, IngestProperties.Http limits, Clock clock, Wiring wiring) {
-        this.allowedHosts = Set.copyOf(allowedHosts);
+        this(constant(allowedHosts), limits, clock, wiring);
+    }
+
+    /** The allow-list is asked for on every request, so a board disabled in the registry is refused at once. */
+    private DefaultPoliteHttpClient(Supplier<Set<String>> allowedHosts, IngestProperties.Http limits, Clock clock,
+            Wiring wiring) {
+        this.allowedHosts = allowedHosts;
         this.limits = limits;
         this.clock = clock;
         this.wiring = wiring;
         this.maxListBody = capBytes(limits.maxListResponseSize());
         this.maxDetailBody = capBytes(limits.maxDetailResponseSize());
+    }
+
+    private static Supplier<Set<String>> constant(Set<String> hosts) {
+        Set<String> copy = Set.copyOf(hosts);
+        return () -> copy;
     }
 
     private static int capBytes(org.springframework.util.unit.DataSize size) {
@@ -288,7 +301,7 @@ public class DefaultPoliteHttpClient implements PoliteHttpClient {
     private String checkTarget(URI uri) {
         String host = uri.getHost() == null ? "unknown host" : uri.getHost().toLowerCase(Locale.ROOT);
         if (!"https".equalsIgnoreCase(uri.getScheme()) || uri.getUserInfo() != null
-                || uri.getPort() != -1 && uri.getPort() != HTTPS_PORT || !allowedHosts.contains(host)) {
+                || uri.getPort() != -1 && uri.getPort() != HTTPS_PORT || !allowedHosts.get().contains(host)) {
             throw SourceUnavailableException.refused(host);
         }
         return host;
