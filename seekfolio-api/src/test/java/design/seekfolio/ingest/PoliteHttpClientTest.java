@@ -62,6 +62,7 @@ class PoliteHttpClientTest {
     private static final String LEVER = "api.lever.co";
     private static final String ASHBY = "api.ashbyhq.com";
     private static final String PUBLIC_IP = "93.184.216.34";
+    private static final String STUB_ADDRESS = "127.0.0.1";
     private static final String UA = "SeekFolio/1.0 (+https://seekfolio.org; contact@seekfolio.org)";
 
     private WireMockServer stub;
@@ -75,7 +76,10 @@ class PoliteHttpClientTest {
 
     @BeforeEach
     void startStub() throws UnknownHostException {
-        stub = new WireMockServer(options().httpDisabled(true).dynamicHttpsPort());
+        // Bound to the one address the connector dials. A wildcard bind lets another process (an IDE's
+        // built-in server, say) own 127.0.0.1 on the very same port, and the client would then be
+        // answered by that process instead of the stub.
+        stub = new WireMockServer(options().httpDisabled(true).bindAddress(STUB_ADDRESS).dynamicHttpsPort());
         stub.start();
         for (String host : List.of(LEVER, ASHBY, "boards-api.greenhouse.io")) {
             dns.put(host, new InetAddress[] {InetAddress.getByName(PUBLIC_IP)});
@@ -184,7 +188,7 @@ class PoliteHttpClientTest {
         };
         DefaultPoliteHttpClient.Connector connector = (address, port, timeout) -> {
             connected.add(address);
-            CountingSocket socket = new CountingSocket(InetAddress.getLoopbackAddress(), stub.httpsPort());
+            CountingSocket socket = new CountingSocket(InetAddress.getByName(STUB_ADDRESS), stub.httpsPort());
             sockets.add(socket);
             return socket;
         };
@@ -255,6 +259,17 @@ class PoliteHttpClientTest {
     private void assertNothingWasSent() {
         assertThat(connected).as("connections attempted").isEmpty();
         assertThat(stub.getAllServeEvents()).as("requests that reached the server").isEmpty();
+    }
+
+    @Test
+    void theStubCannotBeShadowedByAnotherListenerOnItsPort() throws java.io.IOException {
+        // On macOS a listener on 127.0.0.1 can share a port with a wildcard listener, and connections
+        // to 127.0.0.1 then go to it. That is how an IDE's server answered the client in place of the stub.
+        try (java.net.ServerSocket shadow = new java.net.ServerSocket()) {
+            shadow.setReuseAddress(true);
+            assertThatThrownBy(() -> shadow.bind(new java.net.InetSocketAddress(InetAddress.getByName(STUB_ADDRESS),
+                    stub.httpsPort()))).isInstanceOf(java.net.BindException.class);
+        }
     }
 
     // ---- identity and plain behaviour ----------------------------------------------------------
