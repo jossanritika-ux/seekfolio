@@ -4,7 +4,7 @@
 
 **Goal:** Move boards into a database registry with tiers, and run a small emergency crawl, driven by a user's confirmed fit rules, when fewer than 5 stored jobs match.
 
-**Architecture:** `ingest` owns the `board` registry, tier selection and the board-picking crawl (`EmergencyFetcher`, exposed to others only through an interface in `shared`). `accounts` owns the `crawl_request` queue, its worker and the status endpoint, and calls ingest only through that `shared` interface. The frontend syncs fit rules, forces onboarding for new accounts, drops sample data for real accounts and replaces the "Popping up now" row with a bubble row.
+**Architecture:** `ingest` owns the `board` registry, tier selection and the board-picking crawl (`EmergencyFetcher`, exposed to others only through an interface in `shared`). `ingest` also owns the `crawl_request` queue and a worker that runs only in a separate `SEEKFOLIO_MODE=crawl-worker` process; `accounts` enqueues requests and reads status only through `shared.CrawlRequests`. The serving API never fetches a job board. The frontend syncs fit rules, forces onboarding for new accounts, drops sample data for real accounts and replaces the "Popping up now" row with a bubble row.
 
 **Tech Stack:** Java 21, Spring Boot 3.5.16, PostgreSQL/Flyway (next migration V10), Testcontainers, WireMock, vanilla JS with jsdom tests.
 
@@ -105,19 +105,19 @@
 - [ ] **Step 2:** `DemandCheckIT`: 4 matches queue, 5 do not; unconfirmed never queues; unrelated rule change does not queue a second request.
 - [ ] **Step 3:** Implement; commit after `make verify`.
 
-### Task 6: Request queue, worker and status endpoint
+### Task 6: Request queue, crawl-worker mode and status endpoint
 
 **Files:**
-- Create: `V12__crawl_request.sql`; `accounts/CrawlRequests.java`, `JdbcCrawlRequests.java`, `CrawlRequestWorker.java`, `CrawlStatusController.java`
+- Create: `V12__crawl_request.sql`; `shared/CrawlRequests.java` (interface: `enqueue(UserId, Demand)`, `statusOf(UserId)`); `ingest/JdbcCrawlRequests.java`, `ingest/CrawlRequestWorker.java`, `ingest/CrawlWorkerRunner.java` (mode `crawl-worker`); `accounts/CrawlStatusController.java`; Makefile target `crawl-worker` (guarded by `LIVE_CRAWL=yes`)
 - Modify: `application.yml` (`seekfolio.crawl.emergency.{min-matches: 5, max-boards: 25, per-user-per-day: 3, per-hour-boards: 200, enabled: true}`), purge and cleanup (delete `crawl_request` rows older than 30 days)
 - Test: `CrawlRequestsIT`, `CrawlRequestWorkerIT`, `CrawlStatusApiIT`
 
 **Interfaces:**
 - Produces: tables `crawl_request(id, user_id fk cascade, titles jsonb, places jsonb, fingerprint, status, boards_planned, boards_done, jobs_added, created_at, started_at, finished_at)` and `crawl_request_board(request_id fk cascade, board_id, company, logo_domain, ok, jobs_found, finished_at)`; one open request per user (partial unique index); `GET /api/me/crawl-status -> {"status","boardsPlanned","boardsDone","boards":[{"company","logoDomain","jobsFound"}]}` or `{"status":"NONE"}`.
-- Worker: single thread, `@Scheduled` fixed delay, not started in crawl mode or when `enabled=false`; calls `EmergencyFetch.plan` then `run`.
+- Worker: runs only with `seekfolio.mode=crawl-worker` (no web server), polls with a fixed delay, one request at a time; never starts in `serve` or one-shot `crawl` mode; calls the fetcher directly (no `shared.EmergencyFetch` needed any more, but the interface stays for tests). Production database roles: API user reads job tables and writes account and queue tables only; crawler user writes job tables (documented in Task 11).
 
 - [ ] **Step 1:** Tests: fingerprint dedupe and daily cap; hourly global cap; a user reads only their own status (another user gets `NONE`); anonymous 401; worker marks `DONE`/`FAILED`, records per-board rows, and a thrown board error does not fail the request; cleanup deletes old rows; log hygiene (no titles/places).
-- [ ] **Step 2:** Implement; ArchUnit green (accounts uses only `shared.EmergencyFetch`); `make verify` green; commit.
+- [ ] **Step 2:** Implement; ArchUnit green (accounts uses only `shared.CrawlRequests`; a test proves the serve-mode context starts no fetcher and no `PoliteHttpClient` call path); `make verify` green; commit.
 
 ### Task 7: Frontend: fit-rules sync and required onboarding
 

@@ -71,10 +71,13 @@ cap on emergency boards fetched.
 ### Queue and worker
 `crawl_request` (`user_id`, `titles`, `places`, `fingerprint`, `status`, `boards_planned`,
 `boards_done`, `jobs_added`, timestamps) and `crawl_request_board` (one row per picked board with its
-result). A single worker thread in the serving API takes `QUEUED` requests one at a time. For each
+result). The tables belong to `ingest`; `accounts` reaches them only through the `shared.CrawlRequests`
+interface (enqueue, read status). **The crawler is a separate process from the API**: the serving API
+never fetches a job board. A new mode `SEEKFOLIO_MODE=crawl-worker` (no web server) runs a single worker
+that polls for `QUEUED` requests and takes them one at a time. For each
 picked board it takes the per-board lock (skipping a locked board or one crawled within the last
 hour), fetches with the polite client, upserts and marks seen, and records the result. It never runs
-the closure sweep. The worker does not start in `crawl` mode.
+the closure sweep. The worker runs only in `crawl-worker` mode, never in `serve` or one-shot `crawl` mode. In production the API's database user can read job tables and write only account and queue tables; the crawler's user writes job tables.
 
 ### Choosing boards
 Score `ACTIVE` boards by overlap of learned `families` and `countries` with the user's titles and
