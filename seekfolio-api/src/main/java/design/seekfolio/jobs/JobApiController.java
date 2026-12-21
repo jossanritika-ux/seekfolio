@@ -19,6 +19,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import design.seekfolio.shared.ClientAddress;
 import design.seekfolio.shared.JacksonConfig;
 import design.seekfolio.shared.RateLimiter;
+import design.seekfolio.shared.SignedInUser;
 import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -47,7 +48,8 @@ import org.springframework.web.bind.annotation.RestController;
  * {@code fetchedAt}, which is how stale data stays honest. The ETag is a strong hash of the body and
  * {@code If-None-Match} is honoured with 304.
  *
- * <p>Requests are rationed per client address by a token bucket. Only the one configured origin may
+ * <p>Both endpoints need a signed-in session (the security chain answers 401 before this class runs).
+ * Requests are rationed per client address and, when signed in, per user, by token buckets. Only the one configured origin may
  * read the response from another origin, and only by GET.
  */
 @RestController
@@ -67,6 +69,7 @@ public class JobApiController {
     private final LogoDomains logoDomains;
     private final BoardCount boardCount;
     private final RateLimiter limiter;
+    private final RateLimiter userLimiter;
     private volatile Snapshot current;
 
     /** A controller whose postings have no logo domain. */
@@ -90,16 +93,16 @@ public class JobApiController {
         this.logoDomains = logoDomains;
         this.boardCount = boardCount;
         this.limiter = new RateLimiter(properties.rateLimit(), clock);
+        this.userLimiter = new RateLimiter(properties.rateLimit(), clock);
     }
 
     @GetMapping
     public ResponseEntity<byte[]> list(
             HttpServletRequest request,
             @RequestHeader(value = HttpHeaders.IF_NONE_MATCH, required = false) String ifNoneMatch) {
-        long wait = limiter.tryAcquire(ClientAddress.of(request, properties.trustForwarded()));
-        if (wait > 0) {
-            return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
-                    .header(HttpHeaders.RETRY_AFTER, Long.toString(wait)).build();
+        ResponseEntity<byte[]> limited = limited(request);
+        if (limited != null) {
+            return limited;
         }
         Snapshot snapshot = snapshot();
         if (matches(ifNoneMatch, snapshot.etag())) {
@@ -121,10 +124,9 @@ public class JobApiController {
             @PathVariable("id") String id,
             HttpServletRequest request,
             @RequestHeader(value = HttpHeaders.IF_NONE_MATCH, required = false) String ifNoneMatch) {
-        long wait = limiter.tryAcquire(ClientAddress.of(request, properties.trustForwarded()));
-        if (wait > 0) {
-            return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
-                    .header(HttpHeaders.RETRY_AFTER, Long.toString(wait)).build();
+        ResponseEntity<byte[]> limited = limited(request);
+        if (limited != null) {
+            return limited;
         }
         if (!ID.matcher(id).matches()) {
             return error(HttpStatus.BAD_REQUEST, "bad_id");
@@ -145,6 +147,23 @@ public class JobApiController {
         }
         return ResponseEntity.ok().eTag(etag).cacheControl(CacheControl.noCache())
                 .contentType(MediaType.APPLICATION_JSON).body(body);
+    }
+
+    /**
+     * The 429 for a request over budget, else {@code null}. Two budgets apply: the client address's and,
+     * for a signed-in request, the user's (so one account cannot spread its requests over many addresses).
+     */
+    private ResponseEntity<byte[]> limited(HttpServletRequest request) {
+        long wait = limiter.tryAcquire(ClientAddress.of(request, properties.trustForwarded()));
+        String user = SignedInUser.idOf(request);
+        if (wait == 0 && user != null) {
+            wait = userLimiter.tryAcquire(user);
+        }
+        if (wait > 0) {
+            return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                    .header(HttpHeaders.RETRY_AFTER, Long.toString(wait)).build();
+        }
+        return null;
     }
 
     private static ResponseEntity<byte[]> error(HttpStatus status, String code) {

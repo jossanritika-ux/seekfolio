@@ -93,7 +93,7 @@ class AuthController {
         }
         // Whatever session cookie the browser held before is ended, and the new one has a fresh id:
         // a session id planted before sign-in is worthless after it.
-        String old = SessionCookies.valueOf(request);
+        String old = SessionCookies.valueOf(request, properties.session().secureCookie());
         if (old != null) {
             sessions.revoke(old);
         }
@@ -105,7 +105,7 @@ class AuthController {
 
     @PostMapping("/logout")
     ResponseEntity<Void> logout(HttpServletRequest request) {
-        String cookie = SessionCookies.valueOf(request);
+        String cookie = SessionCookies.valueOf(request, properties.session().secureCookie());
         if (cookie != null) {
             sessions.revoke(cookie);
         }

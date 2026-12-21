@@ -46,6 +46,9 @@ abstract class AccountsIntegrationTest {
 
     static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:16-alpine");
 
+    /** The test configuration is plain-http development (secure-cookie false), so the cookie is not {@code __Host-}. */
+    static final String COOKIE_NAME = SessionCookies.nameFor(false);
+
     private static final Pattern TOKEN = Pattern.compile("token=([A-Za-z0-9_-]{43})");
     private static final AtomicInteger NEXT_ADDRESS = new AtomicInteger();
 
@@ -168,8 +171,8 @@ abstract class AccountsIntegrationTest {
     /** The value of the session cookie a response sets, or {@code null} when it sets none. */
     protected static String sessionCookieOf(MvcResult result) {
         for (String header : result.getResponse().getHeaders("Set-Cookie")) {
-            if (header.startsWith(SessionCookies.NAME + "=")) {
-                String value = header.substring(SessionCookies.NAME.length() + 1, header.indexOf(';'));
+            if (header.startsWith(COOKIE_NAME + "=")) {
+                String value = header.substring(COOKIE_NAME.length() + 1, header.indexOf(';'));
                 return value.isEmpty() ? null : value;
             }
         }
@@ -177,7 +180,7 @@ abstract class AccountsIntegrationTest {
     }
 
     protected static Cookie cookie(String value) {
-        return new Cookie(SessionCookies.NAME, value);
+        return new Cookie(COOKIE_NAME, value);
     }
 
     /** Asks for a link as {@code email}, follows it, and returns the session cookie. */

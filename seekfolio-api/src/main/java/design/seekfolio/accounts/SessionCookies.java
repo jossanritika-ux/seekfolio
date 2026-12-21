@@ -8,25 +8,35 @@ import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.ResponseCookie;
 
 /**
- * The {@code __Host-session} cookie: {@code HttpOnly}, {@code SameSite=Lax}, path {@code /}, no
- * {@code Domain}, and {@code Secure} when configured (a browser accepts a {@code __Host-} cookie only
- * with {@code Secure}; the plain-http development setting is therefore for tools that ignore the rule).
+ * The session cookie: {@code HttpOnly}, {@code SameSite=Lax}, path {@code /}, no {@code Domain}. Where it
+ * is {@code Secure} (always in {@code prod}) it is named {@code __Host-session}, which a browser pins to
+ * this host. Where it is not (plain-http development) it is named {@code seekfolio_session}, because a
+ * browser silently drops a {@code __Host-} cookie that lacks {@code Secure}. The name follows the
+ * setting, for the writer and the reader alike, so a cookie under the plain name is never taken for a
+ * session where the prefixed one is required.
  */
 final class SessionCookies {
 
-    static final String NAME = "__Host-session";
+    static final String HOST_NAME = "__Host-session";
+    static final String PLAIN_NAME = "seekfolio_session";
 
     private SessionCookies() {
     }
 
-    /** The cookie's value, or {@code null} when the request has none. */
-    static String valueOf(HttpServletRequest request) {
+    /** The cookie's name for the {@code secure-cookie} setting. */
+    static String nameFor(boolean secure) {
+        return secure ? HOST_NAME : PLAIN_NAME;
+    }
+
+    /** The cookie's value under the name the setting asks for, or {@code null} when the request has none. */
+    static String valueOf(HttpServletRequest request, boolean secure) {
         Cookie[] cookies = request.getCookies();
         if (cookies == null) {
             return null;
         }
+        String name = nameFor(secure);
         for (Cookie cookie : cookies) {
-            if (NAME.equals(cookie.getName())) {
+            if (name.equals(cookie.getName())) {
                 return cookie.getValue();
             }
         }
@@ -46,7 +56,7 @@ final class SessionCookies {
     }
 
     private static ResponseCookie.ResponseCookieBuilder base(String value, boolean secure) {
-        return ResponseCookie.from(NAME, value)
+        return ResponseCookie.from(nameFor(secure), value)
                 .path("/")
                 .httpOnly(true)
                 .secure(secure)

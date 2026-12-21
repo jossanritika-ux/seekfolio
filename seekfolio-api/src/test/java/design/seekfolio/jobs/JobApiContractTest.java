@@ -15,6 +15,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import design.seekfolio.shared.RateLimit;
+import design.seekfolio.shared.SignedInUser;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpHeaders;
@@ -346,6 +347,30 @@ class JobApiContractTest {
     }
 
     @Test
+    void aSignedInUserHasABudgetOfTheirOwnAcrossAddresses() throws Exception {
+        MockMvc mvc = mvc(controller(2));
+
+        mvc.perform(get("/api/jobs").with(from("203.0.113.5")).with(signedInAs("user-a"))).andExpect(status().isOk());
+        mvc.perform(get("/api/jobs").with(from("203.0.113.6")).with(signedInAs("user-a"))).andExpect(status().isOk());
+        MvcResult limited = mvc.perform(get("/api/jobs").with(from("203.0.113.7")).with(signedInAs("user-a")))
+                .andExpect(status().isTooManyRequests()).andReturn();
+
+        assertThat(Long.parseLong(limited.getResponse().getHeader(HttpHeaders.RETRY_AFTER))).isPositive();
+        mvc.perform(get("/api/jobs/gh-figma-1").with(from("203.0.113.8")).with(signedInAs("user-a")))
+                .andExpect(status().isTooManyRequests());
+        mvc.perform(get("/api/jobs").with(from("203.0.113.9")).with(signedInAs("user-b"))).andExpect(status().isOk());
+    }
+
+    @Test
+    void theAddressBudgetStillAppliesToSeveralUsersOnOneAddress() throws Exception {
+        MockMvc mvc = mvc(controller(2));
+
+        mvc.perform(get("/api/jobs").with(from("203.0.113.5")).with(signedInAs("user-a"))).andExpect(status().isOk());
+        mvc.perform(get("/api/jobs").with(from("203.0.113.5")).with(signedInAs("user-b"))).andExpect(status().isOk());
+        mvc.perform(get("/api/jobs").with(from("203.0.113.5")).with(signedInAs("user-c"))).andExpect(status().isTooManyRequests());
+    }
+
+    @Test
     void forwardedForIsIgnoredUnlessTrusted() throws Exception {
         MockMvc mvc = mvc(controller(1));
 
@@ -536,6 +561,14 @@ class JobApiContractTest {
     private static RequestPostProcessor from(String address) {
         return (MockHttpServletRequest request) -> {
             request.setRemoteAddr(address);
+            return request;
+        };
+    }
+
+    /** What the sign-in filter does for a signed-in request: leave the user's id for the modules below it. */
+    private static RequestPostProcessor signedInAs(String userId) {
+        return (MockHttpServletRequest request) -> {
+            request.setAttribute(SignedInUser.ID_ATTRIBUTE, userId);
             return request;
         };
     }

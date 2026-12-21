@@ -55,7 +55,8 @@ class AuthFlowIT extends AccountsIntegrationTest {
 
         String header = verify(lastToken()).getResponse().getHeader("Set-Cookie");
 
-        assertThat(header).startsWith("__Host-session=");
+        assertThat(header).startsWith("seekfolio_session=");
+        assertThat(header).as("a __Host- cookie without Secure is dropped by browsers").doesNotContain("__Host-");
         assertThat(header).contains("; Path=/", "; HttpOnly", "; SameSite=Lax", "Max-Age=2592000");
         assertThat(header).doesNotContain("Domain");
         assertThat(header).as("Secure only when configured; the test configuration is plain-http development")
@@ -161,8 +162,4 @@ class AuthFlowIT extends AccountsIntegrationTest {
                 .andExpect(jsonPath("$.email").value("dev@example.com"));
     }
 
-    @Test
-    void theJobsApiIsStillOpenToAnAnonymousReader() throws Exception {
-        mvc.perform(from(get("/api/jobs"))).andExpect(status().isOk());
-    }
 }

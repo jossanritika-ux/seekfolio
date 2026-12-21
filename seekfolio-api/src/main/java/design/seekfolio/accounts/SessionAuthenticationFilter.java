@@ -3,6 +3,7 @@ package design.seekfolio.accounts;
 import java.io.IOException;
 import java.util.List;
 
+import design.seekfolio.shared.SignedInUser;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -13,7 +14,7 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 /**
- * Signs a request in from its {@code __Host-session} cookie. A cookie that does not resolve (forged,
+ * Signs a request in from its session cookie ({@link SessionCookies}). A cookie that does not resolve (forged,
  * expired, revoked, a deleted account) is simply not a sign-in: the request goes on anonymous, and the
  * rules in {@link SecurityConfiguration} answer 401 where a session is required.
  *
@@ -28,9 +29,11 @@ final class SessionAuthenticationFilter extends OncePerRequestFilter {
     private static final List<SimpleGrantedAuthority> ROLE_USER = List.of(new SimpleGrantedAuthority("ROLE_USER"));
 
     private final SessionService sessions;
+    private final boolean secureCookie;
 
-    SessionAuthenticationFilter(SessionService sessions) {
+    SessionAuthenticationFilter(SessionService sessions, boolean secureCookie) {
         this.sessions = sessions;
+        this.secureCookie = secureCookie;
     }
 
     @Override
@@ -41,12 +44,13 @@ final class SessionAuthenticationFilter extends OncePerRequestFilter {
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
-        String cookie = SessionCookies.valueOf(request);
+        String cookie = SessionCookies.valueOf(request, secureCookie);
         if (cookie != null) {
             sessions.resolve(cookie).ifPresent(user -> {
                 SecurityContextHolder.getContext().setAuthentication(
                         UsernamePasswordAuthenticationToken.authenticated(user, null, ROLE_USER));
                 request.setAttribute(CSRF_ATTRIBUTE, SessionService.csrfToken(cookie));
+                request.setAttribute(SignedInUser.ID_ATTRIBUTE, user.id().toString());
             });
         }
         chain.doFilter(request, response);
