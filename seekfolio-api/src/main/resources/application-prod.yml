@@ -24,3 +24,12 @@ seekfolio:
     session:
       secure-cookie: true
     dev-sign-in-enabled: false
+    # REQUIRED, no default: ProdMailGuard stops the start-up, naming the variable, when host, username,
+    # password or from is empty. Any SMTP provider works (Amazon SES, Resend, Postmark).
+    mail:
+      host: ${SEEKFOLIO_MAIL_HOST:}
+      port: ${SEEKFOLIO_MAIL_PORT:587}
+      username: ${SEEKFOLIO_MAIL_USERNAME:}
+      password: ${SEEKFOLIO_MAIL_PASSWORD:}
+      from: ${SEEKFOLIO_MAIL_FROM:}
+      start-tls: ${SEEKFOLIO_MAIL_STARTTLS:true}

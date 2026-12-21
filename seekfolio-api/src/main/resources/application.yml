@@ -71,6 +71,11 @@ seekfolio:
     alerts:
       # Most jobs one alert email lists.
       max-jobs-per-email: 25
+    # SMTP for the prod profile only (development prints to the console and sends nothing). Set in
+    # application-prod.yml from SEEKFOLIO_MAIL_*; ProdMailGuard stops the start-up if any is missing.
+    mail:
+      port: 587
+      start-tls: true
   contacts:
     # Hunter lookups cost search credits: off until the owner switches them on.
     enabled: false
