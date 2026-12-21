@@ -94,7 +94,7 @@ const seed = () => { const s = new JSDOM("", { url: "http://localhost:8080/" }).
 
 test("import maps every legacy key to the account endpoints", async () => {
   const { session, calls } = setup({ storage: seed() });
-  assert.deepEqual(await session.importLocalState(async () => true), { status: "imported" });
+  assert.deepEqual(await session.importLocalState(async () => true), { status: "imported", saved: 3, applications: 2, skipped: 0 });
   const sent = (m, p) => calls.filter((c) => c.method === m && c.path === p).map((c) => JSON.parse(c.body || "null"));
   const [profile] = sent("PUT", "/api/me/state/profile");
   assert.deepEqual(profile, { name: "R", title: "PD", years: "5 years", email: "r@x.y", site: "r.design", location: "Seattle", skills: ["Figma"] });
@@ -110,7 +110,7 @@ test("import sends nothing if the user declines, and can still run later", async
   const { session, calls } = setup({ storage });
   assert.deepEqual(await session.importLocalState(async () => false), { status: "declined" });
   assert.equal(calls.some((c) => c.method !== "GET"), false);
-  assert.deepEqual(await session.importLocalState(async () => true), { status: "imported" });
+  assert.deepEqual(await session.importLocalState(async () => true), { status: "imported", saved: 3, applications: 2, skipped: 0 });
 });
 
 test("import is idempotent: the second run sends nothing and does not ask", async () => {

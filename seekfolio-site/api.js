@@ -33,7 +33,11 @@ export function createApi({ fetchImpl = (...a) => fetch(...a), session, timeoutM
       if (await devSignIn()) { session.reset(); r = await once(method, path, body, write ? await session.csrf() : null); }
       if (r.status === 401 && !quiet) session.onSignedOut();
     }
-    if (!r.ok) { const e = new Error(String(r.status)); e.status = r.status; throw e; }
+    if (!r.ok) {
+      const e = new Error(String(r.status)); e.status = r.status;
+      try { e.code = (await r.json())?.error; } catch { /* no body, or not JSON: the status says enough */ } // e.g. "limit_reached"
+      throw e;
+    }
     return r.status === 204 ? null : await r.json();
   }
 
