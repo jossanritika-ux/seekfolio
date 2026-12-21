@@ -9,6 +9,9 @@
 # etc.) ignore entirely, so without this block a local or tunnelled run would
 # carry none of the deployed security posture except the <meta> CSP in index.html.
 :8080 {
+	# Loopback only: other devices on the network cannot reach this.
+	bind 127.0.0.1 [::1]
+
 	root * seekfolio-site
 	encode gzip
 
@@ -28,7 +31,7 @@
 	header @js Cache-Control "public, max-age=0, must-revalidate"
 
 	handle /api/* {
-		reverse_proxy localhost:8081
+		reverse_proxy 127.0.0.1:8081
 	}
 
 	handle {

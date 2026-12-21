@@ -63,7 +63,7 @@ class ProdProfileTest {
     }
 
     @Test
-    void theDevelopmentDefaultsAreUntouchedWithoutTheProfile() {
+    void theDevelopmentDefaultsAreLoopbackAndUnthrottledWithoutTheProfile() {
         new ApplicationContextRunner()
                 .withInitializer(new ConfigDataApplicationContextInitializer())
                 .withUserConfiguration(Minimal.class)
@@ -71,7 +71,8 @@ class ProdProfileTest {
                     ApiProperties api = context.getBean(ApiProperties.class);
                     assertThat(api.trustForwarded()).isFalse();
                     assertThat(api.rateLimit().burst()).isEqualTo(30);
-                    assertThat(context.getEnvironment().getProperty("server.address")).isNull();
+                    // Loopback by default too: only this computer (and the local Caddy) can reach the API.
+                    assertThat(context.getEnvironment().getProperty("server.address")).isEqualTo("127.0.0.1");
                 });
     }
 

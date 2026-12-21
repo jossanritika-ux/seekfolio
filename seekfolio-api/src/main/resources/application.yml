@@ -1,5 +1,7 @@
 server:
   port: 8081
+  # Loopback only: just this computer can reach the API (Caddy is the one door; see the Caddyfile).
+  address: 127.0.0.1
   # Boot's own error page (a failure outside the controllers) says nothing about the cause.
   # ApiErrorAdvice does the same for failures inside them.
   error:
