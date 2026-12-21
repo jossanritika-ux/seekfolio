@@ -78,7 +78,7 @@ test("a job with neither signals nor text says nothing; signals win over text", 
 await import("../seekfolio-site/app.js");
 const $ = (s) => document.querySelector(s);
 const tick = () => new Promise((r) => setTimeout(r, 20));
-const textCalls = () => calls.filter((c) => c !== "/api/jobs");
+const textCalls = () => calls.filter((c) => c !== "/api/jobs" && !c.startsWith("/api/me")); // the page also looks up the account on load
 
 test("job page: shows a loading line, then the text in the same container, escaped; one fetch per id, cached", async () => {
   location.hash = "#/jobs"; await tick(); await tick();
