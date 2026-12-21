@@ -72,7 +72,7 @@ final class FakeUserRepository implements UserRepository {
             return Optional.empty();
         }
         session.expiresAt[0] = newExpiry;
-        return Optional.of(new AuthenticatedUser(session.user, emails.get(session.user), "DAILY"));
+        return Optional.of(new AuthenticatedUser(session.user, emails.get(session.user), "OFF", null));
     }
 
     @Override

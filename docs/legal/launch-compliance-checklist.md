@@ -14,7 +14,7 @@
 | 4 | **Consent statement on the login page**: "By continuing you agree to the Terms and Privacy Policy" with links; for India an itemised notice (what data, why, how to withdraw) in plain language | CODE | DPDP requires notice at or before collection |
 | 5 | **Delete expired sessions and sign-in tokens** on a schedule (see retention schedule); today they stay forever, including emails and IPs of people who never made an account | CODE (backend, no UI) | Data minimisation and storage limitation (all three countries) |
 | 6 | Alert email footer: postal address, reason for receiving, unsubscribe, settings link | CODE | CAN-SPAM, CASL |
-| 7 | Decide alert **opt-in** default (CASL wants express, recorded consent); keep consent timestamp | CODE + LEGAL | `users.alert_frequency` defaults to DAILY today with no consent timestamp |
+| 7 | ~~Decide alert **opt-in** default (CASL wants express, recorded consent); keep consent timestamp~~ **DONE** | CODE + LEGAL | New accounts start with alerts OFF; choosing a frequency records `users.alert_consent_at`; the alert run never mails an OFF or no-consent user (migration V9). Counsel still reviews the wording |
 | 8 | Choose hosting, database and mail providers; sign their DPAs; update `subprocessors.md` | OWNER + OPS | Controller-processor contracts |
 | 9 | Set log retention and backup retention; write the real numbers in the schedule | OPS | |
 | 10 | Production mail: SPF, DKIM, DMARC at Porkbun | OPS | Deliverability and anti-spoofing |

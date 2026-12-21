@@ -188,6 +188,18 @@ class AlertServiceIT extends AlertIntegrationTest {
     }
 
     @Test
+    void aUserWithAFrequencyButNoRecordedConsentGetsNothing() {
+        UserId ann = user("ann@example.com", "DAILY", null, null);
+        search(ann, "designers", DESIGNERS);
+        store(AlertJobs.job().id("gh-acme-1").title("Product Designer").build());
+
+        assertThat(alerts.runAfterCrawl(NOW)).isZero();
+
+        assertThat(mailer.sent()).isEmpty();
+        assertThat(loggedJobsOf(ann)).isEmpty();
+    }
+
+    @Test
     void aUserWhoSwitchedAlertsOffOrWhoIsBeingDeletedGetsNothing() {
         UserId off = user("off@example.com", "OFF", null);
         UserId gone = user("gone@example.com", "AFTER_CRAWL", null);

@@ -104,6 +104,10 @@ class AlertService {
     }
 
     private static boolean isDue(Recipient user, Instant now) {
+        // Belt and braces: the query already leaves these out; never mail a user who is off or never opted in.
+        if ("OFF".equals(user.frequency()) || user.consentAt() == null) {
+            return false;
+        }
         if (user.lastAlertAt() == null || "AFTER_CRAWL".equals(user.frequency())) {
             return true;
         }

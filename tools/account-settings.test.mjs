@@ -169,3 +169,13 @@ test("filtersOf maps the page's filter state to the API's allow-list, and leaves
   assert.ok(nameOf({ titles: ["x".repeat(300)] }).length <= 100);
   assert.equal(nameOf({}), "My search");
 });
+
+test("Settings: with alerts Off (the default for a new account) the helper text says they are off until you pick a frequency", async () => {
+  await settings();
+  assert.doesNotMatch($("main").textContent, /Alerts are off until you pick/, "a user who has alerts on is not told they are off");
+  await click(radios().find((r) => r.dataset.v === "OFF"));
+  assert.equal(checked(), "OFF");
+  assert.match($("main").textContent, /Alerts are off until you pick how often\./);
+  await click(radios().find((r) => r.dataset.v === "DAILY"));
+  assert.doesNotMatch($("main").textContent, /Alerts are off until you pick/);
+});

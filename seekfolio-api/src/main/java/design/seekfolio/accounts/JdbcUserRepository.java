@@ -102,7 +102,7 @@ class JdbcUserRepository implements UserRepository {
             UPDATE sessions s SET last_used_at = :now, expires_at = :newExpiry
             FROM users u
             WHERE s.id_hash = :idHash AND s.expires_at > :now AND u.id = s.user_id AND u.deleted_at IS NULL
-            RETURNING u.id, u.email, u.alert_frequency
+            RETURNING u.id, u.email, u.alert_frequency, u.alert_consent_at
             """;
 
     private static final String DELETE_SESSION = "DELETE FROM sessions WHERE id_hash = :idHash";
@@ -198,7 +198,8 @@ class JdbcUserRepository implements UserRepository {
                             .addValue("now", utc(now))
                             .addValue("newExpiry", utc(newExpiry)),
                     (rs, row) -> new AuthenticatedUser(new UserId(rs.getObject("id", UUID.class)),
-                            rs.getString("email"), rs.getString("alert_frequency"))).stream().findFirst();
+                            rs.getString("email"), rs.getString("alert_frequency"),
+                            rs.getTimestamp("alert_consent_at") == null ? null : rs.getTimestamp("alert_consent_at").toInstant())).stream().findFirst();
         } catch (DataAccessException e) {
             throw failure("session lookup failed", e);
         }
