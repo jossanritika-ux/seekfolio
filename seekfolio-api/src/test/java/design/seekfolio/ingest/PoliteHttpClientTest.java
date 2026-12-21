@@ -1127,14 +1127,20 @@ class PoliteHttpClientTest {
     }
 
     @Test
-    void theProductionConstructorBuildsTheAllowListFromConfiguration() {
-        IngestProperties properties = new IngestProperties(List.of(new Board("lever", "spotify", "Spotify")));
-        DefaultPoliteHttpClient plain = new DefaultPoliteHttpClient(properties, clock, false);
+    void theProductionConstructorBuildsTheAllowListFromTheRegistryOnEveryRequest() {
+        MemoryBoardRegistry registry = new MemoryBoardRegistry(List.of(new Board("lever", "spotify", "Spotify")));
+        DefaultPoliteHttpClient plain = new DefaultPoliteHttpClient(new IngestProperties(List.of()), registry, clock,
+                false);
 
         // A host outside the list is refused before any lookup, so no network is touched here.
         assertThatThrownBy(() -> plain.getBody("https://api.hunter.io/v2/domain-search?api_key=SECRET", LIST))
                 .hasMessage("api.hunter.io was refused by the client");
         assertThatThrownBy(() -> plain.getBody("https://boards-api.greenhouse.io/v1/boards/x/jobs", LIST))
                 .hasMessage("boards-api.greenhouse.io was refused by the client");
+
+        // A board taken out of the registry stops being allowed with no restart.
+        registry.disable("lever", "spotify");
+        assertThatThrownBy(() -> plain.getBody("https://api.lever.co/v0/postings/spotify", LIST))
+                .hasMessage("api.lever.co was refused by the client");
     }
 }

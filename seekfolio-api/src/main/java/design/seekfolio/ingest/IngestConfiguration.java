@@ -47,10 +47,10 @@ class IngestConfiguration {
         return new WorkdayAdapter(http, families);
     }
 
-    /** How many boards are configured, which {@code /api/jobs} reports as {@code boardCount}. */
+    /** How many boards the registry holds as active, which {@code /api/jobs} reports as {@code boardCount}. */
     @Bean
-    BoardCount boardCount(IngestProperties properties) {
-        return () -> properties.boards().size();
+    BoardCount boardCount(BoardRegistry registry) {
+        return () -> registry.activeBoards().size();
     }
 
     /** What {@code /api/jobs} reads to name the logo of each posting's company. */

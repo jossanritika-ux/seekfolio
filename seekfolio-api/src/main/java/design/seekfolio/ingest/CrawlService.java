@@ -46,7 +46,7 @@ public class CrawlService {
 
     private static final Logger LOG = LoggerFactory.getLogger(CrawlService.class);
 
-    private final List<Board> boards;
+    private final BoardRegistry registry;
     private final Map<String, SourceAdapter> adapters;
     private final Normalizer normalizer;
     private final JobRepository jobs;
@@ -64,14 +64,14 @@ public class CrawlService {
     @Autowired
     public CrawlService(IngestProperties properties, List<SourceAdapter> adapters, Normalizer normalizer,
             JobRepository jobs, JobRawStore rawStore, CrawlStatusRepository statusRepository, ClosureSweep closureSweep,
-            Clock clock) {
-        this(properties, adapters, normalizer, jobs, rawStore, statusRepository, closureSweep, clock, Sleeper.THREAD);
+            Clock clock, BoardRegistry registry) {
+        this(properties, adapters, normalizer, jobs, rawStore, statusRepository, closureSweep, clock, registry, Sleeper.THREAD);
     }
 
     CrawlService(IngestProperties properties, List<SourceAdapter> adapters, Normalizer normalizer,
             JobRepository jobs, JobRawStore rawStore, CrawlStatusRepository statusRepository, ClosureSweep closureSweep,
-            Clock clock, Sleeper sleeper) {
-        this.boards = properties.boards();
+            Clock clock, BoardRegistry registry, Sleeper sleeper) {
+        this.registry = registry;
         this.adapters = adapters.stream().collect(Collectors.toMap(SourceAdapter::provider, Function.identity()));
         this.normalizer = normalizer;
         this.jobs = jobs;
@@ -90,6 +90,7 @@ public class CrawlService {
     /** Crawls every board in turn, one after another with a short pause between them, and records the outcome. */
     public CrawlResult crawlAll() {
         Instant start = clock.instant();
+        List<Board> boards = registry.activeBoards();
         List<String> failed = new ArrayList<>();
         List<BoardQuality> quality = new ArrayList<>();
         int upserted = 0;

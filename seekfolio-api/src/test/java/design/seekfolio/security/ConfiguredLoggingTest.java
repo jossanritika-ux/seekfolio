@@ -62,6 +62,10 @@ class ConfiguredLoggingTest {
     @MockitoBean
     private CrawlStatusRepository statuses;
 
+    /** The jobs API reports the registry's board count; there is no database here. */
+    @MockitoBean
+    private design.seekfolio.ingest.BoardRegistry boards;
+
     @Test
     void aHunterAnswerServedToTheCallerIsNotInTheLogsEvenAtDebug() throws Exception {
         when(http.getBody(anyString(), eq(PoliteHttpClient.ResponseKind.DETAIL))).thenReturn("{\"data\":{\"emails\":[{\"value\":\"" + EMAIL + "\","

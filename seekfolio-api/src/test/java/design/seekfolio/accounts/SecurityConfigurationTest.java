@@ -53,6 +53,10 @@ class SecurityConfigurationTest {
     @MockitoBean
     private CrawlStatusRepository statuses;
 
+    /** The jobs API reports the registry's board count; there is no database here. */
+    @MockitoBean
+    private design.seekfolio.ingest.BoardRegistry boards;
+
     @Test
     void aPostIsNotRefusedForWantOfACsrfToken() throws Exception {
         // Anonymous: no cookie to ride on, so no CSRF header is asked for (403 would say it was); the

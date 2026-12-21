@@ -167,7 +167,8 @@ class CrawlServiceTest {
 
     private CrawlService service(IngestProperties properties, SourceAdapter... adapters) {
         return new CrawlService(properties, List.of(adapters), new Normalizer(CLOCK), jobs, raw, status,
-                new ClosureSweep(properties, jobs, successes), CLOCK, pauses::add);
+                new ClosureSweep(properties, jobs, successes), CLOCK, new MemoryBoardRegistry(properties.boards()),
+                pauses::add);
     }
 
     private static IngestProperties props(List<Board> boards) {
@@ -591,7 +592,8 @@ class CrawlServiceTest {
         SourceAdapter greenhouse = new Adapter("greenhouse", b -> read(b));
         CrawlService crawl = new CrawlService(props(List.of(GH_A, GH_B, LEVER_C)), List.of(greenhouse),
                 new Normalizer(CLOCK), jobs, raw, status,
-                new ClosureSweep(props(List.of(GH_A, GH_B, LEVER_C)), jobs, successes), CLOCK, millis -> {
+                new ClosureSweep(props(List.of(GH_A, GH_B, LEVER_C)), jobs, successes), CLOCK,
+                new MemoryBoardRegistry(List.of(GH_A, GH_B, LEVER_C)), millis -> {
                     throw new InterruptedException();
                 });
 
