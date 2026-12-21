@@ -50,7 +50,7 @@ class StateService {
     public ObjectNode state(UserId user) {
         ObjectNode state = JSON.objectNode();
         state.set("profile", repository.findProfile(user).map(this::parse).orElse(JSON.nullNode()));
-        state.set("fitRules", repository.findFitRules(user).map(rules -> parse(rules.json())).orElse(JSON.nullNode()));
+        state.set("fitRules", repository.findFitRules(user).map(this::fitRules).orElse(JSON.nullNode()));
         ArrayNode saved = state.putArray("saved");
         repository.savedJobs(user).forEach(saved::add);
         ArrayNode applications = state.putArray("applications");
@@ -66,8 +66,17 @@ class StateService {
 
     @Transactional
     public JsonNode saveFitRules(UserId user, FitRulesInput rules) {
-        repository.upsertFitRules(user, rules.version(), rules.data().toString(), clock.instant());
-        return rules.data();
+        repository.upsertFitRules(user, rules.version(), rules.data().toString(), rules.confirmed(), clock.instant());
+        return repository.findFitRules(user).map(this::fitRules).orElseThrow(() -> new AccountException("fit rules write failed"));
+    }
+
+    /** The stored rules with the user's confirmation in them, as the app sends and reads them. */
+    private JsonNode fitRules(StateRepository.FitRules stored) {
+        JsonNode parsed = parse(stored.json());
+        if (parsed instanceof ObjectNode object) {
+            object.put("confirmed", stored.confirmed());
+        }
+        return parsed;
     }
 
     /** Saves a job; saving one that is already saved is not an error and does not count twice. */

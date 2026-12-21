@@ -129,6 +129,15 @@ class StateValidatorTest {
     }
 
     @Test
+    void theConfirmedFlagIsTakenOutOfTheRulesAndMustBeABoolean() {
+        StateValidator.FitRulesInput input = validator.fitRules(bytes("{\"confirmed\":true,\"a\":1}"));
+        assertThat(input.confirmed()).isTrue();
+        assertThat(input.data().has("confirmed")).isFalse();
+        assertThat(validator.fitRules(bytes("{\"a\":1}")).confirmed()).isNull();
+        assertRejected(() -> validator.fitRules(bytes("{\"confirmed\":\"yes\"}")), "invalid", 400);
+    }
+
+    @Test
     void fitRulesTakeTheirVersionFromTheBodyAndDefaultToOne() {
         assertThat(validator.fitRules(bytes("{\"salaryFloor\":90000}")).version()).isEqualTo(1);
         assertThat(validator.fitRules(bytes("{\"salaryFloor\":90000}")).data().get("version").intValue()).isEqualTo(1);

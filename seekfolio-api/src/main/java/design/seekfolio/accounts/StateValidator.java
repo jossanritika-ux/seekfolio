@@ -66,8 +66,11 @@ final class StateValidator {
     record ApplicationInput(String jobId, String status, ArrayNode timeline) {
     }
 
-    /** The fit rules to store: {@code data} carries {@code version} too. */
-    record FitRulesInput(int version, ObjectNode data) {
+    /**
+     * The fit rules to store: {@code data} carries {@code version} too. {@code confirmed} is the user's
+     * confirmation, kept in its own column and not in {@code data}; {@code null} when the body said nothing.
+     */
+    record FitRulesInput(int version, ObjectNode data, Boolean confirmed) {
     }
 
     private final ObjectMapper mapper = JacksonConfig.hardenedMapper();
@@ -112,7 +115,11 @@ final class StateValidator {
             number = version.intValue();
         }
         document.put("version", number);
-        return new FitRulesInput(number, document);
+        JsonNode confirmed = document.remove("confirmed");
+        if (confirmed != null && !confirmed.isBoolean()) {
+            throw invalid();
+        }
+        return new FitRulesInput(number, document, confirmed == null ? null : confirmed.booleanValue());
     }
 
     ApplicationInput newApplication(byte[] body) {

@@ -39,9 +39,11 @@ class StateController {
     private static final ResponseEntity<Map<String, String>> NOT_FOUND = json(HttpStatus.NOT_FOUND, Map.of("error", "not_found"));
 
     private final StateService state;
+    private final DemandCheck demand;
 
-    StateController(StateService state) {
+    StateController(StateService state, DemandCheck demand) {
         this.state = state;
+        this.demand = demand;
     }
 
     @GetMapping("/state")
@@ -60,7 +62,10 @@ class StateController {
     ResponseEntity<JsonNode> putFitRules(@AuthenticationPrincipal AuthenticatedUser user, HttpServletRequest request)
             throws IOException {
         StateValidator validator = state.validator();
-        return json(HttpStatus.OK, state.saveFitRules(user.id(), validator.fitRules(validator.readBody(request.getInputStream()))));
+        JsonNode saved = state.saveFitRules(user.id(), validator.fitRules(validator.readBody(request.getInputStream())));
+        // After the save has committed; the check never fails it.
+        demand.afterSave(user.id(), saved.path("confirmed").asBoolean(false));
+        return json(HttpStatus.OK, saved);
     }
 
     @PostMapping("/saved/{jobId}")
