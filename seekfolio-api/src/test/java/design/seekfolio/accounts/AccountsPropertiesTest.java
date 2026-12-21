@@ -47,6 +47,7 @@ class AccountsPropertiesTest {
             assertThat(accounts.links().perIpPerHour()).isEqualTo(20);
             assertThat(accounts.devSignInEnabled()).isFalse();
             assertThat(accounts.alerts().maxJobsPerEmail()).isEqualTo(25);
+            assertThat(accounts.purgeAfter()).isEqualTo(Duration.ofDays(7));
             // No guard outside prod: plain-http development is allowed.
             assertThat(context).doesNotHaveBean(ProdAccountsGuard.class);
         });
@@ -54,10 +55,12 @@ class AccountsPropertiesTest {
 
     @Test
     void unsetOrNonsenseValuesFallBackToTheDefaults() {
-        AccountsProperties empty = new AccountsProperties(null, null, null, false, null);
+        AccountsProperties empty = new AccountsProperties(null, null, null, false, null, null);
         assertThat(empty.session().lifetime()).isEqualTo(Duration.ofDays(30));
         assertThat(empty.links().perIpPerHour()).isEqualTo(20);
         assertThat(empty.alerts().maxJobsPerEmail()).isEqualTo(25);
+        assertThat(empty.purgeAfter()).isEqualTo(Duration.ofDays(7));
+        assertThat(new AccountsProperties(null, null, null, false, null, Duration.ofDays(-2)).purgeAfter()).isEqualTo(Duration.ofDays(7));
         assertThat(new AccountsProperties.Session(Duration.ofDays(-1), true).lifetime()).isEqualTo(Duration.ofDays(30));
         assertThat(new AccountsProperties.LoginLinks(Duration.ZERO, -3, 0).perAddressPerHour()).isEqualTo(5);
     }
@@ -94,7 +97,7 @@ class AccountsPropertiesTest {
         AccountsProperties.Alerts alerts = new AccountsProperties.Alerts(25, "super-secret-signing-key-0123456789");
 
         assertThat(alerts.toString()).doesNotContain("super-secret");
-        assertThat(new AccountsProperties(null, null, null, false, alerts).toString()).doesNotContain("super-secret");
+        assertThat(new AccountsProperties(null, null, null, false, alerts, null).toString()).doesNotContain("super-secret");
     }
 
     @Test

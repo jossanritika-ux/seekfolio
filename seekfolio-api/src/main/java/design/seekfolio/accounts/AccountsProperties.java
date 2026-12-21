@@ -12,16 +12,18 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * @param links            the emailed sign-in link
  * @param devSignInEnabled lets a developer sign in without an email; never true in {@code prod}
  * @param alerts           the alert emails
+ * @param purgeAfter       how long a deleted account is kept before the purge removes it for good
  */
 @ConfigurationProperties("seekfolio.accounts")
 public record AccountsProperties(String publicBaseUrl, Session session, LoginLinks links, boolean devSignInEnabled,
-        Alerts alerts) {
+        Alerts alerts, Duration purgeAfter) {
 
     public AccountsProperties {
         publicBaseUrl = publicBaseUrl == null || publicBaseUrl.isBlank() ? "http://localhost:8080" : publicBaseUrl.strip();
         session = session == null ? new Session(null, false) : session;
         links = links == null ? new LoginLinks(null, 0, 0) : links;
         alerts = alerts == null ? new Alerts(0, null) : alerts;
+        purgeAfter = purgeAfter == null || purgeAfter.isNegative() || purgeAfter.isZero() ? Duration.ofDays(7) : purgeAfter;
     }
 
     /**

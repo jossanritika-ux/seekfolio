@@ -27,7 +27,7 @@ class LoginTokenServiceTest {
     void setUp() {
         AccountsProperties properties = new AccountsProperties("https://seekfolio.test",
                 new AccountsProperties.Session(null, false),
-                new AccountsProperties.LoginLinks(Duration.ofMinutes(15), 5, 20), false, null);
+                new AccountsProperties.LoginLinks(Duration.ofMinutes(15), 5, 20), false, null, null);
         service = new LoginTokenService(repository, sent::add, properties, clock);
     }
 
@@ -124,7 +124,7 @@ class LoginTokenServiceTest {
     void aFailingMailerDoesNotChangeWhatTheCallerSees() {
         LoginTokenService failing = new LoginTokenService(repository, message -> {
             throw new IllegalStateException("smtp down");
-        }, new AccountsProperties(null, null, new AccountsProperties.LoginLinks(null, 5, 20), false, null), clock);
+        }, new AccountsProperties(null, null, new AccountsProperties.LoginLinks(null, 5, 20), false, null, null), clock);
 
         assertThatCode(() -> failing.request("ann@example.com", "10.0.0.1")).doesNotThrowAnyException();
     }

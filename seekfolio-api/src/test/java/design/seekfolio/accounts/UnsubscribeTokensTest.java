@@ -18,7 +18,7 @@ class UnsubscribeTokensTest {
 
     private static UnsubscribeTokens tokens(String secret, MutableClock clock) {
         return new UnsubscribeTokens(
-                new AccountsProperties(null, null, null, false, new AccountsProperties.Alerts(25, secret)), clock);
+                new AccountsProperties(null, null, null, false, new AccountsProperties.Alerts(25, secret), null), clock);
     }
 
     private static UserId someone() {

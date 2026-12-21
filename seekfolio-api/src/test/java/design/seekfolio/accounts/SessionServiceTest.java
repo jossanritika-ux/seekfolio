@@ -21,7 +21,7 @@ class SessionServiceTest {
     @BeforeEach
     void setUp() {
         AccountsProperties properties = new AccountsProperties(null,
-                new AccountsProperties.Session(Duration.ofDays(30), false), null, false, null);
+                new AccountsProperties.Session(Duration.ofDays(30), false), null, false, null, null);
         service = new SessionService(repository, properties, clock);
         ann = repository.findOrCreateVerifiedUser("ann@example.com", clock.instant()).orElseThrow();
     }

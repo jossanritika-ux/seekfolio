@@ -66,6 +66,8 @@ seekfolio:
       lifetime: PT15M
       per-address-per-hour: 5
       per-ip-per-hour: 20
+    # A deleted account is kept this long (sessions already gone, sign-in refused), then the purge after a crawl removes it for good.
+    purge-after: P7D
     # Lets a developer sign in without an email. Never true in prod (ProdAccountsGuard stops the start-up).
     dev-sign-in-enabled: false
     # Google sign-in is off (its endpoints answer 404) unless both the client id and the secret are set.
