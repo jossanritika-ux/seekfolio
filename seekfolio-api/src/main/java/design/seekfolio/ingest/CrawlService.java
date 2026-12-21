@@ -36,6 +36,9 @@ import org.springframework.stereotype.Service;
  * failed) are marked seen so that nothing present on the board looks gone; and the raw payloads
  * are kept.
  *
+ * <p>A board held by another fetch (an emergency fetch) is skipped, neither failed nor swept. Its lock is
+ * held for the whole of its crawl and always released.
+ *
  * <p>This class <strong>never closes</strong> a posting itself. At the end of the crawl it hands
  * the boards that crawled successfully, and only those, to {@link ClosureSweep}; a failed board is
  * unknown, not gone.
@@ -62,6 +65,7 @@ public class CrawlService {
     private final ClosureSweep closureSweep;
     private final Clock clock;
     private final Sleeper sleeper;
+    private final BoardLocks locks;
     private final int maxPostingsPerBoard;
     private final Duration workdayRefresh;
     private final Duration stagger;
@@ -71,13 +75,14 @@ public class CrawlService {
     @Autowired
     public CrawlService(IngestProperties properties, List<SourceAdapter> adapters, Normalizer normalizer,
             JobRepository jobs, JobRawStore rawStore, CrawlStatusRepository statusRepository, ClosureSweep closureSweep,
-            Clock clock, BoardRegistry registry) {
-        this(properties, adapters, normalizer, jobs, rawStore, statusRepository, closureSweep, clock, registry, Sleeper.THREAD);
+            Clock clock, BoardRegistry registry, BoardLocks locks) {
+        this(properties, adapters, normalizer, jobs, rawStore, statusRepository, closureSweep, clock, registry, locks,
+                Sleeper.THREAD);
     }
 
     CrawlService(IngestProperties properties, List<SourceAdapter> adapters, Normalizer normalizer,
             JobRepository jobs, JobRawStore rawStore, CrawlStatusRepository statusRepository, ClosureSweep closureSweep,
-            Clock clock, BoardRegistry registry, Sleeper sleeper) {
+            Clock clock, BoardRegistry registry, BoardLocks locks, Sleeper sleeper) {
         this.registry = registry;
         this.scheduler = new BoardScheduler(registry, properties);
         this.runBudget = properties.tiers().runBudget();
@@ -90,6 +95,7 @@ public class CrawlService {
         this.closureSweep = closureSweep;
         this.clock = clock;
         this.sleeper = sleeper;
+        this.locks = locks;
         this.maxPostingsPerBoard = properties.maxPostingsPerBoard();
         this.workdayRefresh = Duration.ofDays(properties.workdayRefreshDays());
         this.stagger = properties.schedule().stagger();
@@ -111,17 +117,24 @@ public class CrawlService {
                 break;
             }
             try {
-                Crawled crawled = ListCap.with(registry.sizeCapBytes(board), () -> crawlBoard(board, start));
-                BoardQuality q = crawled.quality();
-                registry.recordSuccess(board, start, crawled.openJobs(), crawled.countries(), crawled.families(),
-                        q.listBytes());
-                quality.add(q);
-                upserted += q.normalized();
-                LOG.info("crawled {}: read={} normalized={} skipped={} withPay={} withCountry={} detailFailed={}",
-                        q.source(), q.read(), q.normalized(), q.skipped(), q.withPay(), q.withCountry(),
-                        q.detailFailed());
-                if (q.nearCap()) {
-                    LOG.warn("board {} list response is {} bytes, limit {}", q.source(), q.listBytes(), maxListBytes);
+                Optional<BoardLocks.Held> lock = locks.tryLock(board.source());
+                if (lock.isEmpty()) {
+                    LOG.info("board {} is being fetched elsewhere; skipped this run", board.source());
+                    continue;
+                }
+                try (BoardLocks.Held held = lock.get()) {
+                    Crawled crawled = ListCap.with(registry.sizeCapBytes(board), () -> crawlBoard(board, start));
+                    BoardQuality q = crawled.quality();
+                    registry.recordSuccess(board, start, crawled.openJobs(), crawled.countries(), crawled.families(),
+                            q.listBytes());
+                    quality.add(q);
+                    upserted += q.normalized();
+                    LOG.info("crawled {}: read={} normalized={} skipped={} withPay={} withCountry={} detailFailed={}",
+                            q.source(), q.read(), q.normalized(), q.skipped(), q.withPay(), q.withCountry(),
+                            q.detailFailed());
+                    if (q.nearCap()) {
+                        LOG.warn("board {} list response is {} bytes, limit {}", q.source(), q.listBytes(), maxListBytes);
+                    }
                 }
             } catch (RuntimeException e) {
                 failed.add(board.source());
