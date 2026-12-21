@@ -8,7 +8,7 @@ import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import design.seekfolio.jobs.JobRepository;
-import design.seekfolio.shared.LoggingCrawlRequests;
+import design.seekfolio.shared.CrawlRequests;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.slf4j.LoggerFactory;
@@ -28,11 +28,22 @@ class DemandCheckIT extends StateIntegrationTest {
     private JobRepository jobs;
 
     @Autowired
-    private LoggingCrawlRequests requests;
+    private CrawlRequests requests;
 
     @BeforeEach
     void noJobs() {
         jdbc.getJdbcTemplate().update("DELETE FROM job");
+    }
+
+    private int enqueued() {
+        return jdbc.getJdbcTemplate().queryForObject("SELECT count(*) FROM crawl_request", Integer.class);
+    }
+
+    /** The worker has done with the latest request, {@code hoursAgo} hours ago. */
+    private void finishRequests(int hoursAgo) {
+        jdbc.getJdbcTemplate().update("UPDATE crawl_request SET status = 'DONE', "
+                + "finished_at = ? WHERE created_at = (SELECT max(created_at) FROM crawl_request)",
+                java.sql.Timestamp.from(clock.instant().minus(java.time.Duration.ofHours(hoursAgo))));
     }
 
     private void store(int count) {
@@ -57,23 +68,23 @@ class DemandCheckIT extends StateIntegrationTest {
     @Test
     void fourMatchingJobsQueueARequestAndFiveDoNot() throws Exception {
         store(4);
-        int before = requests.enqueuedCount();
+        int before = enqueued();
         save("ann@example.com", rules(",\"confirmed\":true"));
-        assertThat(requests.enqueuedCount()).isEqualTo(before + 1);
+        assertThat(enqueued()).isEqualTo(before + 1);
         assertThat(requests.statusOf(idOf("ann@example.com"))).isPresent();
 
         store(5);
         save("bob@example.com", rules(",\"confirmed\":true"));
-        assertThat(requests.enqueuedCount()).isEqualTo(before + 1);
+        assertThat(enqueued()).isEqualTo(before + 1);
         assertThat(requests.statusOf(idOf("bob@example.com"))).isEmpty();
     }
 
     @Test
     void unconfirmedRulesNeverQueue() throws Exception {
-        int before = requests.enqueuedCount();
+        int before = enqueued();
         save("ann@example.com", rules(",\"confirmed\":false"));
         save("bob@example.com", rules(""));
-        assertThat(requests.enqueuedCount()).isEqualTo(before);
+        assertThat(enqueued()).isEqualTo(before);
     }
 
     @Test
@@ -99,19 +110,32 @@ class DemandCheckIT extends StateIntegrationTest {
 
     @Test
     void anUnrelatedRuleChangeDoesNotQueueASecondRequest() throws Exception {
-        int before = requests.enqueuedCount();
+        int before = enqueued();
         Caller ann = save("ann@example.com", rules(",\"confirmed\":true"));
-        assertThat(requests.enqueuedCount()).isEqualTo(before + 1);
+        assertThat(enqueued()).isEqualTo(before + 1);
 
         mvc.perform(putAs(ann, "/api/me/state/fit-rules",
                 rules(",\"confirmed\":true").replace("$150,000", "$90,000").replace("Senior", "Junior")))
                 .andExpect(status().isOk());
-        assertThat(requests.enqueuedCount()).isEqualTo(before + 1);
+        assertThat(enqueued()).isEqualTo(before + 1);
+        finishRequests(1);
 
         mvc.perform(putAs(ann, "/api/me/state/fit-rules",
                 rules(",\"confirmed\":true").replace("\"UX Designer\":false", "\"UX Designer\":true")))
                 .andExpect(status().isOk());
-        assertThat(requests.enqueuedCount()).isEqualTo(before + 2);
+        assertThat(enqueued()).isEqualTo(before + 2);
+    }
+
+    @Test
+    void theSameDemandIsAskedForAgainADayAfterTheLastRequestFinished() throws Exception {
+        Caller ann = save("ann@example.com", rules(",\"confirmed\":true"));
+        finishRequests(23);
+        mvc.perform(putAs(ann, "/api/me/state/fit-rules", rules(",\"confirmed\":true"))).andExpect(status().isOk());
+        assertThat(enqueued()).as("finished 23 hours ago: not again").isEqualTo(1);
+
+        finishRequests(25);
+        mvc.perform(putAs(ann, "/api/me/state/fit-rules", rules(",\"confirmed\":true"))).andExpect(status().isOk());
+        assertThat(enqueued()).as("finished 25 hours ago: a retry").isEqualTo(2);
     }
 
     @Test
@@ -120,7 +144,7 @@ class DemandCheckIT extends StateIntegrationTest {
         ListAppender<ILoggingEvent> appender = new ListAppender<>();
         appender.start();
         logger.addAppender(appender);
-        int before = requests.enqueuedCount();
+        int before = enqueued();
         try {
             save("ann@example.com", "{\"titles\":[\"Secret Title\"],\"country\":\"US\",\"confirmed\":true}");
         } finally {
@@ -128,7 +152,7 @@ class DemandCheckIT extends StateIntegrationTest {
         }
         List<String> lines = appender.list.stream().map(ILoggingEvent::getFormattedMessage).collect(Collectors.toList());
 
-        assertThat(requests.enqueuedCount()).isEqualTo(before);
+        assertThat(enqueued()).isEqualTo(before);
         assertThat(lines).hasSize(1);
         assertThat(lines.get(0)).contains("UnreadableFitRulesException").doesNotContain("Secret Title");
     }

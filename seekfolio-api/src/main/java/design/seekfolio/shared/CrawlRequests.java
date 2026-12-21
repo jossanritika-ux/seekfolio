@@ -3,6 +3,8 @@ package design.seekfolio.shared;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.Comparator;
 import java.util.HexFormat;
 import java.util.List;
@@ -26,6 +28,16 @@ public interface CrawlRequests {
 
     /** The user's latest request, or empty when they have had none. */
     Optional<Status> statusOf(UUID userId);
+
+    /** How far the user's latest request got, board by board, or empty when they have had none. */
+    default Optional<Progress> progressOf(UUID userId) {
+        return statusOf(userId).map(status -> new Progress(status.state(), 0, 0, List.of()));
+    }
+
+    /** Deletes the requests that finished before {@code cutoff}, with their board rows; returns how many. */
+    default int purgeFinishedBefore(Instant cutoff) {
+        return 0;
+    }
 
     /** What a user is looking for: the titles they want and the places they would work. No places: anywhere. */
     record Demand(Set<String> titles, List<Place> places) {
@@ -53,7 +65,35 @@ public interface CrawlRequests {
 
     enum State { QUEUED, RUNNING, DONE, FAILED }
 
-    /** The latest request of a user: the fingerprint of what it was for, and how far it got. */
-    record Status(String fingerprint, State state) {
+    /** The latest request of a user: the fingerprint of what it was for, how far it got, and when it ended. */
+    record Status(String fingerprint, State state, Instant finishedAt) {
+
+        /** How long after a request ended the same demand is not asked for again. */
+        public static final Duration REPEAT_AFTER = Duration.ofHours(24);
+
+        public Status(String fingerprint, State state) {
+            this(fingerprint, state, null);
+        }
+
+        /**
+         * Whether asking again for the same titles and places is pointless now: the request is still waiting or
+         * running, or it ended less than {@link #REPEAT_AFTER} ago. A day later the user may ask again.
+         */
+        public boolean blocksRepeat(Instant now) {
+            return state == State.QUEUED || state == State.RUNNING
+                    || finishedAt != null && finishedAt.isAfter(now.minus(REPEAT_AFTER));
+        }
+    }
+
+    /** A board the request fetched, as the page shows it. */
+    record BoardProgress(String company, String logoDomain, int jobsFound) {
+    }
+
+    /** What the status endpoint tells: the state, how many boards were planned and done, and the ones fetched. */
+    record Progress(State state, int boardsPlanned, int boardsDone, List<BoardProgress> boards) {
+
+        public Progress {
+            boards = List.copyOf(boards);
+        }
     }
 }

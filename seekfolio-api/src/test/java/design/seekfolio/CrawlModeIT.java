@@ -137,6 +137,9 @@ class CrawlModeIT {
             assertThat(context).as("no web server in crawl mode").isNotInstanceOf(WebApplicationContext.class);
             assertThat(context.getBeansOfType(CrawlRunner.class)).hasSize(1);
             assertThat(context.getBeansOfType(CrawlScheduler.class)).as("no in-app timer in crawl mode").isEmpty();
+            assertThat(context.getBeansOfType(design.seekfolio.ingest.CrawlRequestWorker.class))
+                    .as("the request worker never starts in one-shot crawl mode").isEmpty();
+            assertThat(context.getBeansOfType(design.seekfolio.ingest.CrawlWorkerRunner.class)).isEmpty();
             assertThat(SpringApplication.exit(context)).as("the exit code main passes to System.exit").isZero();
         }
 

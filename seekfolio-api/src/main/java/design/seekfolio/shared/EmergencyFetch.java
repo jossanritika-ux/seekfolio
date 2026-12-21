@@ -26,6 +26,11 @@ public interface EmergencyFetch {
     record PlannedBoard(String boardId, String company, String logoDomain) {
     }
 
-    record BoardOutcome(String boardId, String company, String logoDomain, boolean ok, int jobsFound) {
+    /**
+     * What happened to one board. {@code ok} is true only when the board was read. {@code skipped} is true when
+     * it was not asked at all (locked by another fetch, read in the last hour, no longer crawlable), so a skip
+     * is told apart from a failure: both are {@code ok=false}, but only a failure touched the network.
+     */
+    record BoardOutcome(String boardId, String company, String logoDomain, boolean ok, boolean skipped, int jobsFound) {
     }
 }

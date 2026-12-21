@@ -67,6 +67,8 @@ class AccountsPropertiesTest {
 
     @Test
     void cleanupDefaultsToOnWithASevenDayGraceNeverBelowTheSendLimitWindow() {
+        assertThat(new CleanupProperties(true, null).requestRetention()).isEqualTo(Duration.ofDays(30));
+        assertThat(new CleanupProperties(true, null, Duration.ofDays(-1)).requestRetention()).isEqualTo(Duration.ofDays(30));
         assertThat(new CleanupProperties(true, null).tokenGrace()).isEqualTo(Duration.ofDays(7));
         assertThat(new CleanupProperties(true, Duration.ofDays(-1)).tokenGrace()).isEqualTo(Duration.ofDays(7));
         assertThat(new CleanupProperties(true, Duration.ZERO).tokenGrace()).isEqualTo(LoginTokenService.WINDOW);

@@ -58,6 +58,34 @@ class CredentialCleanupIT extends AccountsIntegrationTest {
                 usedAt == null ? null : Timestamp.from(usedAt), from);
     }
 
+    private void request(UUID user, String status, Instant finishedAt) {
+        UUID id = UUID.randomUUID();
+        jdbc.getJdbcTemplate().update("INSERT INTO crawl_request (id, user_id, titles, places, fingerprint, status, created_at, "
+                + "finished_at) VALUES (?, ?, '[\"Product Designer\"]', '[]', ?, ?, ?, ?)", id, user, "f-" + id, status,
+                Timestamp.from((finishedAt == null ? clock.instant() : finishedAt).minusSeconds(60)),
+                finishedAt == null ? null : Timestamp.from(finishedAt));
+        jdbc.getJdbcTemplate().update("INSERT INTO crawl_request_board (request_id, board_id, company, ok, finished_at) "
+                + "VALUES (?, 'greenhouse:acme', 'Acme', true, now())", id);
+    }
+
+    @Test
+    void finishedCrawlRequestsAreDeletedThirtyDaysAfterTheyEndWithTheirBoardsAndOpenOnesStay() {
+        Instant now = clock.instant();
+        UUID ann = user("ann@example.com");
+        request(ann, "DONE", now.minus(Duration.ofDays(31)));
+        request(ann, "FAILED", now.minus(Duration.ofDays(30)).minusSeconds(1));
+        request(ann, "DONE", now.minus(Duration.ofDays(29)));
+        request(ann, "QUEUED", null);
+
+        cleanup.run(now);
+
+        assertThat(count("crawl_request")).isEqualTo(2);
+        assertThat(jdbc.getJdbcTemplate().queryForList("SELECT status FROM crawl_request ORDER BY status", String.class))
+                .containsExactly("DONE", "QUEUED");
+        assertThat(count("crawl_request_board")).as("their board rows go with them").isEqualTo(2);
+        assertThat(count("users")).isEqualTo(1);
+    }
+
     @Test
     void expiredSessionsAreDeletedAndLiveOnesAreNot() {
         Instant now = clock.instant();
@@ -125,18 +153,19 @@ class CredentialCleanupIT extends AccountsIntegrationTest {
     }
 
     @Test
-    void theLogHoldsTheTwoCountsAndNoValue() {
+    void theLogHoldsTheCountsAndNoValue() {
         Instant now = clock.instant();
         UUID ann = user("canary-clean-5b1e@example.com");
         session(ann, 1, now.minusSeconds(5));
         token(2, "canary-clean-5b1e@example.com", "203.0.113.77", now.minus(Duration.ofDays(9)), null);
         token(3, "canary-clean-5b1e@example.com", "203.0.113.77", now.minus(Duration.ofDays(9)), null);
+        request(ann, "DONE", now.minus(Duration.ofDays(40)));
 
         try (LogCapture logs = new LogCapture("design.seekfolio", "org.springframework", "org.postgresql", "com.zaxxer.hikari")) {
             cleanup.run(now);
 
-            assertThat(logs.text()).contains("deleted 1 expired sessions and 2 spent sign-in tokens")
-                    .doesNotContain("canary-clean-5b1e", "203.0.113.77", "@example.com");
+            assertThat(logs.text()).contains("deleted 1 expired sessions, 2 spent sign-in tokens and 1 finished crawl requests")
+                    .doesNotContain("canary-clean-5b1e", "203.0.113.77", "@example.com", "Product Designer");
         }
     }
 
