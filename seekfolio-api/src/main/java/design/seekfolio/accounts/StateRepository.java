@@ -13,7 +13,7 @@ import java.util.UUID;
 interface StateRepository {
 
     /** A stored fit-rules document. */
-    record FitRules(int version, String json) {
+    record FitRules(int version, String json, boolean confirmed) {
     }
 
     /** A stored application; {@code timelineJson} is a JSON array. */
@@ -33,7 +33,8 @@ interface StateRepository {
 
     Optional<FitRules> findFitRules(UserId user);
 
-    void upsertFitRules(UserId user, int version, String json, Instant now);
+    /** @param confirmed the user's confirmation, or {@code null} to keep the stored one (false for a first save) */
+    void upsertFitRules(UserId user, int version, String json, Boolean confirmed, Instant now);
 
     /** The user's saved job ids, newest first. */
     List<String> savedJobs(UserId user);

@@ -34,11 +34,13 @@ class JdbcStateRepository implements StateRepository {
             ON CONFLICT (user_id) DO UPDATE SET data = EXCLUDED.data, updated_at = EXCLUDED.updated_at
             """;
 
-    private static final String FIND_FIT_RULES = "SELECT version, data::text AS data FROM fit_rules WHERE user_id = :userId";
+    private static final String FIND_FIT_RULES = "SELECT version, data::text AS data, confirmed FROM fit_rules WHERE user_id = :userId";
 
     private static final String UPSERT_FIT_RULES = """
-            INSERT INTO fit_rules (user_id, version, data, updated_at) VALUES (:userId, :version, CAST(:data AS jsonb), :now)
-            ON CONFLICT (user_id) DO UPDATE SET version = EXCLUDED.version, data = EXCLUDED.data, updated_at = EXCLUDED.updated_at
+            INSERT INTO fit_rules (user_id, version, data, confirmed, updated_at)
+            VALUES (:userId, :version, CAST(:data AS jsonb), COALESCE(:confirmed, false), :now)
+            ON CONFLICT (user_id) DO UPDATE SET version = EXCLUDED.version, data = EXCLUDED.data,
+                confirmed = COALESCE(:confirmed, fit_rules.confirmed), updated_at = EXCLUDED.updated_at
             """;
 
     private static final String SAVED_JOBS = "SELECT job_id FROM saved_jobs WHERE user_id = :userId ORDER BY saved_at DESC, job_id";
@@ -114,17 +116,17 @@ class JdbcStateRepository implements StateRepository {
     public Optional<FitRules> findFitRules(UserId user) {
         try {
             return jdbc.query(FIND_FIT_RULES, user(user),
-                    (rs, row) -> new FitRules(rs.getInt("version"), rs.getString("data"))).stream().findFirst();
+                    (rs, row) -> new FitRules(rs.getInt("version"), rs.getString("data"), rs.getBoolean("confirmed"))).stream().findFirst();
         } catch (DataAccessException e) {
             throw failure("fit rules read failed", e);
         }
     }
 
     @Override
-    public void upsertFitRules(UserId user, int version, String json, Instant now) {
+    public void upsertFitRules(UserId user, int version, String json, Boolean confirmed, Instant now) {
         try {
             jdbc.update(UPSERT_FIT_RULES, user(user).addValue("version", version).addValue("data", json)
-                    .addValue("now", utc(now)));
+                    .addValue("confirmed", confirmed, java.sql.Types.BOOLEAN).addValue("now", utc(now)));
         } catch (DataAccessException e) {
             throw failure("fit rules write failed", e);
         }

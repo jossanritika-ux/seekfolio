@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "confirmed": true,
+  "titles": { "Product Designer": true, "UX Designer": true, "UX/UI Designer": false, "Design Consultant": false },
+  "level": "Senior",
+  "exp": "5 years",
+  "loc": "Remote or hybrid",
+  "country": "US",
+  "region": "Washington",
+  "city": "Seattle",
+  "salary": "$150,000",
+  "auth": "I am authorized to work in the US",
+  "h1b": false,
+  "skills": { "Figma": true, "Design systems": false, "Prototyping": false },
+  "moreRules": { "onsite": false, "nosalary": false, "agency": false }
+}
