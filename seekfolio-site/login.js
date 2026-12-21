@@ -3,8 +3,6 @@
    the status messages, the "Watch the tour" dialog and the animated hero panel. A visitor who is
    already signed in goes straight to the app. */
 import { startHeroPanel } from "./hero-panel.js";
-import "./api.js"; // binds the session to the API client
-import { session } from "./session.js";
 
 const $ = (id) => document.getElementById(id);
 const status = $("auth-status");
@@ -92,9 +90,13 @@ async function init() {
   // Returns null and leaves the screenshot in place when motion is reduced.
   startHeroPanel();
 
-  // Already signed in (or the local dev sign-in switch just signed this browser in): go to the app.
+  // Already signed in: go to the app. A plain check of the existing cookie, so this page never runs the
+  // local dev sign-in (that would sign you in and bounce you away before you could see the page).
+  // `?preview=1` stays on the page even when signed in, to look at the design.
+  if (new URLSearchParams(location.search).has("preview")) return;
   try {
-    if (await session.load()) location.replace("/");
+    const r = await fetch("/api/me", { credentials: "same-origin", referrerPolicy: "no-referrer" });
+    if (r.ok) location.replace("/");
   } catch { /* the API is unreachable: stay here, the email form reports its own errors */ }
 }
 
