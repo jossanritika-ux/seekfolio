@@ -12,6 +12,7 @@
 | **Sign-in tokens** (email, requester IP, hash, expiry) | Deleted 7 days after they expire or are used | Matches: rows expired or used more than 7 days ago (`seekfolio.accounts.cleanup.token-grace`) are deleted after each crawl and once a day, also for addresses that never became accounts, with the requester's IP address; the purge also removes the rows of a purged address | cleanup job |
 | Technical and access logs (IP, time, path, status) | `[30]` days, then deleted | `[TO DECIDE AND SET: log rotation on the VPS and Caddy; India CERT-In may require 180 days for covered entities, ask counsel]` | log rotation |
 | Backups | `[35]` days, then overwritten; a deleted account can persist in a backup until then and is not restored without being deleted again | `make db-backup` keeps the newest 10 dumps locally. `[Set the production schedule]` | backup rotation |
+| **Emergency crawl requests** (the titles and places taken from your fit rules, status, boards fetched) | 30 days after they finish; deleted with the account | Matches (`accounts.cleanup.request-retention: P30D`; cascade delete with the user) | cleanup job, purge |
 | Job postings (public data, not personal) | Open: while open. Closed: 60 days after closing, then deleted with the raw copy | Matches (`RetentionService`, `closed-days: 60`) | crawl-time purge |
 | In-memory rate-limit counters, pending Google sign-ins | Minutes; never written to disk | Matches | restart or expiry |
 | Support emails to us | `[2 years]` | n/a | manual |

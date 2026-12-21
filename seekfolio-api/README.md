@@ -344,6 +344,37 @@ starts a server that answers `/api/jobs` with an empty list until either the
 in-app timer is turned on or a crawl is run with `make crawl` — nothing
 reaches a real job board by accident.
 
+## Board registry, tiers and the emergency crawl
+
+Boards live in the `board` table (V10), not only in `application.yml`: the YAML list is the **seed**, inserted on
+first start and never overriding a row you disabled. Each board has a status (`NEW`, `ACTIVE`, `PAUSED`, `DISABLED`
+after 5 failed crawls in a row, `DO_NOT_COLLECT` for an employer takedown), a tier, health counters, and what it
+carried last time (open jobs, countries, job families, average list size, which sets its own response cap under the
+global 32 MB / 2 MB ceilings).
+
+- **Tiers.** HOT (a user's fit rules wanted it in the last 14 days): due every 6 hours. WARM: every 24 hours. COLD:
+  every 7 days. Each normal crawl run takes the boards that are due (`seekfolio.ingest.tiers.*`).
+- **Emergency crawl.** When a user saves **confirmed** fit rules and fewer than `seekfolio.crawl.emergency.min-matches`
+  (5) open stored jobs match their titles and places, a request is queued (`crawl_request`, V12). One open request per
+  user, 3 per user per day, 200 boards per hour overall, the same request repeated within 24 hours is dropped, a changed
+  request replaces a queued one. The user keeps seeing stored jobs; the Today bubble row shows boards as they finish
+  (`GET /api/me/crawl-status`).
+- **Which boards.** Scored by overlap of each board's learned families and countries with the user's titles and
+  places, weighted by its open jobs; about 25 boards; newest-checked first; boards crawled in the last hour, locked,
+  disabled or taken down are skipped; NEW boards get at most 20 percent of the slots.
+- **It is a different process.** The serving API only queues requests and reads status; it never fetches a job board
+  (`ServeModeNeverCrawlsIT`). The worker runs only as `SEEKFOLIO_MODE=crawl-worker` (`make crawl-worker LIVE_CRAWL=yes`,
+  no web server, stays up). An emergency fetch is upsert and `markSeen` only: no closure sweep, no `crawl_board_success`
+  row, nothing written to the registry, and a per-board PostgreSQL lock keeps it off a board a normal crawl is reading.
+- **Finding boards.** `make import-boards FILE=...` and `make probe-boards` (both need `LIVE_CRAWL=yes`) add boards as
+  `NEW`; a miss is remembered for 30 days (`board_probe_miss`, V13). `make probe-candidates` is the older node tool.
+- **Production database roles (deployment step).** Give the API a database user that can read the job tables and write
+  only account and queue tables, and the crawler a separate user that writes the job and board tables, so a leaked
+  API credential cannot rewrite jobs.
+
+Settings: `seekfolio.crawl.emergency.{enabled,min-matches,max-boards,per-user-per-day,per-hour-boards,poll-interval,stale-after}`,
+`seekfolio.ingest.tiers.*`, `seekfolio.accounts.cleanup.request-retention` (30 days).
+
 ### Crawl mode and the crawl lock
 
 ```bash

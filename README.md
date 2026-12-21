@@ -208,7 +208,9 @@ See [`seekfolio-api/README.md`](seekfolio-api/README.md) for the service-level
 view: configuration, the full `/api/jobs` contract, and the security posture
 in one place.
 
-**Accounts (backend built; the login screens are not yet).** Sign-in is required
+**Boards and demand.** Boards live in a database registry with tiers (hot, warm, cold) and learned history; a user whose confirmed fit rules match fewer than 5 stored jobs queues an **emergency crawl** that a separate `crawl-worker` process fulfils (the serving API never fetches a job board). See "Board registry, tiers and the emergency crawl" in [`seekfolio-api/README.md`](seekfolio-api/README.md).
+
+**Accounts.** Sign-in is required
 to read jobs. Alerts are triggered by an event, so `ingest` never depends on
 `accounts`:
 

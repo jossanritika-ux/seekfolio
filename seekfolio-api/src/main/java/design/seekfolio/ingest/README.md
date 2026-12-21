@@ -6,6 +6,8 @@ reach the network — see the root README's Security posture section for why
 that matters, and [`seekfolio-api/README.md`](../../../../../../README.md)
 for the module boundary that enforces it.
 
+> Boards come from the `board` registry (tiers, learned history, emergency crawl, probing): see "Board registry, tiers and the emergency crawl" in `seekfolio-api/README.md`. The text below still describes one board's crawl.
+
 ## How a crawl runs end to end
 
 ```

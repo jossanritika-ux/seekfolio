@@ -19,6 +19,7 @@ and India. You must be **18 or older** to use SeekFolio.
 | **Profile details you provide or extract from your resume** (such as job title, skills, years of experience, location preferences, links) | You use the resume and profile features | Show matching jobs and compute "fit" |
 | **Your resume file** | **Never stored.** The extraction runs and only the fields above are kept | |
 | **Fit rules, saved jobs, applications and their notes and status history, saved searches** | You use those features | Provide the features and the alerts |
+| **Your job search preferences as a short-lived request** (the titles and places in your fit rules) | When your fit rules are saved and we hold few matching jobs | Fetch fresh jobs from public job boards for you; deleted 30 days after it finishes |
 | **Alert settings and a log of which jobs we emailed you** | You choose alerts | Send what you asked for and never repeat a job |
 | **Sign-in security data**: the network address (IP) that asked for a sign-in link, the browser "user agent" of each session, session and sign-in times | Automatically | Prevent abuse and fraud; limit sign-in requests; let you and us see sessions |
 | **Technical logs**: network address, time, request path, status | Automatically | Keep the service running and secure; limit how fast any one visitor can ask for data |
