@@ -137,14 +137,43 @@ class CrawlRequestsIT {
     }
 
     @Test
-    void aUserHasOneOpenRequestAndADifferentDemandWaitsForItToEnd() {
+    void aDifferentDemandReplacesTheWaitingRequestInsteadOfBeingDropped() {
         requests.enqueue(ann, demand("Product Designer"));
         requests.enqueue(ann, demand("Data Engineer"));
+
+        assertThat(count("SELECT count(*) FROM crawl_request WHERE user_id = ? AND status = 'QUEUED'", ann)).isEqualTo(1);
+        assertThat(count("SELECT count(*) FROM crawl_request WHERE user_id = ? AND status = 'FAILED' AND finished_at IS NOT NULL", ann))
+                .as("the old one is ended, not deleted").isEqualTo(1);
+        assertThat(requests.statusOf(ann)).hasValueSatisfying(s -> {
+            assertThat(s.state()).isEqualTo(State.QUEUED);
+            assertThat(s.fingerprint()).isEqualTo(demand("Data Engineer").fingerprint());
+        });
+        assertThat(queue.claimNext(java.time.Instant.now()).orElseThrow().demand().titles()).containsExactly("Data Engineer");
+    }
+
+    @Test
+    void aDifferentDemandWaitsForARunningRequestToEnd() {
+        requests.enqueue(ann, demand("Product Designer"));
+        queue.claimNext(java.time.Instant.now());
+
+        requests.enqueue(ann, demand("Data Engineer"));
         assertThat(count("SELECT count(*) FROM crawl_request WHERE user_id = ?", ann)).isEqualTo(1);
+        assertThat(count("SELECT count(*) FROM crawl_request WHERE user_id = ? AND status = 'RUNNING'", ann)).isEqualTo(1);
 
         finish(ann, 0);
         requests.enqueue(ann, demand("Data Engineer"));
         assertThat(count("SELECT count(*) FROM crawl_request WHERE user_id = ?", ann)).isEqualTo(2);
+    }
+
+    @Test
+    void replacingAWaitingRequestStillCountsTowardsTheDailyCap() {
+        for (String title : List.of("Product Designer", "Data Engineer", "Chef", "Pilot")) {
+            requests.enqueue(ann, demand(title));
+        }
+
+        assertThat(count("SELECT count(*) FROM crawl_request WHERE user_id = ?", ann)).isEqualTo(3);
+        assertThat(requests.statusOf(ann).orElseThrow().fingerprint()).isEqualTo(demand("Chef").fingerprint());
+        assertThat(count("SELECT count(*) FROM crawl_request WHERE user_id = ? AND status = 'QUEUED'", ann)).isEqualTo(1);
     }
 
     @Test

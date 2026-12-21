@@ -22,13 +22,16 @@ import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
 
 /**
  * The request queue over PostgreSQL ({@code crawl_request}, {@code crawl_request_board}). The serving API
  * only {@link #enqueue enqueues} and reads; the worker claims and records. A request is not queued when the
  * user already has 3 in 24 hours (the per-user cap), or when their latest request was for the same titles and
  * places and is still waiting or running or ended less than 24 hours ago ({@link Status#blocksRepeat}); the
- * partial unique index allows one open request per user. A request that is not queued is dropped quietly: the
+ * partial unique index allows one open request per user. A request still waiting for different titles or places
+ * is superseded by the new one (ended as {@code FAILED}, in the same transaction); a running one is left to
+ * finish. A request that is not queued is dropped quietly: the
  * user is not told, and the log holds a count only, never a title or a place.
  */
 @Repository
@@ -44,6 +47,11 @@ public class JdbcCrawlRequests implements CrawlRequests {
             + "WHERE latest.fingerprint = :fingerprint AND (latest.status IN ('QUEUED', 'RUNNING') "
             + "OR latest.finished_at > :dayAgo)) "
             + "ON CONFLICT (user_id) WHERE status IN ('QUEUED', 'RUNNING') DO NOTHING";
+    // A request still waiting (never RUNNING) for something else is ended as FAILED, so the new demand can take its
+    // place; the row stays and counts towards the daily cap.
+    private static final String SUPERSEDE = "UPDATE crawl_request SET status = 'FAILED', finished_at = :now "
+            + "WHERE user_id = :user AND status = 'QUEUED' AND fingerprint <> :fingerprint "
+            + "AND (SELECT count(*) FROM crawl_request WHERE user_id = :user AND created_at > :dayAgo) < :perDay";
     private static final String LATEST = "SELECT id, fingerprint, status, boards_planned, boards_done, finished_at "
             + "FROM crawl_request WHERE user_id = :user ORDER BY created_at DESC LIMIT 1";
     private static final String BOARDS = "SELECT company, logo_domain, jobs_found FROM crawl_request_board "
@@ -85,6 +93,7 @@ public class JdbcCrawlRequests implements CrawlRequests {
     }
 
     @Override
+    @Transactional
     public void enqueue(UUID userId, Demand demand) {
         if (!properties.enabled()) {
             LOG.info("crawl request dropped: emergency crawl is off");
@@ -92,13 +101,19 @@ public class JdbcCrawlRequests implements CrawlRequests {
         }
         Instant now = clock.instant();
         try {
-            int queued = jdbc.update(ENQUEUE, new MapSqlParameterSource()
+            MapSqlParameterSource args = new MapSqlParameterSource()
                     .addValue("id", UUID.randomUUID()).addValue("user", userId)
                     .addValue("titles", mapper.writeValueAsString(demand.titles().stream().sorted().toList()))
                     .addValue("places", mapper.writeValueAsString(demand.places()))
                     .addValue("fingerprint", demand.fingerprint()).addValue("now", ts(now))
-                    .addValue("dayAgo", ts(now.minus(Status.REPEAT_AFTER))).addValue("perDay", properties.perUserPerDay()));
-            LOG.info("crawl request {}", queued == 1 ? "queued" : "dropped: a repeat, still open, or over the daily cap");
+                    .addValue("dayAgo", ts(now.minus(Status.REPEAT_AFTER))).addValue("perDay", properties.perUserPerDay());
+            int superseded = jdbc.update(SUPERSEDE, args);
+            int queued = jdbc.update(ENQUEUE, args);
+            if (superseded == 1 && queued == 0) {
+                // Cannot happen with the cap checked in both statements; do not lose the old request if it does.
+                throw new IllegalStateException("superseded request without a replacement");
+            }
+            LOG.info("crawl request {}", queued == 1 ? (superseded == 1 ? "queued, replacing a waiting one" : "queued") : "dropped: a repeat, still open, or over the daily cap");
         } catch (JsonProcessingException e) {
             throw new IllegalStateException("crawl request could not be written", e);
         } catch (DataAccessException e) {
