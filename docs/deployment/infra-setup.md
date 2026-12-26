@@ -99,7 +99,7 @@ Build the API from `seekfolio-api/` (Maven, Java 21, Spring Boot 3.5.16). Set th
 | `SEEKFOLIO_API_CORS_ORIGIN` | `https://seekfolio.org` | Must be https or start-up fails |
 | `SEEKFOLIO_UNSUBSCRIBE_SECRET` | 32+ random characters (`openssl rand -base64 48`) | Signs unsubscribe links |
 | `SEEKFOLIO_MAIL_HOST` / `_PORT` / `_USERNAME` / `_PASSWORD` / `_FROM` | from the mail provider | Start-up fails if any is empty |
-| `SEEKFOLIO_CRAWL_EMERGENCY_ENABLED` | `false` | No crawler is hosted |
+| `SEEKFOLIO_CRAWL_EMERGENCY_ENABLED` | `false` | No crawler is hosted. Already the `prod` default, so this is belt and braces — do not set it to `true` |
 | `SEEKFOLIO_API_CLIENT_ADDRESS_HEADER` | `X-Seekfolio-Client-Address` | See section 4 |
 | `SEEKFOLIO_API_CLIENT_ADDRESS_SECRET` | a long random string | See section 4. **Secret** — Render env var only |
 | `JAVA_TOOL_OPTIONS` | `-Xmx300m -XX:MaxMetaspaceSize=128m -XX:+UseSerialGC` | 512 MB container; without a heap ceiling it gets killed |
@@ -107,6 +107,12 @@ Build the API from `seekfolio-api/` (Maven, Java 21, Spring Boot 3.5.16). Set th
 
 Do **not** set `SEEKFOLIO_MODE` (it defaults to `serve`), and never set it to `crawl` or `crawl-worker`.
 Do **not** enable `seekfolio.contacts.enabled` — that is a recruiter-email lookup and must stay off.
+
+**Leave Render's "Health Check Path" blank.** The app has no health endpoint: Spring Boot Actuator is
+deliberately not a dependency, and no controller answers `/`, so any path you set would return 404 and
+Render would mark every deploy unhealthy and roll it back. With the field blank Render only checks that
+the process is listening on `PORT`, which is what `SEEKFOLIO_BIND_ADDRESS=0.0.0.0` makes possible. If you
+decide a real health check is wanted, say so rather than adding one — it is a code change, not a setting.
 
 ## 4. The Pages Function — read this before writing it
 

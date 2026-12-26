@@ -13,6 +13,12 @@ server:
   forward-headers-strategy: none
 
 seekfolio:
+  crawl:
+    emergency:
+      # Off in production: no crawler of any kind is deployed, so nothing would ever pick a queued
+      # request up. Off, JdbcCrawlRequests.enqueue drops the request and the user keeps the ordinary
+      # "no crawl asked for" state instead of a request that stays queued for ever.
+      enabled: false
   api:
     # REQUIRED, no default: ProdApiGuard stops the start-up, naming this variable, when it is unset or
     # is not an https origin (for example https://seekfolio.org).

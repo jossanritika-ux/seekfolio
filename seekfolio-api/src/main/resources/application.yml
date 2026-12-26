@@ -43,7 +43,9 @@ seekfolio:
   mode: serve
   crawl:
     emergency:
-      # Off: no request is queued and the worker takes none.
+      # On here so a local run and the tests exercise the queue. False drops every request at
+      # JdbcCrawlRequests.enqueue and the worker takes none; application-prod.yml sets false, because
+      # no crawl-worker is deployed and a queued request nothing ever picks up would sit for ever.
       enabled: true
       # An emergency crawl starts when fewer than this many open stored jobs match a user's confirmed fit rules.
       min-matches: 5
