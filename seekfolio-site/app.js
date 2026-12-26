@@ -649,7 +649,7 @@ function onboarding(step) {
   const nav = (back, next, label = "Continue", dis = false) => `<div class="row between" style="margin-top:32px">${btn("Back", { a: "nav", v: back, cls: "ghost" })}${btn(label, { a: "nav", v: next, cls: "primary", dis })}</div>`;
   if (step === "welcome") return onbShell("welcome", `<div class="eyebrow brand">For tech job seekers</div><h1 class="t-display-40" style="margin-top:12px">Find the right jobs. Apply with your real experience.</h1>
       <p class="t-body-15 muted" style="margin-top:16px">SeekFolio finds jobs that fit your rules, helps tailor your resume with your own words, and shows who you know.</p>
-      <div style="margin-top:32px;display:flex;flex-direction:column;gap:12px;max-width:360px">${btn("Continue with Google", { a: "nav", v: "onb/resume", cls: "primary" })}${btn("Continue with email", { a: "nav", v: "onb/resume" })}</div>
+      <div style="margin-top:32px;display:flex;flex-direction:column;gap:12px;max-width:360px">${isDemo() ? btn("Continue", { a: "nav", v: "onb/resume", cls: "primary" }) : `${btn("Continue with Google", { a: "nav", v: "onb/resume", cls: "primary" })}${btn("Continue with email", { a: "nav", v: "onb/resume" })}`}</div>
       <p class="t-body-14 muted" style="margin-top:12px">Signing in does not connect Gmail. You choose that later, and it is send-only.</p>
       <div style="margin-top:32px">${promises.map((p) => `<div class="row" style="gap:12px;padding:6px 0"><span class="brand-text">✓</span><span class="t-body-15">${p}</span></div>`).join("")}</div>
       <p class="t-body-14 muted" style="margin-top:32px">By continuing you agree to the Terms and Privacy policy. · <a class="link" href="#/today">Already have an account? Log in</a></p>`);

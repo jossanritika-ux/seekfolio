@@ -144,6 +144,9 @@ async function init() {
     note.className = "t-body-14 banner";
     note.textContent = "Portfolio demo: jobs are invented, and some features only simulate what they would do.";
     $("google-btn").before(note);
+    // Google sign-in is not set up for the demo, so only email is offered.
+    $("google-btn").style.display = "none";
+    document.querySelector(".auth-or").style.display = "none";
     // The page's own headline describes reading real postings, which the demo does not do.
     document.querySelector(".eyebrow.brand").textContent = "Portfolio demo";
     document.querySelector(".hero-title").textContent = "See how SeekFolio matches roles to your work";
