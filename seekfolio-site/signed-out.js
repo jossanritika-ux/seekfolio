@@ -5,15 +5,30 @@
 
 export const LOGIN_PAGE = "/login.html";
 
+// The flag for "GET /api/me answered 5xx, or did not answer at all". That is not a failed sign-in: the
+// login page says sign-in is unavailable and leaves its controls off rather than inviting a try that
+// cannot work. A 401, the ordinary signed-out case, still takes the plain path above.
+export const UNAVAILABLE_FLAG = "unavailable";
+
 export function loginUrl(search = "") {
   const flag = new URLSearchParams(search).get("login");
+  // The outage flag is never carried on from the address bar: only a real outage, below, may claim one.
+  if (flag === UNAVAILABLE_FLAG) return LOGIN_PAGE;
   return flag && /^[a-z]{1,20}$/.test(flag) ? `${LOGIN_PAGE}?login=${flag}` : LOGIN_PAGE;
 }
+
+const onLoginPage = (loc) => loc.pathname === LOGIN_PAGE || loc.pathname === "/login";
 
 export function installSignedOutRedirect(session, loc = globalThis.location) {
   session.setSignedOutHandler(() => {
     // Some static hosts serve /login.html at /login; either way the visitor is already there.
-    if (loc.pathname === LOGIN_PAGE || loc.pathname === "/login") return;
+    if (onLoginPage(loc)) return;
     loc.replace(loginUrl(loc.search));
+  });
+  // The app has no screen of its own for an unreachable API, so the same path runs, carrying the reason:
+  // the login page then says sign-in is unavailable instead of showing the usual sign-in prompt.
+  session.setApiUnavailableHandler?.(() => {
+    if (onLoginPage(loc)) return;
+    loc.replace(`${LOGIN_PAGE}?login=${UNAVAILABLE_FLAG}`);
   });
 }

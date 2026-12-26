@@ -4,8 +4,9 @@
 const LEGACY_KEY = "seekfolio-prototype-v2"; // app.js's localStorage key for the whole prototype state
 const doneKey = (userId) => `seekfolio-import-done:${userId}`;
 
-export function createSession({ storage = globalThis.localStorage, onSignedOut = () => {} } = {}) {
+export function createSession({ storage = globalThis.localStorage, onSignedOut = () => {}, onApiUnavailable = () => {} } = {}) {
   let api = null, me, signedOutFired = false, handler = onSignedOut;
+  let unavailableFired = false, unavailableHandler = onApiUnavailable;
 
   const reset = () => { me = undefined; };
 
@@ -28,6 +29,14 @@ export function createSession({ storage = globalThis.localStorage, onSignedOut =
     if (signedOutFired) return;
     signedOutFired = true; me = null;
     handler();
+  }
+
+  // The API itself is down (5xx, or no answer at all) rather than the visitor being signed out. Also once per
+  // page load. `me` is deliberately left alone: nothing is known about the account, so a later check can retry.
+  function apiUnavailable() {
+    if (unavailableFired) return;
+    unavailableFired = true;
+    unavailableHandler();
   }
 
   // What the account endpoints accept (StateValidator): strings of at most 2,000 characters and no NUL,
@@ -104,7 +113,7 @@ export function createSession({ storage = globalThis.localStorage, onSignedOut =
     return { status: "imported", saved: saved.sent, applications: apps.sent, skipped: saved.skipped + apps.skipped };
   }
 
-  return { load, csrf, reset, hasLocalState, importLocalState, onSignedOut: signedOut, setSignedOutHandler: (f) => { handler = f; }, bind: (a) => { api = a; } };
+  return { load, csrf, reset, hasLocalState, importLocalState, onSignedOut: signedOut, setSignedOutHandler: (f) => { handler = f; }, onApiUnavailable: apiUnavailable, setApiUnavailableHandler: (f) => { unavailableHandler = f; }, bind: (a) => { api = a; } };
 }
 
 export const session = createSession();
