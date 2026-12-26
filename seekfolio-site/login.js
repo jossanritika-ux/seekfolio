@@ -14,10 +14,10 @@ function show(text, kind) {
   status.hidden = false;
 }
 
-// The free hosting tiers suspend the API when a monthly quota runs out, while Cloudflare keeps serving this
-// page. Sign-in cannot work until the quota resets, so the page says so rather than looking broken. The
-// wording is the owner's, approved 2026-12-25 (docs/deployment/free-tier-runbook.md section 6).
-const API_DOWN = "Sign-in is unavailable right now. SeekFolio has reached this month's free hosting limit. Please try again later — your saved jobs and applications are safe.";
+// Cloudflare keeps serving this page when the API does not answer, so sign-in cannot work and the page says
+// so rather than looking broken. It names no cause on purpose: from here an exhausted free-tier quota, an
+// outage and a restart look alike, and the page must not claim to know which. Wording the owner's, 2026-12-25.
+const API_DOWN = "Sign-in is unavailable right now. Please try again later — your saved jobs and applications are safe.";
 
 const LOGIN_FLAGS = {
   failed: "Sign-in did not work, try again.",
@@ -138,7 +138,7 @@ async function init() {
     // so both leave the page exactly as it was.
     else if (r.status >= 500) apiIsDown();
     else apiIsUp();
-  } catch { apiIsDown(); /* no answer at all: the quota notice, not a silent dead end */ }
+  } catch { apiIsDown(); /* no answer at all: say so, rather than leave a silent dead end */ }
 }
 
 init();

@@ -27,9 +27,9 @@ export function createApi({ fetchImpl = (...a) => fetch(...a), session, timeoutM
   }
 
   // GET /api/me is how a page checks that the API is there at all, so it is the one call that reports an
-  // outage: a 5xx, or no answer (a rejected fetch, or the timeout above), means the free hosting quota has
-  // run out rather than the visitor being signed out, and the page says so (signed-out.js). A 401, or any
-  // other 4xx, is left alone. `quiet` does not silence this, because the quiet call is the check itself.
+  // outage: a 5xx, or no answer (a rejected fetch, or the timeout above), means the API is unreachable rather
+  // than the visitor being signed out, and the page says so (signed-out.js). A 401, or any other 4xx, is left
+  // alone. `quiet` does not silence this, because the quiet call is the check itself.
   async function attempt(method, path, body, csrf) {
     const watch = method === "GET" && path === "/api/me";
     let r;

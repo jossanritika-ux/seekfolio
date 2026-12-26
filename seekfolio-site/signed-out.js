@@ -26,7 +26,7 @@ export function installSignedOutRedirect(session, loc = globalThis.location) {
     loc.replace(loginUrl(loc.search));
   });
   // The app has no screen of its own for an unreachable API, so the same path runs, carrying the reason:
-  // the login page then shows the quota notice instead of the usual sign-in prompt.
+  // the login page then says sign-in is unavailable instead of showing the usual sign-in prompt.
   session.setApiUnavailableHandler?.(() => {
     if (onLoginPage(loc)) return;
     loc.replace(`${LOGIN_PAGE}?login=${UNAVAILABLE_FLAG}`);

@@ -116,18 +116,21 @@ Which quota bites, and what the visitor sees today:
 
 Because the static site is served by Cloudflare and stays up when the API does not, the notice belongs in the
 **frontend**: when `/api/me` fails with a 5xx or does not answer, the login page says so instead of appearing
-broken. Proposed wording, **needs the owner's approval before it is built** (it is new visible copy):
+broken. Wording **approved by the owner 2026-12-25** and now built (`login.js`, `signed-out.js`):
 
-> **Sign-in is unavailable right now.** SeekFolio has reached this month's free hosting limit. Please try again
-> later — your saved jobs and applications are safe.
+> **Sign-in is unavailable right now.** Please try again later — your saved jobs and applications are safe.
 
-Nothing about this is automatic: it is a code change to `login.js` and the signed-out state, and it must not
-alter any other screen.
+It names no cause on purpose. The frontend sees only a 5xx or no answer, and an exhausted quota, an ordinary
+outage and a restart look identical from there, so naming the quota would state something we do not know.
+
+Built as: a 5xx or no answer from `/api/me` shows this in the login page's existing `#auth-status` banner and
+turns the Google link and the email submit button off; a later answer brings them back. A 401 is the ordinary
+signed-out visitor and is untouched, as is any other 4xx, so no other screen changed.
 
 ## 7. Order of work
 
-1. Owner approves the quota-notice wording (section 6).
-2. Code: bind address/port, the client-IP header, the quota notice, the heap flags (section 2).
+1. ~~Owner approves the notice wording (section 6).~~ Done 2026-12-25, and built.
+2. Code: bind address/port, the client-IP header, the sign-in-unavailable notice, the heap flags (section 2).
 3. Create the Neon project, run Flyway with the owner role, create the two roles (section 4).
 4. Create the Render service from the local build; set the variables in section 3.
 5. Create the Cloudflare Pages project (direct upload with `wrangler`, no git remote) and the `/api/*` Function.

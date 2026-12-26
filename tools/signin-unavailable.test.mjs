@@ -1,7 +1,8 @@
-// Tests for the free-quota notice (docs/deployment/free-tier-runbook.md section 6): when GET /api/me answers
-// 5xx or does not answer at all, the login page says sign-in is unavailable and turns the two sign-in controls
-// off, instead of looking broken. A 401 is the ordinary signed-out visitor and must be untouched.
-// Run with: node --test tools/quota-notice.test.mjs   (needs `npm ci --ignore-scripts` in tools/ first)
+// Tests for the sign-in-unavailable notice: when GET /api/me answers 5xx or does not answer at all, the login
+// page says sign-in is unavailable and turns the two sign-in controls off, instead of looking broken. A 401 is
+// the ordinary signed-out visitor and must be untouched. The notice names no cause: from the frontend an
+// exhausted free-tier quota, an outage and a restart are indistinguishable.
+// Run with: node --test tools/signin-unavailable.test.mjs   (needs `npm ci --ignore-scripts` in tools/ first)
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { json, openPage } from "./login-harness.mjs";
@@ -9,7 +10,7 @@ import { json, openPage } from "./login-harness.mjs";
 const { UNAVAILABLE_FLAG, installSignedOutRedirect } = await import("../seekfolio-site/signed-out.js");
 
 // The owner's wording, approved 2026-12-25. Kept here in full so a reword cannot pass unnoticed.
-const NOTICE = "Sign-in is unavailable right now. SeekFolio has reached this month's free hosting limit. Please try again later — your saved jobs and applications are safe.";
+const NOTICE = "Sign-in is unavailable right now. Please try again later — your saved jobs and applications are safe.";
 
 const controls = (p) => ({ google: p.doc.getElementById("google-btn"), email: p.doc.getElementById("email-btn") });
 const offFor = (status) => (path) => (path === "/api/me" ? json(status, { error: "boom" }) : json(401, {}));
@@ -24,6 +25,8 @@ test("a 5xx from /api/me shows the notice and turns both sign-in controls off", 
   assert.equal(google.getAttribute("aria-disabled"), "true");
   assert.equal(google.classList.contains("disabled"), true);
   assert.equal(p.nav.length, 0, "nothing navigates: the visitor stays on the page that works");
+  // The frontend cannot tell an exhausted quota from an outage or a restart, so it may not name a cause.
+  assert.doesNotMatch(p.status().textContent, /quota|hosting|limit|month/i);
 });
 
 test("the dead controls do nothing: no sign-in request is sent while the notice is showing", async () => {
