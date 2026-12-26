@@ -1,5 +1,6 @@
 // The Today bubble row (demand-crawl Task 9). Unit tests drive createCrawlRow with fake timers, a fake animation
-// frame and a scripted status endpoint; the last test loads the real app.js and checks the old sliding row is gone.
+// frame and a scripted status endpoint. The Today page uses the sliding row again (bubbles.js), so the last test
+// loads the real app.js and checks that row is what renders and this module is not mounted there.
 // Run with: node --test tools/crawl-bubbles.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -129,12 +130,11 @@ test("with no jobs the empty message sits inside the same fixed-height stage", (
   assert.equal(root.querySelector("[data-crawl-stage]").style.height, `${STAGE_HEIGHT}px`);
 });
 
-test("Today (real app.js): the row sits where the old one did and the sliding markup is gone", async () => {
+test("Today (real app.js): the old sliding row is back and this module is not mounted", async () => {
   document.body.querySelectorAll("body > div:not(#app)").forEach((d) => d.remove()); // the unit tests' hosts
   await import("../seekfolio-site/app.js");
   location.hash = "#/today"; await settle();
-  assert.equal($$("[data-crawlrow]").length, 1);
-  assert.equal($$(".bubble-rail, [data-rail], [data-a=bubblepause], .bubble").length, 0);
-  assert.equal($("[data-crawlrow] [data-crawl-stage]").style.height, `${STAGE_HEIGHT}px`);
-  assert.ok($("main.page .wrap").contains($("[data-crawlrow]")));
+  assert.equal($$("[data-crawlrow], [data-crawl-stage], .crawl-bubble").length, 0);
+  assert.equal($$("section.bubbles").length, 1);
+  assert.ok($("main.page .wrap").contains($("section.bubbles")));
 });
