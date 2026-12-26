@@ -135,6 +135,39 @@ it finds:
 Either way the 60-day retention sweep still prunes closed postings, and a brand-new user whose fit rules match
 few stored jobs simply sees few jobs until the next upload — the approved empty states cover that.
 
+### 5a. The hosted demo seeds fictional postings instead
+
+The public demo at seekfolio.org does **not** get either of the above. It is seeded from
+`seekfolio-api/src/main/resources/db/demo/demo-jobs.sql`: about twenty invented postings at invented companies,
+written for this purpose. No employer's copyrighted posting text and no job board's terms are involved in what
+the demo serves.
+
+```
+psql "$NEON_URL" -f seekfolio-api/src/main/resources/db/demo/demo-jobs.sql
+```
+
+Notes:
+
+- The file is re-runnable. It is one transaction and inserts `ON CONFLICT (source, source_job_id) DO NOTHING`,
+  so loading it twice adds and rewrites nothing. To refresh the relative timestamps, delete the seeded rows
+  first and load again.
+- Timestamps are relative to load time (`now() - interval ...`), so the demo never looks stale. Three postings
+  land inside the last 24 hours, which is what the Today page's sliding row wants; the rest spread over ten days.
+- It is **data only**. No application code, configuration or migration knows this file exists, and the app
+  cannot tell a seeded row from a crawled one: `content_hash` is computed in the SQL by the same recipe as
+  `Job.contentHashOf`, so a later real crawl compares hashes sanely instead of churning these rows.
+  `DemoJobsSeedIT` proves that against a Testcontainers PostgreSQL with the real migrations.
+- Links use the IANA-reserved `.example` TLD, which never resolves, so they are visibly fictional. The UI still
+  opens one in a new tab that will not load; set the `url` values to `''` instead if you would rather the app
+  say "This posting has no safe link".
+- The companies are not in the board configuration, so the API sends no `logoDomain` for them and the frontend
+  never requests a favicon. Names already in the frontend's `MARKS` table (Lumen Health, Fernway, Juniper Bank,
+  Orbit Labs, Pinewood, Marlow, Northstar Studio, Tidepool Labs, Kestrel Works, Common Ground, Alder Studio,
+  Lantern Health, Northwind, Haven) show their drawn marks; the three newer names fall back to initial-letter
+  tiles, which is the normal fallback.
+
+The crawler stays on the laptop for development only. The hosted demo is never fed from it.
+
 ## 6. When a free quota runs out
 
 Owner's instruction, 2026-12-25: say sign-in is not possible rather than failing silently.
