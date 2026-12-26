@@ -893,13 +893,21 @@ if (!location.hash) location.hash = "#/today";
 // server holds are shown here, so a new browser does not start from the defaults and then overwrite them.
 // The first paint waits for this answer, so a real account never flashes the sample person.
 // The free server sleeps when unused, so say why the page is still empty after a few seconds.
-const wakingTimer = setTimeout(() => { document.getElementById("app").innerHTML = `<p class="t-body-15 muted" role="status" style="padding:32px">Waking up the server. This can take up to two minutes.</p>`; }, 5000);
-sync.init().then(async (saved) => {
+// On the demo, a browser that has not signed in here gets the sign-in page at once: it is a static page, while
+// asking the server who this is can take a minute or two when it is asleep.
+const SIGNED_IN_HINT = "seekfolio-signed-in";
+const hint = (value) => { try { if (value === undefined) return localStorage.getItem(SIGNED_IN_HINT); if (value) localStorage.setItem(SIGNED_IN_HINT, "1"); else localStorage.removeItem(SIGNED_IN_HINT); } catch { /* no storage: ask the server */ } return null; };
+const straightToSignIn = isDemo() && !location.search && !hint();
+if (straightToSignIn) location.replace("/login.html");
+const wakingTimer = straightToSignIn ? undefined : setTimeout(() => { document.getElementById("app").innerHTML = `<p class="t-body-15 muted" role="status" style="padding:32px">Waking up the server. This can take up to two minutes.</p>`; }, 5000);
+(straightToSignIn ? new Promise(() => {}) : sync.init()).then(async (saved) => {
   clearTimeout(wakingTimer);
   if (sync.down()) return; // session.js is already on its way to the sign-in page, which says what is wrong
   // Signed out (a 401): go to sign-in without drawing the sample person first. The answer is cached.
-  if (sync.status() === "exempt" && (await session.load()) === null) { session.onSignedOut(); return; }
+  if (sync.status() === "exempt" && (await session.load()) === null) { hint(false); session.onSignedOut(); return; }
   signInKnown = true;
+  if (sync.real()) hint(true);
+  if (location.search === "?app") history.replaceState(null, "", location.pathname + location.hash);
   if (sync.real()) blankSamples(); else restoreSamples();
   if (saved) { applyRules(S, saved); sync.adopt(S); }
   render();

@@ -36,6 +36,9 @@ const LOGIN_FLAGS = {
 // link, which cannot be `disabled`: it carries aria-disabled and the `.btn.disabled` rule styles.css already
 // has for a dead button, and the click handler refuses.
 let apiDown = false;
+// The demo's host sleeps often, so there the controls stay usable while it wakes: a request simply waits for it.
+let waking = false;
+const DEMO_WAKING = "The server is waking up. You can sign in now; sending the link may take up to two minutes.";
 
 function signInEnabled(on) {
   const link = $("google-btn"), btn = $("email-btn");
@@ -51,6 +54,7 @@ function apiIsDown() {
 
 // Still no answer: sign-in cannot work yet, so the controls are off until the check above comes back.
 function apiIsWaking() {
+  if (isDemo()) { waking = true; show(DEMO_WAKING); return; }
   apiDown = true;
   show(API_WAKING);
   signInEnabled(false);
@@ -58,6 +62,7 @@ function apiIsWaking() {
 
 // A later check answered, so the API is back: clear the notice and let the visitor sign in again.
 function apiIsUp() {
+  if (waking) { waking = false; status.hidden = true; status.textContent = ""; }
   if (!apiDown) return;
   apiDown = false;
   status.hidden = true;
@@ -75,6 +80,7 @@ function wireEmail() {
     const email = input.value.trim();
     if (!email || !input.checkValidity()) { show("Enter a valid email address.", "error"); input.focus(); return; }
     btn.disabled = true;
+    if (waking) { waking = false; show("Sending your link. The server is waking up, so this can take up to two minutes."); }
     try {
       const r = await fetch("/api/auth/email", {
         method: "POST",
@@ -166,7 +172,7 @@ async function init() {
   const slow = setTimeout(apiIsWaking, WAKING_AFTER_MS);
   try {
     const r = await fetch("/api/me", { credentials: "same-origin", referrerPolicy: "no-referrer", signal: AbortSignal.timeout(GIVE_UP_AFTER_MS) });
-    if (r.ok) location.replace("/");
+    if (r.ok) location.replace(isDemo() ? "/?app" : "/"); // "?app" tells the app not to send them straight back
     // A 5xx is the API itself; a 401 is the ordinary signed-out visitor and any other 4xx is not an outage,
     // so both leave the page exactly as it was.
     else if (r.status >= 500) apiIsDown();
