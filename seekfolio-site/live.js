@@ -251,7 +251,7 @@ export function createLive(h) {
     const pages = Math.max(1, Math.ceil(rows.length / PER_PAGE));
     if (rows.length) L.page = Math.min(L.page, pages); // e.g. after hiding the last job on the last page
     const list = S.liveTab === "saved" || L.status === "ready"
-      ? rows.slice((L.page - 1) * PER_PAGE, L.page * PER_PAGE).map(card).join("") || `<div class="panel"><h3 class="t-heading-16">${S.liveTab === "saved" ? "Nothing saved yet" : "No postings match"}</h3><p class="t-body-14 muted" style="margin-top:8px">${S.liveTab === "saved" ? "Live jobs you save show up here." : "Clear your search, or unselect job titles to see every job."}</p></div>`
+      ? rows.slice((L.page - 1) * PER_PAGE, L.page * PER_PAGE).map(card).join("") || `<div class="panel"><h3 class="t-heading-16">${S.liveTab === "saved" ? "Nothing saved yet" : "No postings match"}</h3><p class="t-body-14 muted" style="margin-top:8px">${S.liveTab === "saved" ? "Live jobs you save show up here." : "Your job titles, search or location are hiding every posting."}</p>${S.liveTab === "saved" ? "" : `<div style="margin-top:16px">${btn("Expand filters to view jobs", { a: "liveall", cls: "primary" })}</div>`}</div>`
       : state;
     return `<div class="wrap"><h1 class="t-heading-28">Jobs</h1>
       <p class="t-body-15 muted" style="margin-top:8px">${isDemo() ? "Sample postings from invented companies." : `Real postings from ${boards() ? boards() + " " : ""}company job boards.`}${L.at ? ` Fetched at ${L.at.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}.` : ""} <button class="link" data-a="livereload">Refresh</button></p>
@@ -301,6 +301,8 @@ export function createLive(h) {
     livehunter: (el) => findTeam(el.dataset.v),
     livecopy: (el) => { navigator.clipboard?.writeText(el.dataset.v); h.toast("Email copied."); },
     livereload: () => { L.status = "idle"; load(); },
+    // Clears everything that narrows the list. Jobs marked "Not interested" stay hidden.
+    liveall: () => { const S = h.S(); Object.keys(S.titles).forEach((t) => { S.titles[t] = false; }); S.query = S.country = S.region = S.city = ""; S.liveTab = "all"; L.page = 1; h.go("jobs"); h.render(); },
     livetab: (el) => { h.S().liveTab = el.dataset.v; h.render(); },
     livepage: (el) => { L.page = Number(el.dataset.v); h.render(); const top = document.querySelector(".jobs-grid"); top?.scrollIntoView({ block: "start" }); document.querySelector('.pager [aria-current="page"]')?.focus({ preventScroll: true }); },
     livesort: (el) => { h.S().liveSort = el.value; h.render(); },

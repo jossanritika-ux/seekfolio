@@ -87,10 +87,14 @@ class DemoJobsSeedIT {
     }
 
     private static String seedSql() {
-        try (var in = new ClassPathResource(SEED).getInputStream()) {
+        return sql(SEED);
+    }
+
+    private static String sql(String file) {
+        try (var in = new ClassPathResource(file).getInputStream()) {
             return StreamUtils.copyToString(in, StandardCharsets.UTF_8);
         } catch (IOException e) {
-            throw new UncheckedIOException("could not read " + SEED, e);
+            throw new UncheckedIOException("could not read " + file, e);
         }
     }
 
@@ -236,5 +240,25 @@ class DemoJobsSeedIT {
 
         assertThat(jobs.findAllOpen()).allSatisfy(job ->
                 assertThat(job.url()).matches("^https://jobs\\.[a-z]+\\.example/.+"));
+    }
+
+    @Test
+    void engineerPostingsLoadOnceAlongsideTheDesignOnes() {
+        loadSeed();
+        int design = count("true");
+        String engineers = sql("db/demo/demo-engineer-jobs.sql");
+
+        jdbc.getJdbcTemplate().execute(engineers);
+        jdbc.getJdbcTemplate().execute(engineers);
+
+        assertThat(count("true")).isEqualTo(design + 8);
+        // What the "Software Engineer" fit rule matches in live.js.
+        assertThat(count("title ~* 'software.*\\y(engineer|developer)\\y'")).isEqualTo(8);
+        assertThat(jobs.findAllOpen()).allSatisfy(job -> {
+            assertThat(job.url()).matches("^https://jobs\\.[a-z]+\\.example/.+");
+            assertThat(job.contentHash()).isEqualTo(Job.contentHashOf(job.company(), job.title(), job.location(),
+                    job.workplace(), job.foreignOnly(), job.country(), job.countries(), job.places(),
+                    job.postedAt(), job.postedPrecision(), job.url(), job.descriptionText(), job.salary()));
+        });
     }
 }

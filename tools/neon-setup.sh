@@ -86,4 +86,5 @@ EOF
 
 echo "4/4 demo jobs"
 psql_ -f seekfolio-api/src/main/resources/db/demo/demo-jobs.sql > /dev/null
+psql_ -f seekfolio-api/src/main/resources/db/demo/demo-engineer-jobs.sql > /dev/null
 echo "Done. $(psql_ -Atc 'select count(*) from job') jobs in the database. Role passwords are in .env.neon"
