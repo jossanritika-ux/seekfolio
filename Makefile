@@ -22,10 +22,34 @@ endif
 # file literally. Single-quote every value so both readers agree; see README
 # section 5.
 #
-# Deliberately NOT applied to `check`: unit tests need no credentials, and the
-# pre-commit hook runs `check`, so loading secrets there would put real
-# credentials in the test JVM's environment on every commit.
+# Deliberately NOT applied to `check` or `verify`: unit tests need no credentials,
+# and the pre-commit hook runs `check`, so loading secrets there would put real
+# credentials in the test JVM's environment on every commit. See SCRUB_ENV.
 LOAD_ENV = set -a; [ -f "$(ENV_FILE)" ] && . "$(ENV_FILE)"; set +a;
+
+# Why the test targets differ from `run`, `crawl` and `audit`, which all load .env:
+#
+# Spring reads the process environment as a property source, and relaxed binding maps
+# SEEKFOLIO_ACCOUNTS_DEV_SIGN_IN_ENABLED onto seekfolio.accounts.dev-sign-in-enabled,
+# outranking application.yml. Setting that in .env is a legitimate thing to want for
+# `make run`, but it used to reach the test JVM through `verify` and fail four tests
+# (AccountsPropertiesTest, SecurityConfigurationTest) on a machine that had it, while
+# the same commit passed in a clean clone. SEEKFOLIO_DB_PORT in .env reaches
+# spring.datasource.url the same way. .env is git-ignored, so none of it is visible to
+# the commit under test — the suite's answer must not depend on it.
+#
+# So `check` and `verify` do two things: they do not source .env at all, and they unset
+# every SEEKFOLIO_* and SPRING_* variable already exported in the calling shell. The
+# second half is what makes this general — a variable added to .env, or exported by hand,
+# in future cannot reach a test JVM either, with nobody having to remember this problem.
+# design.seekfolio.TestEnvironmentHygieneTest fails if one ever does.
+#
+# Those two prefixes and no others: they are the namespaces that bind to application
+# configuration. DOCKER_HOST and TESTCONTAINERS_* are left alone — `verify` needs them and
+# sets them itself from tools/docker-env.sh — as is everything else the toolchain reads.
+# sed -E, not a basic-regex \| alternation: BSD sed (macOS) does not accept that one and
+# silently matches nothing, which would make this whole thing a no-op that still looks right.
+SCRUB_ENV = unset $$(env | sed -nE 's/^((SEEKFOLIO|SPRING)_[A-Za-z0-9_]*)=.*/\1/p') 2>/dev/null || true;
 
 MVN := MAVEN_OPTS="$(MAVEN_TLS) $$MAVEN_OPTS" ./mvnw
 # spring-boot:run forks the app in a second JVM that MAVEN_OPTS does not reach; hand it the same truststore
@@ -34,17 +58,17 @@ RUN_TLS := $(if $(MAVEN_TLS),-Dspring-boot.run.jvmArguments="$(MAVEN_TLS)")
 
 .PHONY: check verify audit run crawl crawl-worker rederive-places trust hooks hooks-test record-fixtures probe-candidates import-boards probe-boards legal legal-publish-check db-backup db-restore clean
 
-## check: unit tests and the hook tests — fast, no Docker required, no secrets loaded
+## check: unit tests and the hook tests — fast, no Docker required, no secrets loaded, no SEEKFOLIO_* from the environment
 check: hooks-test
-	@cd $(API_DIR) && $(MVN) -q test
+	@$(SCRUB_ENV) cd $(API_DIR) && $(MVN) -q test
 
 ## hooks-test: prove the pre-commit hook refuses staged secrets and lets clean commits through (runs as part of check)
 hooks-test:
 	@tools/test-hooks.sh
 
-## verify: full build and all tests, including Testcontainers integration tests (needs Docker; socket found by tools/docker-env.sh)
+## verify: full build and all tests, including Testcontainers integration tests (needs Docker; socket found by tools/docker-env.sh). Same answer with or without .env — see SCRUB_ENV
 verify:
-	@dockerenv="$$($(CURDIR)/tools/docker-env.sh)" || exit 1; eval "$$dockerenv"; $(LOAD_ENV) cd $(API_DIR) && $(MVN) verify
+	@dockerenv="$$($(CURDIR)/tools/docker-env.sh)" || exit 1; $(SCRUB_ENV) eval "$$dockerenv"; cd $(API_DIR) && $(MVN) verify
 
 ## audit: scan the dependency tree for known vulnerabilities (OWASP dependency-check, fails on CVSS >= 7). Network + NVD feed, slow on first run: NOT part of check or verify. Optional NVD_API_KEY in .env makes it much faster
 audit:
