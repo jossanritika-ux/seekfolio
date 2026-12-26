@@ -80,6 +80,18 @@ test("Settings: a search name is escaped", async () => {
   server.handle = standardServer();
 });
 
+test("Settings: Your data ends with one caption linking the privacy policy and the terms", async () => {
+  await settings();
+  const caption = $$("main p.t-caption-12").find((p) => /Your rights and what we store/.test(p.textContent));
+  assert.ok(caption, "the caption is in the Settings panels");
+  assert.equal(caption.textContent, "Your rights and what we store: Privacy Policy · Terms");
+  assert.deepEqual([...caption.querySelectorAll("a.link")].map((a) => [a.getAttribute("href"), a.textContent]),
+    [["/privacy.html", "Privacy Policy"], ["/terms.html", "Terms"]]);
+  const panel = caption.closest(".panel");
+  assert.equal(panel.querySelector(".t-heading-16").textContent, "Your data");
+  assert.equal(panel.lastElementChild, caption, "it is the last line of that panel");
+});
+
 test("Settings: Download my data saves the API's answer as a JSON file", async () => {
   await settings();
   reset();

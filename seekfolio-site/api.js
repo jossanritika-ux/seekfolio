@@ -26,11 +26,24 @@ export function createApi({ fetchImpl = (...a) => fetch(...a), session, timeoutM
     return devTried;
   }
 
+  // GET /api/me is how a page checks that the API is there at all, so it is the one call that reports an
+  // outage: a 5xx, or no answer (a rejected fetch, or the timeout above), means the free hosting quota has
+  // run out rather than the visitor being signed out, and the page says so (signed-out.js). A 401, or any
+  // other 4xx, is left alone. `quiet` does not silence this, because the quiet call is the check itself.
+  async function attempt(method, path, body, csrf) {
+    const watch = method === "GET" && path === "/api/me";
+    let r;
+    try { r = await once(method, path, body, csrf); }
+    catch (e) { if (watch) session.onApiUnavailable?.(); throw e; }
+    if (watch && r.status >= 500) session.onApiUnavailable?.();
+    return r;
+  }
+
   async function request(method, path, body, { quiet = false } = {}) {
     const write = method !== "GET";
-    let r = await once(method, path, body, write ? await session.csrf() : null);
+    let r = await attempt(method, path, body, write ? await session.csrf() : null);
     if (r.status === 401 && !path.startsWith("/api/auth/")) {
-      if (await devSignIn()) { session.reset(); r = await once(method, path, body, write ? await session.csrf() : null); }
+      if (await devSignIn()) { session.reset(); r = await attempt(method, path, body, write ? await session.csrf() : null); }
       if (r.status === 401 && !quiet) session.onSignedOut();
     }
     if (!r.ok) {

@@ -76,7 +76,8 @@ export function createAccount(h) {
       ? `<div style="margin-top:8px">${acct.searches.map((s) => `<div class="row between" style="${rowStyle};gap:16px"><div><div class="t-body-15-m">${esc(s.name)}</div><div class="t-body-14 muted">${esc(describe(s.filters))}</div></div>${btn("Remove", { a: "searchdel", v: s.id, cls: "ghost u" })}</div>`).join("")}</div>`
       : `<p class="t-body-14 muted" style="margin-top:4px">No saved searches yet. Set your filters on Jobs, then choose Save this search.</p>`);
     const data = panel("Your data", `<p class="t-body-14 muted" style="margin-top:4px">Download everything saved in your account, or delete the account. Data is removed after 7 days.</p>
-      <div class="row" style="margin-top:16px">${btn("Download my data", { a: "acctexport" })}${btn("Delete my account", { a: "acctdelask", cls: "ghost u" })}</div>`);
+      <div class="row" style="margin-top:16px">${btn("Download my data", { a: "acctexport" })}${btn("Delete my account", { a: "acctdelask", cls: "ghost u" })}</div>
+      <p class="t-caption-12" style="margin-top:12px">Your rights and what we store: <a class="link" href="/privacy.html">Privacy Policy</a> · <a class="link" href="/terms.html">Terms</a></p>`);
     const out = panel("Sign out", `<div class="row between" style="margin-top:8px;gap:24px"><p class="t-body-14 muted">Signed in as ${esc(acct.me.email)}.</p>${btn("Sign out", { a: "signout" })}</div>`);
     return alerts + searches + data + out;
   }

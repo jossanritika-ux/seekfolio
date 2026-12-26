@@ -3,6 +3,7 @@
    the status messages, the "Watch the tour" dialog and the animated hero panel. A visitor who is
    already signed in goes straight to the app. */
 import { startHeroPanel } from "./hero-panel.js";
+import { UNAVAILABLE_FLAG } from "./signed-out.js";
 
 const $ = (id) => document.getElementById(id);
 const status = $("auth-status");
@@ -13,15 +14,49 @@ function show(text, kind) {
   status.hidden = false;
 }
 
+// The free hosting tiers suspend the API when a monthly quota runs out, while Cloudflare keeps serving this
+// page. Sign-in cannot work until the quota resets, so the page says so rather than looking broken. The
+// wording is the owner's, approved 2026-12-25 (docs/deployment/free-tier-runbook.md section 6).
+const API_DOWN = "Sign-in is unavailable right now. SeekFolio has reached this month's free hosting limit. Please try again later — your saved jobs and applications are safe.";
+
 const LOGIN_FLAGS = {
   failed: "Sign-in did not work, try again.",
   expired: "That sign-in link has expired or was already used. Ask for a new one.",
+  [UNAVAILABLE_FLAG]: API_DOWN,
 };
+
+// While the API is unreachable the two sign-in controls must not pretend to work. Nothing here is touched
+// unless the notice is showing, so a healthy page renders exactly as it did before. The Google control is a
+// link, which cannot be `disabled`: it carries aria-disabled and the `.btn.disabled` rule styles.css already
+// has for a dead button, and the click handler refuses.
+let apiDown = false;
+
+function signInEnabled(on) {
+  const link = $("google-btn"), btn = $("email-btn");
+  if (link) { link.classList.toggle("disabled", !on); link.setAttribute("aria-disabled", String(!on)); }
+  if (btn) btn.disabled = !on;
+}
+
+function apiIsDown() {
+  apiDown = true;
+  show(API_DOWN, "error");
+  signInEnabled(false);
+}
+
+// A later check answered, so the API is back: clear the notice and let the visitor sign in again.
+function apiIsUp() {
+  if (!apiDown) return;
+  apiDown = false;
+  status.hidden = true;
+  status.textContent = "";
+  signInEnabled(true);
+}
 
 function wireEmail() {
   const form = $("email-form"), input = $("email"), btn = $("email-btn");
   form.addEventListener("submit", async (ev) => {
     ev.preventDefault();
+    if (apiDown) return; // Enter in the field submits the form even when the button is disabled
     const email = input.value.trim();
     if (!email || !input.checkValidity()) { show("Enter a valid email address.", "error"); input.focus(); return; }
     btn.disabled = true;
@@ -58,6 +93,7 @@ function wireGoogle() {
   const link = $("google-btn");
   link.addEventListener("click", async (ev) => {
     ev.preventDefault();
+    if (apiDown) return;
     const href = link.getAttribute("href");
     try {
       const r = await fetch(href, { redirect: "manual", credentials: "same-origin" });
@@ -82,7 +118,8 @@ function wireTour() {
 
 async function init() {
   const flag = new URLSearchParams(location.search).get("login");
-  if (flag && LOGIN_FLAGS[flag]) show(LOGIN_FLAGS[flag], "error");
+  if (flag === UNAVAILABLE_FLAG) apiIsDown(); // the app already found the API down and sent the visitor here
+  else if (flag && LOGIN_FLAGS[flag]) show(LOGIN_FLAGS[flag], "error");
 
   wireEmail();
   wireGoogle();
@@ -97,7 +134,11 @@ async function init() {
   try {
     const r = await fetch("/api/me", { credentials: "same-origin", referrerPolicy: "no-referrer" });
     if (r.ok) location.replace("/");
-  } catch { /* the API is unreachable: stay here, the email form reports its own errors */ }
+    // A 5xx is the API itself; a 401 is the ordinary signed-out visitor and any other 4xx is not an outage,
+    // so both leave the page exactly as it was.
+    else if (r.status >= 500) apiIsDown();
+    else apiIsUp();
+  } catch { apiIsDown(); /* no answer at all: the quota notice, not a silent dead end */ }
 }
 
 init();
