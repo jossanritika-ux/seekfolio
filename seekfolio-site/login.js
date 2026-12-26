@@ -4,6 +4,7 @@
    already signed in goes straight to the app. */
 import { startHeroPanel } from "./hero-panel.js";
 import { isDemo } from "./demo.js";
+import { startCoach } from "./coach.js";
 import { UNAVAILABLE_FLAG } from "./signed-out.js";
 
 const $ = (id) => document.getElementById(id);
@@ -153,6 +154,8 @@ async function init() {
     // Google sign-in is not set up for the demo, so only email is offered.
     $("google-btn").style.display = "none";
     document.querySelector(".auth-or").style.display = "none";
+    const newHere = [...document.querySelectorAll(".hero-auth p")].find((p) => p.textContent.startsWith("New here?"));
+    if (newHere) newHere.textContent = "New here? Signing in with your email creates your account.";
     // The page's own headline describes reading real postings, which the demo does not do.
     document.querySelector(".eyebrow.brand").textContent = "Portfolio demo";
     document.querySelector(".hero-title").textContent = "See how SeekFolio matches roles to your work";
@@ -170,9 +173,13 @@ async function init() {
   // `?preview=1` stays on the page even when signed in, to look at the design.
   if (preview) return;
   const slow = setTimeout(apiIsWaking, WAKING_AFTER_MS);
+  // The tour waits a moment, so someone already signed in on an awake server has left before it appears. It does
+  // not cover a notice about a failed or expired link.
+  let leaving = false;
+  if (isDemo() && (!flag || flag === UNAVAILABLE_FLAG)) setTimeout(() => { if (!leaving) startCoach(); }, 900);
   try {
     const r = await fetch("/api/me", { credentials: "same-origin", referrerPolicy: "no-referrer", signal: AbortSignal.timeout(GIVE_UP_AFTER_MS) });
-    if (r.ok) location.replace(isDemo() ? "/?app" : "/"); // "?app" tells the app not to send them straight back
+    if (r.ok) (leaving = true), location.replace(isDemo() ? "/?app" : "/"); // "?app" tells the app not to send them straight back
     // A 5xx is the API itself; a 401 is the ordinary signed-out visitor and any other 4xx is not an outage,
     // so both leave the page exactly as it was.
     else if (r.status >= 500) apiIsDown();
