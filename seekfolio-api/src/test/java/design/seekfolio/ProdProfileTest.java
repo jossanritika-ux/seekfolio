@@ -44,7 +44,19 @@ class ProdProfileTest {
             // Off unless the deployment sets both: the VPS has one proxy and uses X-Forwarded-For.
             assertThat(api.clientAddressHeader()).isEmpty();
             assertThat(api.clientAddressSecret()).isEmpty();
+            // No crawler of any kind is deployed, so a queued request would have nothing to pick it up
+            // and would stay queued for ever. On in the development default, off here.
+            assertThat(context.getEnvironment().getProperty("seekfolio.crawl.emergency.enabled")).isEqualTo("false");
         });
+    }
+
+    @Test
+    void theDevelopmentDefaultStillQueuesSoTheLocalRunAndTheTestsExerciseIt() {
+        new ApplicationContextRunner()
+                .withInitializer(new ConfigDataApplicationContextInitializer())
+                .withUserConfiguration(Minimal.class)
+                .run(context -> assertThat(context.getEnvironment()
+                        .getProperty("seekfolio.crawl.emergency.enabled")).isEqualTo("true"));
     }
 
     @Test
