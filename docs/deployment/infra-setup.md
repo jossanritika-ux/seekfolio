@@ -13,9 +13,35 @@ day, slow responses acceptable, **no credit card on file anywhere**.
    by the owner's standing instruction. So one of these must be chosen, and it is the owner's call:
    a **private** GitHub repository (source leaves the laptop but stays non-public), or pushing a built Docker
    image to a registry (source stays home, the image does not). Nothing can deploy until this is decided.
-2. **There is no Dockerfile.** Render has no native Java runtime, so the API needs one. It does not exist yet
-   and must be written before any deploy attempt. Ask the owner's assistant to add it — do not improvise one
-   that changes how the app is configured.
+2. **The image.** Render has no native Java runtime, so the API ships as a container. `Dockerfile` at the
+   repository root builds it: a Maven/JDK 21 stage that runs the repository's own `./mvnw` with
+   `-DskipTests -DskipITs`, then a Temurin 21 JRE stage that runs the Spring Boot jar as an unprivileged
+   user (uid 10001). 361 MB. Build and smoke-test it from the **repository root**, so that
+   `.dockerignore` applies:
+
+   ```
+   docker build -t seekfolio-api .
+   docker run --rm --memory 512m seekfolio-api     # no database reachable: it must get as far as Flyway and
+                                                   # fail with "Connection to localhost:5432 refused".
+                                                   # Anything earlier is a packaging problem.
+   ```
+
+   On Render, choose **Docker** as the runtime, root directory `.`, Dockerfile path `./Dockerfile`. The
+   build needs outbound network to `repo.maven.apache.org` — the Maven wrapper downloads Maven itself, then
+   Maven resolves the dependencies — and Render's builder has it. A laptop behind a TLS-intercepting proxy
+   does not, so the build accepts the proxy's CA as an **optional** build secret:
+   `docker build --secret id=proxy_ca,src=tools/proxy-ca.pem .` (the same certificate `make trust` uses).
+   It is mounted into the build stage only and never reaches the image.
+
+   The image sets **nothing** application-specific: no `SPRING_PROFILES_ACTIVE`, no `SEEKFOLIO_*`, no
+   secret, no `PORT`, no bind address. All of that is the environment in section 3, so the
+   `application-prod.yml` defaults stay correct for the VPS case. Its one default is `JAVA_TOOL_OPTIONS`,
+   set to the heap values in section 3; a value set on Render replaces it outright, so Render still wins.
+   `EXPOSE 8081` is informational — the port actually bound comes from `PORT`.
+   `seekfolio-api/.mvn/truststore.jks` is git-ignored and excluded by `.dockerignore`: the build never
+   needs it and the image must never contain one. Tests are deliberately not run during the build, because
+   the integration tests need a Docker daemon the builder does not have — run `make check` and
+   `make verify` on the laptop instead.
 3. **The database URL has no TLS parameter.** `application.yml` builds
    `jdbc:postgresql://${SEEKFOLIO_DB_HOST}:${SEEKFOLIO_DB_PORT}/${SEEKFOLIO_DB_NAME}` with no `sslmode`, and
    Neon refuses plaintext connections. Do **not** work around it by smuggling a query string into the database

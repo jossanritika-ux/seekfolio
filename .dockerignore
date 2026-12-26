@@ -1,0 +1,42 @@
+# Build context for the Dockerfile at the repository root. The image needs
+# seekfolio-api/ and nothing else, so everything expensive or secret is excluded.
+
+# Build output — the image builds the jar itself.
+target/
+
+# Version control and agent scratch space.
+.git/
+.gitignore
+.claude/
+.superpowers/
+.idea/
+
+# Secrets. .env holds SEEKFOLIO_DB_PASSWORD and HUNTER_API_KEY; the truststore is
+# a machine-specific corporate trust anchor (`make trust`). Neither belongs in an
+# image, and the build does not need either.
+.env
+.env.*
+*.jks
+
+# Local data: database dumps hold real job data.
+db-backups/
+backups/
+data-raw/
+
+# Node dependencies for tools/.
+node_modules/
+
+# The static site is served by Cloudflare Pages, not by the API.
+seekfolio-site/
+
+# Other non-API trees.
+seekfolio-prototype/
+seekfolio-logo/
+folio-logo/
+portfolio-video/
+
+# Noise.
+.DS_Store
+*.log
+__pycache__/
+*.pyc
