@@ -199,6 +199,10 @@ files that still exist.
 5. Settings: download your data, then delete the account, both succeed.
 6. Confirm the API cannot be reached without the secret in a way that changes your rate-limit key: send a
    request with a forged `X-Seekfolio-Client-Address` and no secret, and confirm it is ignored.
+7. `curl -sI https://seekfolio.org/ | grep -iE 'content-security-policy|strict-transport|x-frame'` returns all
+   three. `_headers` is only a request to Cloudflare: a typo in it fails silently, leaving the site with no CSP.
+8. `curl -so /dev/null -w '%{http_code}\n' https://seekfolio.org/portal-lab.html` returns 404, confirming the
+   prototype pages of section 6 were left out of the upload.
 
 ## 9. Decisions the owner must make before this can finish
 
