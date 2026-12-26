@@ -1,43 +1,46 @@
 # Job content and takedown policy
 
-> **DRAFT for legal review.** Facts from `seekfolio-api/.../ingest/README.md`.
+**Effective date:** 2026-12-26 **Contact:** privacy@seekfolio.org
 
-## Where listings come from
+## What is shown on this site
 
-SeekFolio reads job postings that employers publish on the **public** application systems they use (Greenhouse, Ashby,
-Lever, Workday and similar). We:
+**The job postings on SeekFolio are fictional.** The companies, roles, locations, pay and descriptions are
+invented for demonstration, and any resemblance to a real posting is unintended. Nothing on the live site is
+copied from an employer or from a job board.
+
+## If real listings are ever shown
+
+SeekFolio's code can read job postings that employers publish on the public application systems they use
+(Greenhouse, Ashby, Lever, Workday and similar). That capability is used only for development and testing, not
+on this site. If real listings are ever published here, this policy applies to them and these rules are
+followed:
 
 - read only what the employer's board makes public, through its public job-board interface;
-- identify ourselves honestly, honour each site's `robots.txt`, limit request rates, back off when a site is slow, and
+- identify honestly, honour each site's `robots.txt`, limit request rates, back off when a site is slow, and
   never log in to, or bypass any protection of, any site;
-- show a listing's title, location, pay (as stated), description text and the **link to apply on the employer's own
-  site**, and credit the company; we do not apply on your behalf;
-- remove listings we find closed, and delete closed listings 60 days after they close.
+- show a listing's title, location, pay as stated, its description and the **link to apply on the employer's
+  own site**, and credit the company; never apply on anyone's behalf;
+- remove listings found closed, and delete closed listings 60 days afterwards.
+
+## Requests about content
+
+If you hold rights to anything shown here, or believe a fictional company or posting is too close to something
+real, write to **privacy@seekfolio.org** with:
+
+1. your name, role and how to reach you;
+2. the links concerned, or the company name;
+3. what you would like done (remove, correct, stop collecting).
+
+I aim to act within **2 business days** and will confirm by reply. A company asked to be excluded is added to a
+"do not collect" list, so it is not picked up again.
 
 ## Accuracy
 
-Listings are copied automatically and may be wrong or stale. Always confirm on the employer's site.
-
-## Employer or rights-holder requests
-
-If you represent an employer or hold the rights to a posting and want it changed or removed from SeekFolio, or want your
-company's board excluded from collection, write to `takedown@[DOMAIN]` with:
-
-1. your name, role and how to reach you (use a company email address);
-2. the company and the listing links, or "all listings of [company]";
-3. what you want (remove, correct, stop collecting);
-4. for a copyright claim: identify the work, state your good-faith belief that the use is not authorized, and state
-   under penalty of perjury (United States) that the information is accurate and you are the rights-holder or its agent.
-
-We aim to act within **2 business days** and will confirm by reply. Removing a company adds it to a "do not collect"
-list in our configuration, so it is not re-added on the next crawl. We may ask for verification of your authority.
-Repeat misuse of this process may be refused.
-
-`[Counsel: consider registering a DMCA agent with the US Copyright Office if user-generated public content is ever added;
-today SeekFolio hosts none, so it is not strictly required. Review the terms of use of each job-board provider
-and of each large employer, and the legal position on collecting public pages in each country.]`
+Because the listings are fictional, nothing here should be treated as a real opportunity. If real listings are
+ever shown, they are copied automatically and may be wrong or out of date — always confirm on the employer's
+own site.
 
 ## Personal data inside listings
 
-Listings sometimes contain a recruiter's name or contact. We do not search for, build, or sell contact lists from listings.
-A person named in a listing may ask us to remove their details at the same address.
+Real listings sometimes name a recruiter. No contact list is built, searched for or sold from listings. Anyone
+named in a listing may ask for their details to be removed at the address above.

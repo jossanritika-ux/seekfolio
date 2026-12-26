@@ -7,7 +7,7 @@ export const LEGAL_LINKS = [
   ["Cookies", "/cookies.html"],
   ["Takedown", "/takedown.html"],
   ["Subprocessors", "/subprocessors.html"],
-  ["Contact", "mailto:[CONTACT]"],
+  ["Contact", "mailto:privacy@seekfolio.org"],
 ];
 
 export const footerHtml = () =>

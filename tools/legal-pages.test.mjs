@@ -38,11 +38,11 @@ test("every internal link and asset in every page resolves to an existing file",
   }
 });
 
-test("pages show the draft banner, visible placeholders, a back link and the footer row", () => {
+test("pages are finished — no draft banner, no placeholder left — and carry a back link and the footer row", () => {
   for (const f of pageFiles) {
     const doc = new JSDOM(read(f)).window.document;
-    assert.match(doc.querySelector("blockquote").textContent, /DRAFT/, f);
-    if (["privacy.html", "terms.html", "subprocessors.html"].includes(f)) assert.ok(doc.querySelector("mark"), `${f} keeps placeholders visible`);
+    assert.ok(!/DRAFT/.test(doc.body.textContent), `${f} is no longer a draft`);
+    assert.equal(doc.querySelector("mark"), null, `${f} has no unfilled placeholder`);
     assert.equal(doc.querySelector("h1").textContent.length > 0, true);
     assert.ok(doc.querySelector('a.logo[href="/"]'));
     assert.ok(doc.querySelector('a.legal-back[href="/"]'));
@@ -52,10 +52,16 @@ test("pages show the draft banner, visible placeholders, a back link and the foo
 });
 
 test("links between documents become page URLs, and links to unpublished documents become plain text", () => {
-  assert.match(read("terms.html"), /<a href="\/privacy\.html">Privacy Policy<\/a>/);
+  assert.match(read("terms.html"), /<a href="\/privacy\.html">Privacy Notice<\/a>/);
   const privacy = new JSDOM(read("privacy.html")).window.document;
-  assert.ok(!privacy.querySelector('a[href$=".md"]'));
-  assert.match(privacy.body.textContent, /Data retention schedule/);
+  assert.ok(!privacy.querySelector('a[href$=".md"]'), "no page links to a markdown file");
+  // A published document keeps its link; an unpublished one keeps its words and loses the link, so a
+  // reader never meets a 404. The pages no longer reference an unpublished document, so this is checked
+  // on the converter directly.
+  const html = convert("See [Subprocessors](subprocessors.md) and the [Data retention schedule](data-retention-schedule.md).\n");
+  assert.match(html, /<a href="\/subprocessors\.html">Subprocessors<\/a>/);
+  assert.ok(!html.includes("data-retention-schedule"), "an unpublished document is not linked");
+  assert.match(html, /Data retention schedule/, "but its words survive");
 });
 
 test("the converter escapes markup, handles tables, lists, quotes and placeholders", () => {
@@ -71,11 +77,11 @@ test("the converter escapes markup, handles tables, lists, quotes and placeholde
   assert.match(html, /<blockquote><p>quote <mark>\[DATE\]<\/mark><\/p><\/blockquote>/);
 });
 
-test("legal-publish-check fails on the current drafts and passes on finished text", () => {
-  const problems = publishProblems(buildAll());
-  assert.ok(problems.some((p) => /PLACEHOLDER/.test(p)));
-  assert.ok(problems.some((p) => /DRAFT/.test(p)));
-  assert.deepEqual(publishProblems({ "x.html": "<p>final</p>" }), []);
+test("legal-publish-check passes on the finished pages and still catches a placeholder or a draft", () => {
+  assert.deepEqual(publishProblems(buildAll()), [], "the committed pages are publishable");
+  assert.ok(publishProblems({ "x.html": "<p><mark>[DATE]</mark></p>" }).some((p) => /PLACEHOLDER/.test(p)));
+  assert.ok(publishProblems({ "x.html": '<p><a href="mailto:[CONTACT]">Contact</a></p>' }).some((p) => /PLACEHOLDER/.test(p)));
+  assert.ok(publishProblems({ "x.html": "<p>DRAFT for legal review</p>" }).some((p) => /DRAFT/.test(p)));
 });
 
 test("the login page has the consent line with both links", () => {
