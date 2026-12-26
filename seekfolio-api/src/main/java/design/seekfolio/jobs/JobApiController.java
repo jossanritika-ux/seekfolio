@@ -154,7 +154,8 @@ public class JobApiController {
      * for a signed-in request, the user's (so one account cannot spread its requests over many addresses).
      */
     private ResponseEntity<byte[]> limited(HttpServletRequest request) {
-        long wait = limiter.tryAcquire(ClientAddress.of(request, properties.trustForwarded()));
+        long wait = limiter.tryAcquire(ClientAddress.of(request, properties.trustForwarded(),
+                properties.clientAddressHeader(), properties.clientAddressSecret()));
         String user = SignedInUser.idOf(request);
         if (wait == 0 && user != null) {
             wait = userLimiter.tryAcquire(user);

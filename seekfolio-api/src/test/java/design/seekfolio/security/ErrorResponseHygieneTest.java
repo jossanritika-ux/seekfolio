@@ -41,7 +41,7 @@ class ErrorResponseHygieneTest {
     private MockMvc mvc() {
         Clock clock = Clock.fixed(Instant.parse("2026-12-19T22:20:00Z"), ZoneOffset.UTC);
         JobApiController controller = new JobApiController(jobs, statuses,
-                new ApiProperties(null, false, null, null), clock);
+                new ApiProperties(null, false, null, null, null, null), clock);
         return MockMvcBuilders.standaloneSetup(controller).setControllerAdvice(new ApiErrorAdvice()).build();
     }
 

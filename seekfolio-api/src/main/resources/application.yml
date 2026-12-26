@@ -61,9 +61,16 @@ seekfolio:
     # The one origin allowed to read /api/jobs from another origin (GET only). The site is meant to be
     # served same-origin behind a reverse proxy, so this only matters for local development.
     cors-origin: http://localhost:8080
-    # Read the client address from X-Forwarded-For. Only true behind a proxy that sets it; otherwise
-    # a client could pick its own address and dodge the rate limit.
+    # Read the client address from X-Forwarded-For. Only true behind exactly one proxy that sets it;
+    # otherwise a client could pick its own address and dodge the rate limit.
     trust-forwarded: false
+    # Behind more than one proxy the last X-Forwarded-For hop is the previous proxy, not the client, so
+    # every visitor would share one rate-limit budget. Then the outermost proxy sends the real address in
+    # this header and the secret below in X-Seekfolio-Proxy-Secret; only that pair is believed. Both empty
+    # by default: the mechanism is off and the header, wherever it comes from, is ignored.
+    client-address-header: ${SEEKFOLIO_API_CLIENT_ADDRESS_HEADER:}
+    # Never logged and never returned in a response (for example: openssl rand -base64 48).
+    client-address-secret: ${SEEKFOLIO_API_CLIENT_ADDRESS_SECRET:}
     # Longest a built response is reused when the crawl status has not changed.
     cache-max-age: PT1M
     # Token bucket per client address: burst requests back to back, refilled at requests-per-minute.

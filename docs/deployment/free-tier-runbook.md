@@ -39,18 +39,48 @@ pauses after a week idle. Fly.io and Railway no longer have a free tier.
 
 ## 2. Code changes this shape requires
 
-These are **not yet written**. The app currently assumes the VPS shape (one local Caddy, nothing else).
+Items 1 and 2 are **written** (branch `proxy-fixes`); items 3 and 4 are not. The `prod` profile still defaults
+to the VPS shape, and both changes are driven by environment variables that only this deployment sets.
 
-1. **Bind address and port.** `application-prod.yml` sets `server.address: 127.0.0.1`, which on Render makes the
-   service unreachable and fail its health check. Render supplies the port in `$PORT`. Needs
-   `server.address: 0.0.0.0` and `server.port: ${PORT:8081}` in whatever profile this deployment uses.
-2. **Client IP through two proxies — this one is a blocker.** `ClientAddress.of` takes the **last** hop of
-   `X-Forwarded-For`, which is correct behind exactly one trusted proxy. Here there are two: the Pages Function,
-   then Render's own edge, which appends the Function's egress address. Every visitor therefore looks like the
-   same IP, and `seekfolio.accounts.links.per-ip-per-hour` (5) would lock out **all** users once five sign-in
-   links are requested in an hour. Fix: the Pages Function forwards Cloudflare's `CF-Connecting-IP` in a named
-   header with a shared secret, and `ClientAddress` prefers that header when the secret matches. Config alone
-   cannot fix this safely — raising the per-IP limit to compensate removes the abuse protection it exists for.
+1. **Bind address and port — done.** `application-prod.yml` now reads `server.port: ${PORT:8081}` and
+   `server.address: ${SEEKFOLIO_BIND_ADDRESS:127.0.0.1}`. On Render, set **`SEEKFOLIO_BIND_ADDRESS=0.0.0.0`**
+   and leave the port alone — Render sets `PORT` itself. Unset anywhere else (the VPS) both keep today's
+   values, 8081 on loopback, so only the local Caddy can reach the app.
+2. **Client IP through two proxies — done.** `ClientAddress.of` takes the **last** hop of `X-Forwarded-For`,
+   which is correct behind exactly one trusted proxy. Here there are two: the Pages Function, then Render's own
+   edge, which appends the Function's egress address. Every visitor would therefore look like the same IP, and
+   both the sign-in link limits (`seekfolio.accounts.links.per-ip-per-hour`, 5) and the API rate limiter
+   (`seekfolio.api.rate-limit`, 20/min in `prod`) would become one budget shared by the whole user base.
+
+   `ClientAddress` now prefers a **secret-guarded header**. Two settings, both empty by default (feature off,
+   behaviour exactly as before):
+
+   | Variable | Value on Render |
+   | --- | --- |
+   | `SEEKFOLIO_API_CLIENT_ADDRESS_HEADER` | `X-Seekfolio-Client-Address` |
+   | `SEEKFOLIO_API_CLIENT_ADDRESS_SECRET` | 32+ random chars (`openssl rand -base64 48`), the same value the Pages Function holds |
+
+   The **Pages Function must send both headers on every proxied request**:
+
+   - `X-Seekfolio-Client-Address: <the value of CF-Connecting-IP>` — Cloudflare's own view of the client, which
+     the Function reads from its incoming request and the client cannot set.
+   - `X-Seekfolio-Proxy-Secret: <the shared secret>` — from the Function's secret binding, never from the
+     incoming request.
+
+   The Function must **set** both headers, not append them, and should delete any copy it received first: a
+   visitor can send either header to Pages, and a repeated header reaches the app as two values of which
+   `getHeader` returns the **first**. `headers.set(...)` (or `delete` then `set`) replaces the visitor's value;
+   `headers.append(...)` would leave the visitor's value first and hand them their own rate-limit key. Order of
+   precedence in the app: the
+   guarded header (only when the secret matches, compared in constant time, and the value is an IP literal),
+   then the last `X-Forwarded-For` hop while `trust-forwarded` is true, then the connection's address. Config
+   alone cannot fix this safely — raising the per-IP limit to compensate removes the abuse protection it exists
+   for.
+
+   The secret is the whole protection, so it must reach Render and Pages as a secret binding only. It is never
+   logged, never put in an exception message and never returned in a response (`LogHygieneIT`,
+   `ErrorResponseHygieneTest`). Rotating it means setting the new value on both sides; while they disagree the
+   app falls back to `X-Forwarded-For`, i.e. one shared budget, not an outage.
 3. **Quota-exhausted notice** (owner asked for this, wording not yet approved — see section 6).
 4. **Heap for 512 MB.** The JVM needs an explicit ceiling or the container is killed. Start at
    `JAVA_TOOL_OPTIONS=-Xmx300m -XX:MaxMetaspaceSize=128m -XX:+UseSerialGC` and confirm against the real heap.
@@ -63,6 +93,9 @@ These are **not yet written**. The app currently assumes the VPS shape (one loca
 | --- | --- | --- |
 | `SEEKFOLIO_PUBLIC_BASE_URL` | `https://seekfolio.org` | Required; `ProdAccountsGuard` stops start-up without an https URL |
 | `SEEKFOLIO_API_CORS_ORIGIN` | `https://seekfolio.org` | Required; `ProdApiGuard` stops start-up without it |
+| `SEEKFOLIO_BIND_ADDRESS` | `0.0.0.0` | Required on Render: the default is loopback, which fails the health check (section 2 item 1) |
+| `SEEKFOLIO_API_CLIENT_ADDRESS_HEADER` | `X-Seekfolio-Client-Address` | Required here: without it every visitor shares one rate-limit budget (section 2 item 2) |
+| `SEEKFOLIO_API_CLIENT_ADDRESS_SECRET` | 32+ random chars (`openssl rand -base64 48`) | Required here; the Pages Function holds the same value as a secret binding and sends it in `X-Seekfolio-Proxy-Secret` |
 | `SEEKFOLIO_UNSUBSCRIBE_SECRET` | 32+ random chars (`openssl rand -base64 48`) | Required; signs alert unsubscribe links |
 | `SEEKFOLIO_MAIL_HOST/_PORT/_USERNAME/_PASSWORD/_FROM` | from the mail provider | Required; `ProdMailGuard` stops start-up without them |
 | `SEEKFOLIO_DB_HOST/_PORT/_NAME/_USER/_PASSWORD` | from Neon | Neon requires TLS; append `?sslmode=require` if the driver needs it |

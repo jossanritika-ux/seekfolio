@@ -14,6 +14,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import design.seekfolio.shared.ClientAddress;
 import design.seekfolio.shared.RateLimit;
 import design.seekfolio.shared.SignedInUser;
 import org.junit.jupiter.api.BeforeEach;
@@ -49,6 +50,8 @@ class JobApiContractTest {
 
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final String ORIGIN = "http://localhost:8080";
+    private static final String CLIENT_HEADER = "X-Seekfolio-Client-Address";
+    private static final String PROXY_SECRET = "test-proxy-secret";
     private static final Instant CRAWLED = Instant.parse("2026-12-19T22:14:03Z");
     private static final Instant POSTED = Instant.parse("2026-12-18T09:00:00Z");
 
@@ -388,6 +391,37 @@ class JobApiContractTest {
     }
 
     @Test
+    void theGuardedHeaderSeparatesClientsBehindTwoProxies() throws Exception {
+        // Both proxies have appended a hop, so X-Forwarded-For ends at the inner proxy, not the client:
+        // without the guarded header every visitor would share one budget.
+        MockMvc mvc = mvc(new JobApiController(jobs, statusRepository(),
+                properties(1, true, CLIENT_HEADER, PROXY_SECRET), clock));
+
+        mvc.perform(get("/api/jobs").with(from("10.0.0.1")).header("X-Forwarded-For", "198.51.100.1")
+                .header(ClientAddress.PROXY_SECRET_HEADER, PROXY_SECRET)
+                .header(CLIENT_HEADER, "203.0.113.1")).andExpect(status().isOk());
+        mvc.perform(get("/api/jobs").with(from("10.0.0.1")).header("X-Forwarded-For", "198.51.100.1")
+                .header(ClientAddress.PROXY_SECRET_HEADER, PROXY_SECRET)
+                .header(CLIENT_HEADER, "203.0.113.2")).andExpect(status().isOk());
+        mvc.perform(get("/api/jobs").with(from("10.0.0.1")).header("X-Forwarded-For", "198.51.100.1")
+                .header(ClientAddress.PROXY_SECRET_HEADER, PROXY_SECRET)
+                .header(CLIENT_HEADER, "203.0.113.1")).andExpect(status().isTooManyRequests());
+    }
+
+    @Test
+    void theGuardedHeaderWithoutTheSecretCannotChooseItsOwnBudget() throws Exception {
+        MockMvc mvc = mvc(new JobApiController(jobs, statusRepository(),
+                properties(1, true, CLIENT_HEADER, PROXY_SECRET), clock));
+
+        // Same inner-proxy hop, different claimed client, no (or a wrong) secret: one shared budget.
+        mvc.perform(get("/api/jobs").with(from("10.0.0.1")).header("X-Forwarded-For", "198.51.100.1")
+                .header(CLIENT_HEADER, "203.0.113.1")).andExpect(status().isOk());
+        mvc.perform(get("/api/jobs").with(from("10.0.0.1")).header("X-Forwarded-For", "198.51.100.1")
+                .header(ClientAddress.PROXY_SECRET_HEADER, "wrong")
+                .header(CLIENT_HEADER, "203.0.113.2")).andExpect(status().isTooManyRequests());
+    }
+
+    @Test
     void theLimitRefillsOverTime() throws Exception {
         MockMvc mvc = mvc(controller(1));
 
@@ -514,8 +548,14 @@ class JobApiContractTest {
     }
 
     private static ApiProperties properties(int burst, boolean trustForwarded) {
+        return properties(burst, trustForwarded, "", "");
+    }
+
+    private static ApiProperties properties(int burst, boolean trustForwarded, String addressHeader,
+            String secret) {
         // 60 a minute: one token a second.
-        return new ApiProperties(ORIGIN, trustForwarded, Duration.ofMinutes(1), new RateLimit(burst, 60));
+        return new ApiProperties(ORIGIN, trustForwarded, addressHeader, secret, Duration.ofMinutes(1),
+                new RateLimit(burst, 60));
     }
 
     private CrawlStatusRepository statusRepository() {

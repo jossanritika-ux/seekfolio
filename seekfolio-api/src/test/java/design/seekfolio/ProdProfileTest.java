@@ -41,7 +41,33 @@ class ProdProfileTest {
             assertThat(context.getEnvironment().getProperty("server.address")).isEqualTo("127.0.0.1");
             assertThat(context.getEnvironment().getProperty("server.forward-headers-strategy")).isEqualTo("none");
             assertThat(context.getEnvironment().getProperty("server.port")).isEqualTo("8081");
+            // Off unless the deployment sets both: the VPS has one proxy and uses X-Forwarded-For.
+            assertThat(api.clientAddressHeader()).isEmpty();
+            assertThat(api.clientAddressSecret()).isEmpty();
         });
+    }
+
+    @Test
+    void aManagedHostCanSupplyThePortAndMakeTheBindAddressReachable() {
+        runner.withPropertyValues("SEEKFOLIO_API_CORS_ORIGIN=https://seekfolio.org", "PORT=10000",
+                "SEEKFOLIO_BIND_ADDRESS=0.0.0.0").run(context -> {
+                    assertThat(context).hasNotFailed();
+                    // Render health-checks the container from outside and names the port itself.
+                    assertThat(context.getEnvironment().getProperty("server.port")).isEqualTo("10000");
+                    assertThat(context.getEnvironment().getProperty("server.address")).isEqualTo("0.0.0.0");
+                });
+    }
+
+    @Test
+    void theGuardedClientAddressHeaderIsConfigurableFromTheEnvironment() {
+        runner.withPropertyValues("SEEKFOLIO_API_CORS_ORIGIN=https://seekfolio.org",
+                "SEEKFOLIO_API_CLIENT_ADDRESS_HEADER=X-Seekfolio-Client-Address",
+                "SEEKFOLIO_API_CLIENT_ADDRESS_SECRET=a-shared-secret").run(context -> {
+                    assertThat(context).hasNotFailed();
+                    ApiProperties api = context.getBean(ApiProperties.class);
+                    assertThat(api.clientAddressHeader()).isEqualTo("X-Seekfolio-Client-Address");
+                    assertThat(api.clientAddressSecret()).isEqualTo("a-shared-secret");
+                });
     }
 
     @Test
