@@ -1,0 +1,146 @@
+# Infrastructure setup — instructions for whoever provisions the hosting
+
+Hand this whole file to the person or agent doing the infra work. It is self-contained: it assumes no
+knowledge of the conversations behind it. Read `free-tier-runbook.md` beside it for the reasoning.
+
+**The goal:** put SeekFolio online as a **free** portfolio demo — one person's project, roughly 100 visitors a
+day, slow responses acceptable, **no credit card on file anywhere**.
+
+## 0. Three things to settle before touching a console
+
+1. **How the code reaches Render.** Render's free tier deploys from a connected Git repository (GitHub, GitLab
+   or Bitbucket), or from a container image in a registry. This repository is **local only and has no remote**,
+   by the owner's standing instruction. So one of these must be chosen, and it is the owner's call:
+   a **private** GitHub repository (source leaves the laptop but stays non-public), or pushing a built Docker
+   image to a registry (source stays home, the image does not). Nothing can deploy until this is decided.
+2. **There is no Dockerfile.** Render has no native Java runtime, so the API needs one. It does not exist yet
+   and must be written before any deploy attempt. Ask the owner's assistant to add it — do not improvise one
+   that changes how the app is configured.
+3. **The database URL has no TLS parameter.** `application.yml` builds
+   `jdbc:postgresql://${SEEKFOLIO_DB_HOST}:${SEEKFOLIO_DB_PORT}/${SEEKFOLIO_DB_NAME}` with no `sslmode`, and
+   Neon refuses plaintext connections. Do **not** work around it by smuggling a query string into the database
+   name. Set the whole URL instead, with the environment variable `SPRING_DATASOURCE_URL`, which Spring Boot
+   uses in preference to the file:
+   `jdbc:postgresql://<neon-host>/<db>?sslmode=require`
+
+## 1. The shape
+
+```
+seekfolio.org  (DNS at Porkbun)
+  └── Cloudflare Pages ............ the static site: everything in seekfolio-site/
+        └── /api/*  Pages Function . reverse-proxy to Render (see section 4 — read it carefully)
+              └── Render web service ... the Spring Boot API, free plan
+                    └── Neon Postgres ... free plan, no card
+```
+
+Nothing else is deployed. **No crawler of any kind runs in production** — no scheduled crawl, no emergency
+crawl, no `LIVE_CRAWL` anywhere, no cron job. The job postings are fictional and loaded once from a SQL file.
+
+## 2. Accounts to create
+
+| Service | Plan | Card? |
+| --- | --- | --- |
+| Neon | Free | No card required. Permanent, never paused for inactivity |
+| Cloudflare | Free | Verify at signup |
+| Render | Free | Verify at signup. **Do not create a Render Postgres** — its free database is deleted ~44 days after creation |
+| A mail provider | Free | Brevo's free tier (300/day) fits better than Resend's (3,000/month) |
+
+Report back if Render or Cloudflare demands a card — the owner's constraint is no card on file, and that would
+change the plan.
+
+## 3. Render web service
+
+Build the API from `seekfolio-api/` (Maven, Java 21, Spring Boot 3.5.16). Set these environment variables:
+
+| Variable | Value | Notes |
+| --- | --- | --- |
+| `SPRING_PROFILES_ACTIVE` | `prod` | Four start-up guards refuse to boot if anything below is missing — that is intentional |
+| `SEEKFOLIO_BIND_ADDRESS` | `0.0.0.0` | Without this the app binds loopback only and Render's health check fails |
+| `PORT` | *(set by Render)* | The app already reads it |
+| `SPRING_DATASOURCE_URL` | `jdbc:postgresql://<neon-host>/<db>?sslmode=require` | See section 0.3 |
+| `SEEKFOLIO_DB_USER` / `SEEKFOLIO_DB_PASSWORD` | from Neon | The `seekfolio_api` role from section 5 |
+| `SEEKFOLIO_PUBLIC_BASE_URL` | `https://seekfolio.org` | Must be https or start-up fails |
+| `SEEKFOLIO_API_CORS_ORIGIN` | `https://seekfolio.org` | Must be https or start-up fails |
+| `SEEKFOLIO_UNSUBSCRIBE_SECRET` | 32+ random characters (`openssl rand -base64 48`) | Signs unsubscribe links |
+| `SEEKFOLIO_MAIL_HOST` / `_PORT` / `_USERNAME` / `_PASSWORD` / `_FROM` | from the mail provider | Start-up fails if any is empty |
+| `SEEKFOLIO_CRAWL_EMERGENCY_ENABLED` | `false` | No crawler is hosted |
+| `SEEKFOLIO_API_CLIENT_ADDRESS_HEADER` | `X-Seekfolio-Client-Address` | See section 4 |
+| `SEEKFOLIO_API_CLIENT_ADDRESS_SECRET` | a long random string | See section 4. **Secret** — Render env var only |
+| `JAVA_TOOL_OPTIONS` | `-Xmx300m -XX:MaxMetaspaceSize=128m -XX:+UseSerialGC` | 512 MB container; without a heap ceiling it gets killed |
+| `SEEKFOLIO_GOOGLE_CLIENT_ID` / `_SECRET` | optional | Omit both and Google sign-in answers 404; email sign-in still works. Redirect URL to register with Google: `https://seekfolio.org/api/auth/google/callback` |
+
+Do **not** set `SEEKFOLIO_MODE` (it defaults to `serve`), and never set it to `crawl` or `crawl-worker`.
+Do **not** enable `seekfolio.contacts.enabled` — that is a recruiter-email lookup and must stay off.
+
+## 4. The Pages Function — read this before writing it
+
+The Function proxies `/api/*` to the Render service so the browser only ever talks to `seekfolio.org`. This is
+required, not cosmetic: the session cookie is `__Host-session` with `SameSite=Lax`, so it is only sent to the
+origin that set it. A cross-origin API breaks sign-in.
+
+Two rules, and the first one is a real trap:
+
+1. **`delete` then `set` both headers — never `append`, never copy the incoming headers wholesale.**
+   The Function must send the visitor's real address in `X-Seekfolio-Client-Address` and the shared secret in
+   `X-Seekfolio-Proxy-Secret`. A visitor can send those same headers to Cloudflare. If the Function appends,
+   the request arrives with two values and the app reads the **first** — the visitor's. That would let any
+   visitor choose their own rate-limit key, and pin another user into a throttled bucket. Deleting both
+   headers from the incoming request and then setting them closes it.
+   The visitor's true address is in Cloudflare's `CF-Connecting-IP`.
+2. **The secret must be a Cloudflare *secret* binding**, matching `SEEKFOLIO_API_CLIENT_ADDRESS_SECRET` on
+   Render exactly. Do not put it in `wrangler.toml` under `[vars]` or anywhere that ships to the browser — it
+   would be public, and anyone could then forge the address header.
+
+Why it matters: the API's rate limiter and its sign-in limits are keyed on the client address. Behind two
+proxies, the usual `X-Forwarded-For` trick fails, because the last hop is Cloudflare rather than the visitor —
+every visitor would collapse onto one key and the limiter would become a shared 20-requests-per-minute budget
+for the whole user base.
+
+## 5. Neon database
+
+1. Create the project in a **US region** (the privacy notice states the United States).
+2. Let the app run its migrations on first start — Flyway is built in. Run it once with a role that can alter
+   schema, then switch to the restricted role below.
+3. Create two roles:
+   - **`seekfolio_api`** — the only credential the server holds. `SELECT` on the job and board tables;
+     `SELECT/INSERT/UPDATE/DELETE` on the account, session, token, saved-search, alert and crawl-request
+     tables. A leaked server credential then cannot rewrite job data.
+   - **`seekfolio_crawl`** — writes job and board tables. **Used from the laptop only. Never put it on Render.**
+4. Load the fictional postings once:
+   `psql "<neon-url>" -f seekfolio-api/src/main/resources/db/demo/demo-jobs.sql`
+   It is safe to re-run; it inserts nothing the second time.
+
+## 6. Cloudflare Pages
+
+Deploy the contents of `seekfolio-site/` — direct upload with `wrangler` is fine and needs no Git remote.
+`seekfolio-site/_headers` is already in Cloudflare's format and carries the Content Security Policy; do not
+edit it. Add `seekfolio.org` as a custom domain and point Porkbun's DNS at Pages.
+
+Before the first deploy, run `node tools/build-legal.mjs` so the generated legal pages match their sources, and
+`node tools/build-legal.mjs --publish-check`, which must print "legal pages are publishable".
+
+## 7. Mail and DNS at Porkbun
+
+1. Add SPF, DKIM and DMARC records for the chosen mail provider. **Without these, Gmail junks the sign-in
+   links and the whole demo looks broken** — this is the longest-lead item, so start it first.
+2. Add an email forward: **`privacy@seekfolio.org` → `jossanritika@gmail.com`**. That address is published on
+   five legal pages and in the site footer, and it bounces until the forward exists.
+
+## 8. Check it works, in this order
+
+1. Render's log shows the app started and Flyway applied migrations through V13.
+2. `https://seekfolio.org/` serves the site; `https://seekfolio.org/api/jobs` answers (401 when signed out is
+   correct — the jobs API requires sign-in).
+3. Request a sign-in link, confirm it **arrives in an inbox and is not in spam**, and that it signs you in.
+4. The Jobs tab shows about 20 postings, and the country, state and city filters offer options.
+5. Settings: download your data, then delete the account, both succeed.
+6. Confirm the API cannot be reached without the secret in a way that changes your rate-limit key: send a
+   request with a forged `X-Seekfolio-Client-Address` and no secret, and confirm it is ignored.
+
+## 9. Do not
+
+- Run any crawl, probe or import command, or set `LIVE_CRAWL`. Nothing in production may contact a job board.
+- Create a Render Postgres (it expires and is deleted).
+- Put any secret in `wrangler.toml` `[vars]`, in the repo, or in a client-side file.
+- Enable the Hunter contact lookup.
+- Push anything to a public repository without the owner's explicit say-so.
