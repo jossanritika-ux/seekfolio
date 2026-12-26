@@ -137,7 +137,20 @@ Before the first deploy, run `node tools/build-legal.mjs` so the generated legal
 6. Confirm the API cannot be reached without the secret in a way that changes your rate-limit key: send a
    request with a forged `X-Seekfolio-Client-Address` and no secret, and confirm it is ignored.
 
-## 9. Do not
+## 9. Decisions the owner must make before this can finish
+
+Nothing below can be decided by the person doing the infra work. Collect these first; items 1 to 3 are
+blocking.
+
+| # | Decision | Why it blocks | Notes |
+| --- | --- | --- | --- |
+| 1 | **Which mail provider** | Sign-in is the only way into the app, and sign-in is an email. Without a provider there are no `SEEKFOLIO_MAIL_*` values and nobody can sign in | **Brevo** free tier is 300/day (~9,000/month); **Resend** free is 3,000/month. At ~100 users a day the volume plausibly reaches 2,000–5,000 messages a month, so Resend is marginal and Brevo is the safer fit. **This is the critical path** — DNS records have to propagate and the provider has to verify the domain, which takes hours to a day |
+| 2 | **Public or private GitHub repository** | Render's free tier builds from a connected repo (or a registry image); this repo has no remote | A public repo is a real portfolio asset — a reviewer can read the code. **Before any public push, scan the whole git history for secrets.** The pre-commit hook blocks newly staged secrets, which says nothing about commits already made. `.env` and `seekfolio-api/.mvn/truststore.jks` are git-ignored, but that must be verified against history, not assumed |
+| 3 | **The `privacy@seekfolio.org` email forward** at Porkbun, to the owner's personal address | That address is published on five legal pages and in the footer of every page. Until the forward exists, mail to it bounces | Porkbun includes email forwarding at no cost |
+| 4 | *Optional:* a **Google OAuth client** | Not blocking — email sign-in works alone, and Google's endpoints simply answer 404 when the two variables are unset | Redirect URL to register: `https://seekfolio.org/api/auth/google/callback` |
+| 5 | *Optional:* an **`NVD_API_KEY`** | Not blocking; `make audit` (the dependency vulnerability scan) has never completed without one — the NVD download stalls | Free from the NVD. Nothing deploys differently either way |
+
+## 10. Do not
 
 - Run any crawl, probe or import command, or set `LIVE_CRAWL`. Nothing in production may contact a job board.
 - Create a Render Postgres (it expires and is deleted).
