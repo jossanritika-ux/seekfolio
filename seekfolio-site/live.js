@@ -306,7 +306,11 @@ export function createLive(h) {
     liveopen: (el) => h.go("live/" + el.dataset.v),
     livesave: (el) => { const S = h.S(), id = el.dataset.v, j = find(id); if (S.liveSaved[id]) delete S.liveSaved[id]; else if (j) S.liveSaved[id] = j; h.render(); },
     livehide: (el) => { const S = h.S(), id = el.dataset.v; S.jobState[id] = "hidden"; h.setUndo(() => { delete S.jobState[id]; }); h.toast("Job hidden.", true); },
-    liveapply: (el) => { const S = h.S(), j = find(el.dataset.v); if (!j?.url) return h.toast("This posting has no safe link."); window.open(j.url, "_blank", "noopener,noreferrer"); if (!S.opened.some((o) => o.id === j.id)) S.opened.push({ id: j.id, company: j.company, title: j.title }); h.render(); },
+    // The scheme is checked here and not only server-side: ingest.Normalizer.safeUrl already keeps
+    // `url` to https or "", but the demo seed writes rows straight to the table and the column has no
+    // constraint, so a `javascript:` value must never reach window.open. Same guard as the "Open the
+    // original posting" link above.
+    liveapply: (el) => { const S = h.S(), j = find(el.dataset.v); if (!/^https?:\/\//i.test(j?.url || "")) return h.toast("This posting has no safe link."); window.open(j.url, "_blank", "noopener,noreferrer"); if (!S.opened.some((o) => o.id === j.id)) S.opened.push({ id: j.id, company: j.company, title: j.title }); h.render(); },
   };
 
   // Today's list: your titles, most rules fit first.
