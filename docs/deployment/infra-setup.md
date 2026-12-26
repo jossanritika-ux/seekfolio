@@ -9,10 +9,20 @@ day, slow responses acceptable, **no credit card on file anywhere**.
 ## 0. Three things to settle before touching a console
 
 1. **How the code reaches Render.** Render's free tier deploys from a connected Git repository (GitHub, GitLab
-   or Bitbucket), or from a container image in a registry. This repository is **local only and has no remote**,
-   by the owner's standing instruction. So one of these must be chosen, and it is the owner's call:
-   a **private** GitHub repository (source leaves the laptop but stays non-public), or pushing a built Docker
-   image to a registry (source stays home, the image does not). Nothing can deploy until this is decided.
+   or Bitbucket), or from a container image in a registry — it cannot take an uploaded folder. The owner has
+   decided on **GitHub, under the `pygaganthon` account**; public or private is section 9 item 2. Connect that
+   repository to Render and let it build the `Dockerfile` (item 2 below).
+
+   Two cautions, both verified on 2026-12-26:
+   - **Push with git; never upload the working folder.** `.gitignore` keeps real secrets out of the repository,
+     but the working directory contains `.env` (a live API key and database password),
+     `seekfolio-api/.mvn/truststore.jks`, and `db-backups/` (real database dumps with real email addresses). A
+     `git push` publishes none of them; a zip or a drag-and-drop upload publishes all of them. To hand over
+     files instead, use a clean `git clone` of the repository, not the working copy.
+   - **The git history has been scanned and is clean** — all 169 commits, for both sensitive filenames and
+     assigned secret values. The only matches are a documentation example in the README
+     (`HUNTER_API_KEY='abc123def456'`) and a test constant (`SEEKFOLIO_DB_PASSWORD=testpassword`). So a public
+     repository is safe. Re-scan before publishing if more commits have been added since.
 2. **The image.** Render has no native Java runtime, so the API ships as a container. `Dockerfile` at the
    repository root builds it: a Maven/JDK 21 stage that runs the repository's own `./mvnw` with
    `-DskipTests -DskipITs`, then a Temurin 21 JRE stage that runs the Spring Boot jar as an unprivileged
