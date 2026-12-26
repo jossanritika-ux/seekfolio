@@ -893,7 +893,7 @@ if (!location.hash) location.hash = "#/today";
 // server holds are shown here, so a new browser does not start from the defaults and then overwrite them.
 // The first paint waits for this answer, so a real account never flashes the sample person.
 // The free server sleeps when unused, so say why the page is still empty after a few seconds.
-const wakingTimer = setTimeout(() => { document.getElementById("app").innerHTML = `<p class="t-body-15 muted" role="status" style="padding:32px">Waking up the server. This can take up to a minute.</p>`; }, 5000);
+const wakingTimer = setTimeout(() => { document.getElementById("app").innerHTML = `<p class="t-body-15 muted" role="status" style="padding:32px">Waking up the server. This can take up to two minutes.</p>`; }, 5000);
 sync.init().then(async (saved) => {
   clearTimeout(wakingTimer);
   if (sync.down()) return; // session.js is already on its way to the sign-in page, which says what is wrong

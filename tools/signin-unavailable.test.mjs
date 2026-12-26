@@ -112,7 +112,7 @@ test("the app's signed-out path sends an unreachable API to the login page with 
 });
 
 
-const WAKING = "Waking up the server. This can take up to a minute.";
+const WAKING = "Waking up the server. This can take up to two minutes.";
 
 test("a server that is slow to answer gets the waking message, which clears once it answers", async () => {
   let answer;

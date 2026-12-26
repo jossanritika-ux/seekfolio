@@ -22,8 +22,8 @@ const API_DOWN = "Sign-in is unavailable right now. Please try again later — y
 
 // The free server sleeps when nobody is using it, and the first request then waits while it starts. After a few
 // seconds without an answer the page says so; after much longer it gives up and shows the notice above.
-const API_WAKING = "Waking up the server. This can take up to a minute.";
-const WAKING_AFTER_MS = 5000, GIVE_UP_AFTER_MS = 90000;
+const API_WAKING = "Waking up the server. This can take up to two minutes.";
+const WAKING_AFTER_MS = 5000, GIVE_UP_AFTER_MS = 150000;
 
 const LOGIN_FLAGS = {
   failed: "Sign-in did not work, try again.",
