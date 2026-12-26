@@ -161,6 +161,27 @@ edit it. Add `seekfolio.org` as a custom domain and point Porkbun's DNS at Pages
 Before the first deploy, run `node tools/build-legal.mjs` so the generated legal pages match their sources, and
 `node tools/build-legal.mjs --publish-check`, which must print "legal pages are publishable".
 
+**Delete the four prototype pages from the copy you upload.** They are throwaway design experiments that
+no shipped page links to, but Pages would serve each one at its own URL, and `robots.txt` allows
+everything, so a search engine that finds one would index it. On a site whose whole purpose is to be read
+by interviewers, a half-finished prototype is worse than a missing page. From the uploaded copy only —
+leave them in the repository:
+
+```
+rm bubbles-lab.html bubbles-lab.css bubbles-lab.js
+rm hero-prototype.html hero-prototype.js
+rm portal-lab.html portal-lab.css portal-lab.js portal-sim.js
+rm walk-lab.html walk-lab.css walk-lab.js walk-narrative.js
+```
+
+**Keep everything else, and `bubbles-physics.js` in particular** — its name looks like the lab's, but
+`hero-panel.js` imports it for the animated panel on the real login page, so removing it breaks sign-in.
+`hero-panel.js`, `hero-narrative.js` and `bubbles.js` are likewise live code. `portal-sim.js` and
+`hero-prototype.js` really are prototype-only: `hero-panel.js` names both in comments but imports neither.
+
+After deleting, confirm nothing is missing: `grep -rho 'from "\./[^"]*"' *.js | sort -u` must name only
+files that still exist.
+
 ## 7. Mail and DNS at Porkbun
 
 1. Add SPF, DKIM and DMARC records for the chosen mail provider. **Without these, Gmail junks the sign-in
