@@ -64,7 +64,9 @@ see the root README's Secrets section.
 | --- | --- | --- |
 | `server.port` | `8081` | the API's own port |
 | `seekfolio.api.cors-origin` | `http://localhost:8080` | the one origin allowed to read `/api/jobs` cross-origin, GET only |
-| `seekfolio.api.trust-forwarded` | `false` | read the rate-limit client address from `X-Forwarded-For`'s last hop; only safe behind a proxy that sets it itself |
+| `seekfolio.api.trust-forwarded` | `false` | read the rate-limit client address from `X-Forwarded-For`'s last hop; only safe behind **exactly one** proxy that sets it itself. With two proxies in front of the app the last hop is the inner proxy, not the client, so every visitor would share one rate-limit budget — use the two settings below as well |
+| `seekfolio.api.client-address-header` (env `SEEKFOLIO_API_CLIENT_ADDRESS_HEADER`) | *(empty)* | the header the outermost proxy puts the real client address in, believed **only** when the same request carries the secret below in `X-Seekfolio-Proxy-Secret` and the value is an IPv4/IPv6 literal. Empty (the default) switches the whole mechanism off, and the header is then ignored wherever it comes from. The name used by this deployment is `X-Seekfolio-Client-Address` |
+| `seekfolio.api.client-address-secret` (env `SEEKFOLIO_API_CLIENT_ADDRESS_SECRET`) | *(empty, from the environment)* | the secret that proxy must send in `X-Seekfolio-Proxy-Secret`, compared in constant time (`MessageDigest.isEqual`). Empty switches the mechanism off. Never logged, never in an exception message, never returned in a response. Use 32+ random characters (`openssl rand -base64 48`); only the app and that one proxy may hold it, because anyone who learns it can choose their own rate-limit key |
 | `seekfolio.api.cache-max-age` | `PT1M` | longest the cached response body is served before a rebuild is forced even without a new crawl (so a closure made by `ClosureSweep` outside a crawl still surfaces) |
 | `seekfolio.api.rate-limit.burst` / `.requests-per-minute` | `30` / `60` | token bucket on `/api/jobs` and `/api/jobs/{id}`, per client address and, for a signed-in request, also per user id (each its own bucket of this size; a request must have a token in both) |
 | `seekfolio.contacts.enabled` | `false` | master switch for the Hunter proxy; while `false` it answers `503 {"error":"no_key"}` and makes no outbound request — no credit is ever spent |
@@ -93,9 +95,11 @@ see the root README's Secrets section.
 
 | Property | `prod` value | Why |
 | --- | --- | --- |
-| `server.address` | `127.0.0.1` | only the local Caddy can reach the app |
+| `server.port` | `${PORT:8081}` | the usual 8081 on a VPS, which does not set `PORT`; a managed host (Render) names the port in that variable |
+| `server.address` | `${SEEKFOLIO_BIND_ADDRESS:127.0.0.1}` | loopback unless the variable is set, so on the VPS only the local Caddy can reach the app. A managed host that health-checks the container from outside needs `SEEKFOLIO_BIND_ADDRESS=0.0.0.0`, and is then itself the only thing that can route to the container |
 | `server.forward-headers-strategy` | `none` | `X-Forwarded-For` is read by the controller itself (below), not by Tomcat |
-| `seekfolio.api.trust-forwarded` | `true` | the rate-limit key is the **last** `X-Forwarded-For` hop, the one Caddy added; a client-supplied earlier hop is ignored |
+| `seekfolio.api.trust-forwarded` | `true` | the rate-limit key is the **last** `X-Forwarded-For` hop, the one Caddy added; a client-supplied earlier hop is ignored. Correct behind exactly one proxy; behind two, set `client-address-header`/`-secret` too (above) |
+| `seekfolio.api.client-address-header` / `.client-address-secret` | *(empty)* | unset on the VPS, where one Caddy makes the last `X-Forwarded-For` hop the real client. Set both when two proxies are in front of the app — see §2 of `docs/deployment/free-tier-runbook.md` |
 | `seekfolio.api.rate-limit.burst` / `.requests-per-minute` | `20` / `20` | low on purpose |
 | `seekfolio.api.cors-origin` | `${SEEKFOLIO_API_CORS_ORIGIN}` | required, no default: an unset variable, or a value that is not an `https` origin (scheme and host, optional port, no path), stops the start-up with a message naming the variable |
 | `seekfolio.accounts.public-base-url` | `${SEEKFOLIO_PUBLIC_BASE_URL}` | required, no default: an unset variable, or a value that is not an `https` origin, stops the start-up (`accounts.ProdAccountsGuard`); it starts every emailed link |

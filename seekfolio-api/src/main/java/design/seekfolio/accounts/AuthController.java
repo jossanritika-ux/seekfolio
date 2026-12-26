@@ -136,7 +136,8 @@ class AuthController {
     }
 
     private String clientAddress(HttpServletRequest request) {
-        return ClientAddress.of(request, api.trustForwarded());
+        return ClientAddress.of(request, api.trustForwarded(), api.clientAddressHeader(),
+                api.clientAddressSecret());
     }
 
     static ResponseEntity<Map<String, String>> error(HttpStatus status, String code) {

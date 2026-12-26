@@ -80,6 +80,12 @@ class ApplicationDefaultsTest {
         assertThat(resolver.getProperty("seekfolio.api.trust-forwarded"))
                 .as("X-Forwarded-For is spoofable: it is read only when the owner says a proxy sets it")
                 .isEqualTo("false");
+        assertThat(resolver.getProperty("seekfolio.api.client-address-header"))
+                .as("the secret-guarded client address header is off until a deployment configures it")
+                .isEmpty();
+        assertThat(resolver.getProperty("seekfolio.api.client-address-secret"))
+                .as("no default secret: an empty secret switches the guarded header off")
+                .isEmpty();
         assertThat(resolver.getProperty("seekfolio.api.cors-origin")).isEqualTo("http://localhost:8080");
         assertThat(resolver.getProperty("seekfolio.api.rate-limit.burst")).isEqualTo("30");
         assertThat(resolver.getProperty("seekfolio.api.rate-limit.requests-per-minute")).isEqualTo("60");

@@ -120,7 +120,7 @@ class CrawlToApiIT {
 
     private JobApiController apiController() {
         return new JobApiController(jobRepository, crawlStatusRepository,
-                new ApiProperties(null, false, null, null), clock);
+                new ApiProperties(null, false, null, null, null, null), clock);
     }
 
     private JsonNode fetch() throws Exception {

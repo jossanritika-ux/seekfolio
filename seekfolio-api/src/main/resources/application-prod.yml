@@ -1,10 +1,15 @@
-# The `prod` profile (SPRING_PROFILES_ACTIVE=prod): the settings that differ on the VPS, where the only
-# thing in front of the app is the local Caddy. Everything not named here stays as in application.yml.
+# The `prod` profile (SPRING_PROFILES_ACTIVE=prod): the settings that differ from a development run.
+# Its defaults are the VPS, where the only thing in front of the app is the local Caddy; the two
+# variables below adapt the same profile to a managed host (Render), which health-checks the container
+# from outside and names the port itself. Everything not named here stays as in application.yml.
 server:
-  # Only the local Caddy can reach the app.
-  address: 127.0.0.1
-  # Caddy's X-Forwarded-For is read by JobApiController (its last hop) when trust-forwarded is true,
-  # not by Tomcat.
+  # The host assigns the port (Render sets PORT); unset, as on the VPS, it stays the usual 8081.
+  port: ${PORT:8081}
+  # Loopback by default, so on the VPS only the local Caddy can reach the app. A managed host that
+  # health-checks from outside the container needs SEEKFOLIO_BIND_ADDRESS=0.0.0.0, and is then itself
+  # the only thing that can route to the container.
+  address: ${SEEKFOLIO_BIND_ADDRESS:127.0.0.1}
+  # X-Forwarded-For is read by the controllers (its last hop) when trust-forwarded is true, not by Tomcat.
   forward-headers-strategy: none
 
 seekfolio:
@@ -12,6 +17,9 @@ seekfolio:
     # REQUIRED, no default: ProdApiGuard stops the start-up, naming this variable, when it is unset or
     # is not an https origin (for example https://seekfolio.org).
     cors-origin: ${SEEKFOLIO_API_CORS_ORIGIN}
+    # True is right behind exactly ONE proxy, the VPS's Caddy. With more than one proxy in front of the
+    # app, also set SEEKFOLIO_API_CLIENT_ADDRESS_HEADER and _SECRET (application.yml, and section 2 of
+    # docs/deployment/free-tier-runbook.md), or every visitor shares one rate-limit budget.
     trust-forwarded: true
     # Low on purpose: /api/jobs is about 2.2 MB raw / 0.58 MB gzipped for ~295 jobs (bandwidth budget).
     rate-limit:

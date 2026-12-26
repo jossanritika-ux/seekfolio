@@ -188,7 +188,7 @@ class LogHygieneIT {
             crawlService.crawlAll();
 
             JobApiController api = new JobApiController(jobRepository, crawlStatusRepository,
-                    new ApiProperties(null, false, null, null), Clock.systemUTC());
+                    new ApiProperties(null, false, null, null, null, null), Clock.systemUTC());
             String served = new String(api.list(new org.springframework.mock.web.MockHttpServletRequest(), null).getBody());
             String id = jobRepository.findAllOpen().get(0).id();
             String text = new String(api.text(id, new org.springframework.mock.web.MockHttpServletRequest(), null).getBody());
@@ -242,7 +242,7 @@ class LogHygieneIT {
                     "jdbc:postgresql://localhost:1/seekfolio?connectTimeout=1", POSTGRES.getUsername(), DB_PASSWORD));
             Clock clock = Clock.fixed(at, ZoneOffset.UTC);
             JobApiController broken = new JobApiController(new JdbcJobRepository(unreachable, clock),
-                    new JdbcCrawlStatusRepository(unreachable), new ApiProperties(null, false, null, null), clock);
+                    new JdbcCrawlStatusRepository(unreachable), new ApiProperties(null, false, null, null, null, null), clock);
             MockMvc mvc = MockMvcBuilders.standaloneSetup(broken).setControllerAdvice(new ApiErrorAdvice()).build();
             MockHttpServletResponse response = mvc.perform(get("/api/jobs")).andReturn().getResponse();
 
