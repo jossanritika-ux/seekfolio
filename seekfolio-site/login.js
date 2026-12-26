@@ -3,6 +3,7 @@
    the status messages, the "Watch the tour" dialog and the animated hero panel. A visitor who is
    already signed in goes straight to the app. */
 import { startHeroPanel } from "./hero-panel.js";
+import { isDemo } from "./demo.js";
 import { UNAVAILABLE_FLAG } from "./signed-out.js";
 
 const $ = (id) => document.getElementById(id);
@@ -18,6 +19,11 @@ function show(text, kind) {
 // so rather than looking broken. It names no cause on purpose: from here an exhausted free-tier quota, an
 // outage and a restart look alike, and the page must not claim to know which. Wording the owner's, 2026-12-25.
 const API_DOWN = "Sign-in is unavailable right now. Please try again later — your saved jobs and applications are safe.";
+
+// The free server sleeps when nobody is using it, and the first request then waits while it starts. After a few
+// seconds without an answer the page says so; after much longer it gives up and shows the notice above.
+const API_WAKING = "Waking up the server. This can take up to a minute.";
+const WAKING_AFTER_MS = 5000, GIVE_UP_AFTER_MS = 90000;
 
 const LOGIN_FLAGS = {
   failed: "Sign-in did not work, try again.",
@@ -43,6 +49,13 @@ function apiIsDown() {
   signInEnabled(false);
 }
 
+// Still no answer: sign-in cannot work yet, so the controls are off until the check above comes back.
+function apiIsWaking() {
+  apiDown = true;
+  show(API_WAKING);
+  signInEnabled(false);
+}
+
 // A later check answered, so the API is back: clear the notice and let the visitor sign in again.
 function apiIsUp() {
   if (!apiDown) return;
@@ -50,6 +63,8 @@ function apiIsUp() {
   status.hidden = true;
   status.textContent = "";
   signInEnabled(true);
+  const flag = new URLSearchParams(location.search).get("login");
+  if (flag !== UNAVAILABLE_FLAG && LOGIN_FLAGS[flag]) show(LOGIN_FLAGS[flag], "error");
 }
 
 function wireEmail() {
@@ -118,8 +133,22 @@ function wireTour() {
 
 async function init() {
   const flag = new URLSearchParams(location.search).get("login");
-  if (flag === UNAVAILABLE_FLAG) apiIsDown(); // the app already found the API down and sent the visitor here
+  const preview = new URLSearchParams(location.search).has("preview");
+  // The app got no good answer and sent the visitor here. Most often the server is only waking, and the check
+  // below settles which it is.
+  if (flag === UNAVAILABLE_FLAG) preview ? apiIsDown() : apiIsWaking();
   else if (flag && LOGIN_FLAGS[flag]) show(LOGIN_FLAGS[flag], "error");
+
+  if (isDemo()) {
+    const note = document.createElement("p");
+    note.className = "t-body-14 banner";
+    note.textContent = "Portfolio demo: jobs are invented, and some features only simulate what they would do.";
+    $("google-btn").before(note);
+    // The page's own headline describes reading real postings, which the demo does not do.
+    document.querySelector(".eyebrow.brand").textContent = "Portfolio demo";
+    document.querySelector(".hero-title").textContent = "See how SeekFolio matches roles to your work";
+    document.querySelector(".hero-sub").textContent = "Try the app with sample job postings: set your fit rules, browse matches and track applications.";
+  }
 
   wireEmail();
   wireGoogle();
@@ -130,15 +159,17 @@ async function init() {
   // Already signed in: go to the app. A plain check of the existing cookie, so this page never runs the
   // local dev sign-in (that would sign you in and bounce you away before you could see the page).
   // `?preview=1` stays on the page even when signed in, to look at the design.
-  if (new URLSearchParams(location.search).has("preview")) return;
+  if (preview) return;
+  const slow = setTimeout(apiIsWaking, WAKING_AFTER_MS);
   try {
-    const r = await fetch("/api/me", { credentials: "same-origin", referrerPolicy: "no-referrer" });
+    const r = await fetch("/api/me", { credentials: "same-origin", referrerPolicy: "no-referrer", signal: AbortSignal.timeout(GIVE_UP_AFTER_MS) });
     if (r.ok) location.replace("/");
     // A 5xx is the API itself; a 401 is the ordinary signed-out visitor and any other 4xx is not an outage,
     // so both leave the page exactly as it was.
     else if (r.status >= 500) apiIsDown();
     else apiIsUp();
   } catch { apiIsDown(); /* no answer at all: say so, rather than leave a silent dead end */ }
+  finally { clearTimeout(slow); }
 }
 
 init();

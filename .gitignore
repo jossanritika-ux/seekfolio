@@ -37,3 +37,7 @@ tools/out/
 
 # local database dumps (contain job data; never committed)
 db-backups/
+
+# Cloudflare Pages upload copy and wrangler state
+/dist/
+.wrangler/

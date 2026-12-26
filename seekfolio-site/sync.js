@@ -24,12 +24,13 @@ export function createSync({ api, session, devEmail, delay = 1000, timers = { se
   let email = null;       // the signed-in account's email, once read (never the dev user's)
   let last = null;        // JSON of the rules the server holds, or was last asked to hold
   let timer = null, tries = 0, pending = null;
+  let down = false;         // the sign-in check got no answer, or a server error
 
   // Reads who is signed in and what the server holds. Resolves to the saved rules when they are confirmed (so the
   // page can show them on a new browser), otherwise null.
   async function init() {
     let me;
-    try { me = await session.load(); } catch { return null; }
+    try { me = await session.load(); } catch (e) { down = !e?.status || e.status >= 500; return null; }
     if (!me || me.email === devEmail) { status = "exempt"; return null; }
     if (typeof me.email !== "string") return null; // not the account endpoint's answer
     email = me.email;
@@ -76,7 +77,7 @@ export function createSync({ api, session, devEmail, delay = 1000, timers = { se
     if (JSON.stringify(fitPayload(S)) !== last) pushFitRules(S);
   }
 
-  return { init, adopt, pushFitRules, watch, required: () => status === "needs", status: () => status,
+  return { init, adopt, pushFitRules, watch, down: () => down, required: () => status === "needs", status: () => status,
     // A signed-in account that is not the dev user: the page shows its own (empty) data, never the sample person.
     real: () => email !== null && status !== "exempt", email: () => email };
 }
