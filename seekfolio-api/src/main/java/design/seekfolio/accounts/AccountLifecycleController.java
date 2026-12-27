@@ -59,7 +59,7 @@ class AccountLifecycleController {
         if (row == null) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).cacheControl(CacheControl.noStore()).build();
         }
-        // The same document GET /api/me/state serves (profile, fitRules, saved, applications), plus the rest.
+        // The same document GET /api/me/state serves (profile, resume, fitRules, saved, applications), plus the rest.
         ObjectNode out = state.state(user.id());
         ObjectNode account = out.putObject("account");
         account.put("email", row.email());

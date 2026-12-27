@@ -34,6 +34,34 @@ class JdbcStateRepository implements StateRepository {
             ON CONFLICT (user_id) DO UPDATE SET data = EXCLUDED.data, updated_at = EXCLUDED.updated_at
             """;
 
+    private static final String FIND_RESUME = "SELECT data::text AS data, updated_at FROM resumes WHERE user_id = :userId";
+
+    private static final String UPSERT_RESUME = """
+            INSERT INTO resumes (user_id, data, updated_at) VALUES (:userId, CAST(:data AS jsonb), :now)
+            ON CONFLICT (user_id) DO UPDATE SET data = EXCLUDED.data, updated_at = EXCLUDED.updated_at
+            """;
+
+    private static final String DELETE_RESUME = "DELETE FROM resumes WHERE user_id = :userId";
+
+    private static final String CONSENTS = """
+            SELECT purpose, policy_version, granted_at, withdrawn_at FROM consents WHERE user_id = :userId ORDER BY purpose
+            """;
+
+    private static final String ACTIVE_CONSENT = """
+            SELECT count(*) FROM consents WHERE user_id = :userId AND purpose = :purpose AND withdrawn_at IS NULL
+            """;
+
+    private static final String GRANT_CONSENT = """
+            INSERT INTO consents (user_id, purpose, policy_version, granted_at, withdrawn_at)
+            VALUES (:userId, :purpose, :policyVersion, :now, NULL)
+            ON CONFLICT (user_id, purpose) DO UPDATE SET policy_version = EXCLUDED.policy_version,
+                granted_at = EXCLUDED.granted_at, withdrawn_at = NULL
+            """;
+
+    private static final String WITHDRAW_CONSENT = """
+            UPDATE consents SET withdrawn_at = :now WHERE user_id = :userId AND purpose = :purpose AND withdrawn_at IS NULL
+            """;
+
     private static final String FIND_FIT_RULES = "SELECT version, data::text AS data, confirmed FROM fit_rules WHERE user_id = :userId";
 
     private static final String UPSERT_FIT_RULES = """
@@ -109,6 +137,74 @@ class JdbcStateRepository implements StateRepository {
             jdbc.update(UPSERT_PROFILE, user(user).addValue("data", json).addValue("now", utc(now)));
         } catch (DataAccessException e) {
             throw failure("profile write failed", e);
+        }
+    }
+
+    @Override
+    public Optional<StoredResume> findResume(UserId user) {
+        try {
+            return jdbc.query(FIND_RESUME, user(user), (rs, row) -> new StoredResume(rs.getString("data"),
+                    rs.getObject("updated_at", OffsetDateTime.class).toInstant())).stream().findFirst();
+        } catch (DataAccessException e) {
+            throw failure("resume read failed", e);
+        }
+    }
+
+    @Override
+    public void upsertResume(UserId user, String json, Instant now) {
+        try {
+            jdbc.update(UPSERT_RESUME, user(user).addValue("data", json).addValue("now", utc(now)));
+        } catch (DataAccessException e) {
+            throw failure("resume write failed", e);
+        }
+    }
+
+    @Override
+    public void deleteResume(UserId user) {
+        try {
+            jdbc.update(DELETE_RESUME, user(user));
+        } catch (DataAccessException e) {
+            throw failure("resume delete failed", e);
+        }
+    }
+
+    @Override
+    public List<Consent> consents(UserId user) {
+        try {
+            return jdbc.query(CONSENTS, user(user), (rs, row) -> new Consent(rs.getString("purpose"),
+                    rs.getString("policy_version"), rs.getObject("granted_at", OffsetDateTime.class).toInstant(),
+                    rs.getObject("withdrawn_at", OffsetDateTime.class) == null ? null
+                            : rs.getObject("withdrawn_at", OffsetDateTime.class).toInstant()));
+        } catch (DataAccessException e) {
+            throw failure("consents read failed", e);
+        }
+    }
+
+    @Override
+    public boolean hasActiveConsent(UserId user, String purpose) {
+        try {
+            return jdbc.queryForObject(ACTIVE_CONSENT, user(user).addValue("purpose", purpose), Integer.class) > 0;
+        } catch (DataAccessException e) {
+            throw failure("consent read failed", e);
+        }
+    }
+
+    @Override
+    public void grantConsent(UserId user, String purpose, String policyVersion, Instant now) {
+        try {
+            jdbc.update(GRANT_CONSENT, user(user).addValue("purpose", purpose)
+                    .addValue("policyVersion", policyVersion).addValue("now", utc(now)));
+        } catch (DataAccessException e) {
+            throw failure("consent write failed", e);
+        }
+    }
+
+    @Override
+    public void withdrawConsent(UserId user, String purpose, Instant now) {
+        try {
+            jdbc.update(WITHDRAW_CONSENT, user(user).addValue("purpose", purpose).addValue("now", utc(now)));
+        } catch (DataAccessException e) {
+            throw failure("consent write failed", e);
         }
     }
 

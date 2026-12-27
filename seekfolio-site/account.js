@@ -1,10 +1,11 @@
-// What the signed-in account adds to the app: job alerts, saved searches, download and delete, sign out
+// What the signed-in account adds to the app: job alerts, saved searches, download and delete, your resume, sign out
 // (all in Profile > Settings), the "Save this search" button on Jobs, and the offer to copy this browser's
 // old saved data into the account (a banner on Today). Same-origin calls only, through api.js; every
 // user-provided string (an email, a search name) goes through `esc` before it is rendered.
 import { api } from "./api.js";
 import { session } from "./session.js";
 import { countryName } from "./job-fields.js";
+import { consentOn } from "./consent.js";
 
 const FREQUENCIES = [["AFTER_CRAWL", "After each update"], ["DAILY", "Daily"], ["WEEKLY", "Weekly"], ["OFF", "Off"]];
 const WORK_MODES = { "Remote only": "remote", Hybrid: "hybrid", "On-site": "onsite" };
@@ -47,7 +48,8 @@ const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 // `h` is what the page hands in: esc, btn, render, toast, download, navigate, and the live state and ui objects.
 export function createAccount(h) {
-  const { esc, btn } = h;
+  const { esc, btn, check } = h;
+  const notice = { age: false, terms: false, busy: false, error: false }; // the update notice's boxes
   const acct = { me: null, searches: null, loading: false, failed: false, alertError: "", busy: false };
   const banner = { state: "unknown", error: false, message: "" }; // unknown, checking, none, offer, copying, done, hidden
 
@@ -79,10 +81,52 @@ export function createAccount(h) {
       <div class="row" style="margin-top:16px">${btn("Download my data", { a: "acctexport" })}${btn("Delete my account", { a: "acctdelask", cls: "ghost u" })}</div>
       <p class="t-caption-12" style="margin-top:12px">Your rights and what we store: <a class="link" href="/privacy.html">Privacy Policy</a> · <a class="link" href="/terms.html">Terms</a></p>`);
     const out = panel("Sign out", `<div class="row between" style="margin-top:8px;gap:24px"><p class="t-body-14 muted">Signed in as ${esc(acct.me.email)}.</p>${btn("Sign out", { a: "signout" })}</div>`);
-    return alerts + searches + data + out;
+    return alerts + searches + (h.sync.real() ? resumePanel() + consentsPanel() : "") + data + out;
   }
 
-  const leave = () => { session.reset(); h.navigate("/login.html"); };
+  // The two things that are asked, as they stand. Withdrawing the resume consent is the Delete resume action above.
+  function consentsPanel() {
+    if (!h.sync.consentKnown()) return "";
+    const day = (c) => esc(String(c.grantedAt || "").slice(0, 10));
+    const terms = h.sync.consent("terms"), resume = h.sync.consent("resume_storage");
+    return panel("Your consents", `<div class="row between" style="${rowStyle};margin-top:8px;gap:16px"><span class="t-body-14">Terms and Privacy Notice</span><span class="t-body-14 muted">${consentOn(terms) ? `Accepted on ${day(terms)}` : "Not accepted"}</span></div>
+      <div class="row between" style="${rowStyle};gap:16px"><span class="t-body-14">Resume storage</span><span class="t-body-14 muted">${consentOn(resume) ? `On since ${day(resume)}` : "Off"}</span></div>
+      <p class="t-body-14 muted" style="margin-top:8px">Deleting your resume also withdraws your consent to store it.</p>`);
+  }
+
+  // Shown, and not closable, to a signed-in account whose Terms and Privacy Notice agreement is missing or older
+  // than the current version. Until it is accepted the page behind it cannot be used; the person can still sign out
+  // or delete the account from here. An account with no record at all also confirms being 18 or older.
+  function termsNotice() {
+    if (!h.sync.needsTerms() || h.ui().modal) return "";
+    const first = !h.sync.consent("terms");
+    const ready = notice.terms && (!first || notice.age);
+    return `<div class="scrim"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="terms-notice-title" data-stop>
+      <h2 class="t-heading-20" id="terms-notice-title">Privacy Notice and Terms</h2>
+      <p class="t-body-15 muted" style="margin-top:12px">We updated our Privacy Notice and Terms. Your resume text is now stored on your account if you add one. Review and accept to keep using SeekFolio.</p>
+      <p class="t-body-14" style="margin-top:12px"><a class="link" href="/privacy.html" target="_blank" rel="noopener">Privacy Notice</a> · <a class="link" href="/terms.html" target="_blank" rel="noopener">Terms</a></p>
+      <div style="margin-top:12px">${first ? check(notice.age, "I am 18 or older", "noticeage", "") : ""}${check(notice.terms, "I agree to the Terms and have read the Privacy Notice", "noticeterms", "")}</div>
+      ${notice.error ? `<p class="t-body-14" style="margin-top:8px" role="alert">Couldn’t save that. Try again.</p>` : ""}
+      <div class="row wrap-row" style="margin-top:24px;gap:8px">${btn("Accept", { a: "noticeaccept", cls: "primary", dis: !ready || notice.busy })}${btn("Sign out", { a: "signout", cls: "ghost" })}${btn("Delete my account", { a: "acctdelask", cls: "ghost u" })}</div></div></div>`;
+  }
+
+  // Leaving drops this person's profile and resume from the page and from the saved copy in this browser.
+  const leave = () => {
+    const onb = h.S().onb;
+    Object.assign(onb, { file: false, resumeLines: null, profile: { name: "", title: "", loc: "", years: "", site: "", email: "" }, skills: [] });
+    session.clearOnboarding(); session.reset(); h.navigate("/login.html");
+  };
+
+  function resumePanel() {
+    const { file, resumeLines: lines, err } = h.S().onb;
+    const has = Array.isArray(lines) && lines.length && file && file !== "typed";
+    const body = has
+      ? `<p class="t-body-15-m" style="margin-top:8px">${esc(file)} · ${plural(lines.length, "line")}</p><div class="t-body-14 muted" style="margin-top:4px">${lines.slice(0, 3).map((l) => `<div>${esc(String(l).slice(0, 120))}</div>`).join("")}</div>`
+      : `<p class="t-body-14 muted" style="margin-top:8px">You have not added a resume yet.</p>`;
+    return panel("Your resume", `${body}<p class="t-body-14 muted" style="margin-top:8px">Stored on your account so it is here when you sign in. Delete it any time.</p>
+      ${h.ui().reading ? `<p class="t-body-14 muted" style="margin-top:8px" role="status">Reading your resume…</p>` : ""}${h.ui().note ? `<p class="t-body-14" style="margin-top:8px" role="status">${esc(h.ui().note)}</p>` : ""}${err ? `<p class="t-body-14" style="margin-top:8px" role="alert">${esc(err)}</p>` : ""}
+      <div class="row" style="margin-top:16px">${h.resumePick(has ? "Replace" : "Upload resume", has ? "" : "primary")}${has ? btn("Delete", { a: "resumedelask", cls: "ghost u" }) : ""}</div>`);
+  }
 
   // Jobs page: the button, disabled until at least one filter is set.
   function saveSearchButton() {
@@ -137,6 +181,15 @@ export function createAccount(h) {
       h.ui().modal = { type: "confirm", title: "Delete my account?", body: "This deletes your account, saved jobs, applications and saved searches, and signs you out. Data is removed after 7 days. It can’t be undone.", ok: "Delete my account", act: "acctdelete", id: "" };
       h.render();
     },
+    resumedelask: () => {
+      h.ui().modal = { type: "confirm", title: "Delete my resume?", body: "This removes the resume text stored on your account. Deleting your resume also withdraws your consent to store it. You can upload a new one any time.", ok: "Delete my resume", act: "resumedelete", id: "" };
+      h.render();
+    },
+    resumedelete: () => {
+      h.ui().modal = null; h.ui().fromServer = false; h.ui().note = ""; h.ui().resumeTick = false;
+      Object.assign(h.S().onb, { file: false, resumeLines: null });
+      h.sync.deleteResume(); h.toast("Resume deleted.");
+    },
     acctdelete: async () => {
       h.ui().modal = null;
       try { await api.send("DELETE", "/api/me"); leave(); }
@@ -145,6 +198,14 @@ export function createAccount(h) {
     signout: async () => {
       try { await api.send("POST", "/api/auth/logout"); leave(); }
       catch { h.toast("Couldn’t sign out. Try again."); }
+    },
+    noticeage: () => { notice.age = !notice.age; h.render(); },
+    noticeterms: () => { notice.terms = !notice.terms; h.render(); },
+    noticeaccept: async () => {
+      if (notice.busy) return;
+      notice.busy = true; notice.error = false; h.render();
+      try { await h.sync.grant("terms"); } catch { notice.error = true; }
+      notice.busy = false; h.render();
     },
     importno: () => { banner.state = "hidden"; h.render(); },
     importyes: async () => {
@@ -161,5 +222,5 @@ export function createAccount(h) {
     },
   };
 
-  return { settingsBlocks, saveSearchButton, importBanner, actions };
+  return { settingsBlocks, saveSearchButton, importBanner, termsNotice, actions };
 }

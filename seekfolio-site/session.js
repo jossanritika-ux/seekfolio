@@ -76,6 +76,16 @@ export function createSession({ storage = globalThis.localStorage, onSignedOut =
     };
   }
 
+  // Sign-out: this browser keeps no one's onboarding profile or resume. Only those fields go; saved jobs and the
+  // rest stay, because the copy offer above reads them.
+  function clearOnboarding() {
+    let S;
+    try { S = JSON.parse(storage.getItem(LEGACY_KEY) || "null"); } catch { return; }
+    if (!S || typeof S !== "object" || !S.onb || typeof S.onb !== "object") return;
+    S.onb = { ...S.onb, file: false, resumeLines: null, profile: { name: "", title: "", loc: "", years: "", site: "", email: "" }, skills: [] };
+    try { storage.setItem(LEGACY_KEY, JSON.stringify(S)); } catch { /* storage full or off: nothing more to remove */ }
+  }
+
   // Whether there is something to offer: saved jobs or applications that were not copied yet. The profile and the
   // fit rules alone do not count, because an untouched browser holds the sample ones.
   async function hasLocalState() {
@@ -105,7 +115,11 @@ export function createSession({ storage = globalThis.localStorage, onSignedOut =
     const data = legacyState();
     if (!data) return { status: "nothing" };
     if (!(await consent())) return { status: "declined" };
-    await api.send("PUT", "/api/me/state/profile", data.profile);
+    // A blank local profile (what sign-out leaves) must not replace the one the account already holds.
+    const p = data.profile;
+    if ([p.name, p.title, p.years, p.email, p.site, p.location].some((v) => v !== undefined && v !== "") || p.skills?.length) {
+      await api.send("PUT", "/api/me/state/profile", p);
+    }
     await api.send("PUT", "/api/me/state/fit-rules", data.fitRules);
     const saved = await each(data.saved, (id) => api.send("POST", "/api/me/saved/" + encodeURIComponent(id)));
     const apps = await each(data.applications, (a) => api.send("POST", "/api/me/applications", a));
@@ -113,7 +127,7 @@ export function createSession({ storage = globalThis.localStorage, onSignedOut =
     return { status: "imported", saved: saved.sent, applications: apps.sent, skipped: saved.skipped + apps.skipped };
   }
 
-  return { load, csrf, reset, hasLocalState, importLocalState, onSignedOut: signedOut, setSignedOutHandler: (f) => { handler = f; }, onApiUnavailable: apiUnavailable, setApiUnavailableHandler: (f) => { unavailableHandler = f; }, bind: (a) => { api = a; } };
+  return { load, csrf, reset, clearOnboarding, hasLocalState, importLocalState, onSignedOut: signedOut, setSignedOutHandler: (f) => { handler = f; }, onApiUnavailable: apiUnavailable, setApiUnavailableHandler: (f) => { unavailableHandler = f; }, bind: (a) => { api = a; } };
 }
 
 export const session = createSession();

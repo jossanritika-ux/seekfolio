@@ -80,6 +80,15 @@ test("import trims what the server's rules would refuse and counts what it leave
   assert.deepEqual(out, { status: "imported", saved: 1, applications: 3, skipped: 1 }, "the refused saved job is counted, not fatal");
 });
 
+test("import never sends a blank local profile, so it cannot replace the account's stored one", async () => {
+  const blank = { name: "", title: "", loc: "", years: "", site: "", email: "" };
+  const { session, calls } = setup(storageWith({ ...LEGACY, onb: { profile: blank, skills: [] } }));
+  const out = await session.importLocalState(async () => true);
+  assert.equal(out.status, "imported");
+  assert.equal(calls.some((c) => c.path === "/api/me/state/profile"), false);
+  assert.equal(calls.some((c) => c.path === "/api/me/state/fit-rules"), true, "the rest is still copied");
+});
+
 test("import stops, and can be tried again, when the server fails", async () => {
   const storage = storageWith(LEGACY);
   const { session } = setup(storage, (path) => (path === "/api/me/state/fit-rules" ? 500 : null));

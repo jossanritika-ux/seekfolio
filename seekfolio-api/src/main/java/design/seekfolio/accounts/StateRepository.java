@@ -6,7 +6,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 /**
- * Everything a user keeps: profile, fit rules, saved jobs, applications. Every method takes the
+ * Everything a user keeps: profile, resume, fit rules, saved jobs, applications. Every method takes the
  * signed-in user's id and touches only that user's rows; an id that belongs to someone else behaves
  * exactly like an id that does not exist.
  */
@@ -30,6 +30,31 @@ interface StateRepository {
     Optional<String> findProfile(UserId user);
 
     void upsertProfile(UserId user, String json, Instant now);
+
+    /** The stored resume as JSON text and when it was stored. */
+    record StoredResume(String json, Instant updatedAt) {
+    }
+
+    Optional<StoredResume> findResume(UserId user);
+
+    /** What the user agreed to for one purpose; {@code withdrawnAt} is {@code null} while it stands. */
+    record Consent(String purpose, String policyVersion, Instant grantedAt, Instant withdrawnAt) {
+    }
+
+    List<Consent> consents(UserId user);
+
+    boolean hasActiveConsent(UserId user, String purpose);
+
+    /** Records (or renews) the consent: granted now, not withdrawn. */
+    void grantConsent(UserId user, String purpose, String policyVersion, Instant now);
+
+    /** Records the withdrawal of a consent that stands; one that is not there, or already withdrawn, is left as it is. */
+    void withdrawConsent(UserId user, String purpose, Instant now);
+
+    void upsertResume(UserId user, String json, Instant now);
+
+    /** Removes the user's resume; one that is not there is not an error. */
+    void deleteResume(UserId user);
 
     Optional<FitRules> findFitRules(UserId user);
 

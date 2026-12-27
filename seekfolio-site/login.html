@@ -77,6 +77,10 @@
     .auth-msg { color: var(--text-primary); }
     .auth-msg[hidden] { display: none; }
     .auth-legal { color: var(--text-secondary); }
+    /* Two unticked boxes above the sign-in controls: both must be ticked before either works. */
+    .auth-consent { display: grid; gap: var(--space-8); }
+    .auth-check { display: flex; align-items: flex-start; gap: var(--space-12); cursor: pointer; }
+    .auth-check input { flex: none; width: 20px; height: 20px; margin: 2px 0 0; }
 
     /* The still is mounted in a card: --surface-card pad around it reads as a
        deliberate frame, where a hairline on --surface-subtle nearly vanished
@@ -379,6 +383,10 @@
 
         <div class="hero-auth">
           <h2 class="t-heading-20">Sign in, or create an account</h2>
+          <div class="auth-consent t-body-14" id="auth-consent">
+            <label class="auth-check" for="age-ok"><input type="checkbox" id="age-ok"><span>I am 18 or older</span></label>
+            <label class="auth-check" for="terms-ok"><input type="checkbox" id="terms-ok"><span>I agree to the <a class="link" href="/terms.html" target="_blank" rel="noopener">Terms</a> and have read the <a class="link" href="/privacy.html" target="_blank" rel="noopener">Privacy Notice</a></span></label>
+          </div>
           <a class="btn btn-auth google" id="google-btn" href="/api/auth/google">
             <img src="assets/google-g.svg" alt="">Continue with Google
           </a>
@@ -394,7 +402,7 @@
           </form>
           <p class="t-body-14 banner auth-msg" id="auth-status" role="status" aria-live="polite" hidden></p>
           <p class="t-body-14 muted">New here? Continuing with Google or email creates your account.</p>
-          <p class="t-caption-12 auth-legal">By continuing you agree to the <a class="link" href="/terms.html">Terms</a> and <a class="link" href="/privacy.html">Privacy Policy</a>.</p>
+          <p class="t-caption-12 auth-legal">Tick both boxes to sign in.</p>
         </div>
       </div>
 

@@ -45,6 +45,12 @@ abstract class StateIntegrationTest extends AccountsIntegrationTest {
         return from(delete(path)).cookie(caller.cookie()).header(CsrfHeaderFilter.HEADER, caller.csrf());
     }
 
+    /** Records the caller's consent for a purpose at the current policy version, as the site does. */
+    protected void consent(Caller caller, String purpose) throws Exception {
+        mvc.perform(putAs(caller, "/api/me/state/consent/" + purpose, "{\"policyVersion\":\"2026-12-27\"}"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isNoContent());
+    }
+
     /** The id of the application a {@code POST /api/me/applications} answer describes. */
     protected static String idOf(MvcResult created) throws Exception {
         return JsonPath.read(created.getResponse().getContentAsString(), "$.id");

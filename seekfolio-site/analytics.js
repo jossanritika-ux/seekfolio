@@ -11,6 +11,9 @@
 //   2. Nothing from Microsoft runs before consent. The tag is fetched by creating a <script src=...>
 //      rather than by pasting Microsoft's inline snippet, which would need script-src 'unsafe-inline'.
 //   3. A refusal is remembered, so the banner is asked once and never again.
+//   4. A Global Privacy Control signal (navigator.globalPrivacyControl === true) is a refusal: no banner, no tag,
+//      even over an earlier "Allow", because GPC is an opt-out. It writes nothing, so the stored choice is
+//      neither changed nor lost: with GPC off again, that choice applies as before.
 //
 // Masking: Clarity masks every input field's value in all three of its masking modes and says that
 // this cannot be customized, so the sign-in email should never reach a recording. The form also
@@ -85,6 +88,7 @@ function showBanner(projectId) {
 // Exported so the tests can drive it with a real-looking id; the page path below calls it with none.
 export function startAnalytics(projectId = CLARITY_PROJECT_ID) {
   if (!projectId || projectId === PLACEHOLDER_ID) return "off";
+  if (globalThis.window?.navigator?.globalPrivacyControl === true) return REFUSED;
   const choice = readChoice();
   if (choice === GRANTED) { loadClarity(projectId); return GRANTED; }
   if (choice === REFUSED) return REFUSED;

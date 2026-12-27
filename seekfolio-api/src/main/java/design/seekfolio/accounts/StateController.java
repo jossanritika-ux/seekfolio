@@ -24,7 +24,8 @@ import org.springframework.web.bind.annotation.RestController;
 
 /**
  * What a signed-in user keeps: {@code GET /api/me/state}, {@code PUT /api/me/state/profile},
- * {@code PUT /api/me/state/fit-rules}, saved jobs under {@code /api/me/saved/{jobId}} and applications
+ * {@code PUT}/{@code DELETE /api/me/state/resume} (a PUT needs an active {@code resume_storage} consent, else
+ * {@code 403 consent_required}), {@code PUT}/{@code DELETE /api/me/state/consent/{purpose}}, {@code PUT /api/me/state/fit-rules}, saved jobs under {@code /api/me/saved/{jobId}} and applications
  * under {@code /api/me/applications}. The user is always the session's; no request names one.
  * An id of something that is not the caller's answers {@code 404 {"error":"not_found"}}, the same as
  * an id that does not exist, never 403. The CSRF header on every change is enforced by
@@ -56,6 +57,34 @@ class StateController {
             throws IOException {
         StateValidator validator = state.validator();
         return json(HttpStatus.OK, state.saveProfile(user.id(), validator.profile(validator.readBody(request.getInputStream()))));
+    }
+
+    @PutMapping("/state/resume")
+    ResponseEntity<JsonNode> putResume(@AuthenticationPrincipal AuthenticatedUser user, HttpServletRequest request)
+            throws IOException {
+        StateValidator validator = state.validator();
+        return json(HttpStatus.OK, state.saveResume(user.id(), validator.resume(validator.readBody(request.getInputStream()))));
+    }
+
+    @DeleteMapping("/state/resume")
+    ResponseEntity<Void> deleteResume(@AuthenticationPrincipal AuthenticatedUser user) {
+        state.deleteResume(user.id());
+        return ResponseEntity.noContent().cacheControl(CacheControl.noStore()).build();
+    }
+
+    @PutMapping("/state/consent/{purpose}")
+    ResponseEntity<Void> putConsent(@AuthenticationPrincipal AuthenticatedUser user, @PathVariable String purpose,
+            HttpServletRequest request) throws IOException {
+        StateValidator validator = state.validator();
+        String policyVersion = validator.policyVersion(validator.readBody(request.getInputStream()));
+        state.grantConsent(user.id(), validator.consentPurpose(purpose), policyVersion);
+        return ResponseEntity.noContent().cacheControl(CacheControl.noStore()).build();
+    }
+
+    @DeleteMapping("/state/consent/{purpose}")
+    ResponseEntity<Void> deleteConsent(@AuthenticationPrincipal AuthenticatedUser user, @PathVariable String purpose) {
+        state.withdrawConsent(user.id(), state.validator().consentPurpose(purpose));
+        return ResponseEntity.noContent().cacheControl(CacheControl.noStore()).build();
     }
 
     @PutMapping("/state/fit-rules")

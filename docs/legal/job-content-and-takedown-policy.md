@@ -1,11 +1,11 @@
 # Job content and takedown policy
 
-**Effective date:** 2026-12-26 **Contact:** privacy@seekfolio.org
+**Effective date:** 2026-12-27 **Contact:** privacy@seekfolio.org
 
 ## What is shown on this site
 
 SeekFolio shows job postings that employers publish on the public application systems they use (Greenhouse,
-Ashby, Lever and similar). They are collected from time to time, not continuously.
+Ashby, Lever, Workday and similar). They are collected from time to time, not continuously.
 
 ## How listings are collected
 
@@ -31,7 +31,8 @@ I aim to act within **2 business days** and will confirm by reply. A company ask
 
 ## Accuracy
 
-Listings are copied automatically and may be wrong or out of date. Always confirm on the employer's own site.
+Listings are copied automatically and may be wrong, out of date or already closed. Always confirm on the employer's
+own site, and apply there: SeekFolio does not apply for you and has no relationship with employers.
 
 ## Personal data inside listings
 
