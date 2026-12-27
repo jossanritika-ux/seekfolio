@@ -151,6 +151,25 @@ class StateValidatorTest {
     }
 
     @Test
+    void aConsentNamesAKnownPurposeAndAShortPolicyVersion() {
+        assertThat(validator.consentPurpose("terms")).isEqualTo("terms");
+        assertThat(validator.consentPurpose("resume_storage")).isEqualTo("resume_storage");
+        for (String bad : new String[] {"", "Terms", "marketing", "terms ", "../terms", "resume-storage"}) {
+            assertRejected(() -> validator.consentPurpose(bad), "invalid", 400);
+        }
+        assertRejected(() -> validator.consentPurpose(null), "invalid", 400);
+
+        assertThat(validator.policyVersion(bytes("{\"policyVersion\":\"2026-12-27\"}"))).isEqualTo("2026-12-27");
+        assertThat(validator.policyVersion(bytes("{\"policyVersion\":\"" + "v".repeat(32) + "\"}"))).hasSize(32);
+        for (String bad : new String[] {"{}", "[]", "{\"policyVersion\":null}", "{\"policyVersion\":20261227}",
+                "{\"policyVersion\":\"\"}", "{\"policyVersion\":\"" + "v".repeat(33) + "\"}",
+                "{\"policyVersion\":\"a b\"}", "{\"policyVersion\":\"a/b\"}", "{\"policyVersion\":\"a\\u0000\"}",
+                "{\"policyVersion\":\"2026-12-27\",\"purpose\":\"terms\"}"}) {
+            assertRejected(() -> validator.policyVersion(bytes(bad)), "invalid", 400);
+        }
+    }
+
+    @Test
     void aStringOver2000CharactersIsRefusedWhereverItSits() {
         String ok = "x".repeat(2_000);
         String long_ = "x".repeat(2_001);

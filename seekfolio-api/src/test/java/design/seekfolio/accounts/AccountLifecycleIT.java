@@ -25,7 +25,7 @@ class AccountLifecycleIT extends StateIntegrationTest {
 
     /** Every table that holds something of one user; the purge must leave none of it. */
     private static final List<String> USER_TABLES = List.of("user_identities", "sessions", "profiles", "resumes", "fit_rules",
-            "saved_jobs", "applications", "saved_searches", "alert_log");
+            "saved_jobs", "applications", "saved_searches", "alert_log", "consents");
 
     @Autowired
     private AccountPurgeService purge;
@@ -36,6 +36,8 @@ class AccountLifecycleIT extends StateIntegrationTest {
     /** Fills every table for the caller's user and returns the user's id. */
     private UUID fill(Caller caller, String email, String tag) throws Exception {
         mvc.perform(putAs(caller, "/api/me/state/profile", "{\"name\":\"" + tag + "\"}")).andExpect(status().isOk());
+        consent(caller, "terms");
+        consent(caller, "resume_storage");
         mvc.perform(putAs(caller, "/api/me/state/resume", "{\"lines\":[\"" + tag + " line\"],\"fileName\":\"" + tag + ".pdf\"}")).andExpect(status().isOk());
         mvc.perform(putAs(caller, "/api/me/state/fit-rules", "{\"version\":2,\"titles\":[\"" + tag + "\"]}")).andExpect(status().isOk());
         mvc.perform(postAs(caller, "/api/me/saved/job-" + tag)).andExpect(status().isNoContent());
@@ -98,6 +100,8 @@ class AccountLifecycleIT extends StateIntegrationTest {
                 .andExpect(jsonPath("$.resume.lines[0]").value("annsecret line"))
                 .andExpect(jsonPath("$.resume.fileName").value("annsecret.pdf"))
                 .andExpect(jsonPath("$.fitRules.titles[0]").value("annsecret"))
+                .andExpect(jsonPath("$.consents.terms.policyVersion").value("2026-12-27"))
+                .andExpect(jsonPath("$.consents.resume_storage.withdrawnAt").value((Object) null))
                 .andExpect(jsonPath("$.saved.length()").value(1))
                 .andExpect(jsonPath("$.saved[0]").value("job-annsecret"))
                 .andExpect(jsonPath("$.applications.length()").value(1))

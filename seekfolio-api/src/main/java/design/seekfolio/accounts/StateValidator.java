@@ -35,10 +35,15 @@ final class StateValidator {
     static final int MAX_RESUME_LINES = 400;
     static final int MAX_FILE_NAME_LENGTH = 100;
 
+    static final String RESUME_STORAGE = "resume_storage";
+    static final Set<String> CONSENT_PURPOSES = Set.of("terms", RESUME_STORAGE);
+
     static final Set<String> PROFILE_KEYS = Set.of("name", "title", "skills", "years", "email", "site", "location");
 
     private static final Pattern JOB_ID = Pattern.compile("^[A-Za-z0-9_-]{1,100}$");
     private static final Pattern STATUS = Pattern.compile("^[A-Za-z][A-Za-z _-]{0,39}$");
+    private static final Pattern POLICY_VERSION = Pattern.compile("^[A-Za-z0-9._-]{1,32}$");
+    private static final Set<String> CONSENT_KEYS = Set.of("policyVersion");
     private static final Set<String> RESUME_KEYS = Set.of("lines", "fileName");
     private static final Set<String> APPLICATION_KEYS_NEW = Set.of("jobId", "status", "timeline");
     private static final Set<String> APPLICATION_KEYS_CHANGE = Set.of("status", "timeline");
@@ -118,6 +123,25 @@ final class StateValidator {
             throw invalid();
         }
         return document;
+    }
+
+    /** A consent purpose from the path; anything but a known one is refused. */
+    String consentPurpose(String candidate) {
+        if (candidate == null || !CONSENT_PURPOSES.contains(candidate)) {
+            throw invalid();
+        }
+        return candidate;
+    }
+
+    /** The policy version a consent was given for: only {@code policyVersion}, 1 to 32 letters, digits, dots, dashes. */
+    String policyVersion(byte[] body) {
+        ObjectNode document = document(body);
+        requireOnly(document, CONSENT_KEYS);
+        JsonNode version = document.get("policyVersion");
+        if (version == null || !version.isTextual() || !POLICY_VERSION.matcher(version.textValue()).matches()) {
+            throw invalid();
+        }
+        return version.textValue();
     }
 
     FitRulesInput fitRules(byte[] body) {

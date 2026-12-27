@@ -32,11 +32,13 @@ class StateService {
 
     private final StateRepository repository;
     private final StateValidator validator;
+    private final DataCipher cipher;
     private final Clock clock;
     private final ObjectMapper mapper = JacksonConfig.hardenedMapper();
 
-    StateService(StateRepository repository, Clock clock) {
+    StateService(StateRepository repository, DataCipher cipher, Clock clock) {
         this.repository = repository;
+        this.cipher = cipher;
         this.validator = new StateValidator();
         this.clock = clock;
     }
@@ -45,40 +47,70 @@ class StateService {
         return validator;
     }
 
-    /** {@code {"profile", "resume", "fitRules", "saved": [...], "applications": [...]}}; the first three are {@code null} until stored. */
+    /**
+     * {@code {"profile", "resume", "fitRules", "saved": [...], "applications": [...], "consents": {...}}};
+     * the first three are {@code null} until stored, {@code consents} is empty until one is recorded.
+     */
     @Transactional(readOnly = true)
     public ObjectNode state(UserId user) {
         ObjectNode state = JSON.objectNode();
-        state.set("profile", repository.findProfile(user).map(this::parse).orElse(JSON.nullNode()));
-        state.set("resume", repository.findResume(user).map(this::resume).orElse(JSON.nullNode()));
+        state.set("profile", repository.findProfile(user).map(stored -> parse(cipher.open(user, DataCipher.PROFILE, stored))).orElse(JSON.nullNode()));
+        state.set("resume", repository.findResume(user).map(stored -> resume(user, stored)).orElse(JSON.nullNode()));
         state.set("fitRules", repository.findFitRules(user).map(this::fitRules).orElse(JSON.nullNode()));
         ArrayNode saved = state.putArray("saved");
         repository.savedJobs(user).forEach(saved::add);
         ArrayNode applications = state.putArray("applications");
         repository.applications(user).forEach(application -> applications.add(application(application)));
+        ObjectNode consents = state.putObject("consents");
+        repository.consents(user).forEach(consent -> {
+            ObjectNode node = consents.putObject(consent.purpose());
+            node.put("policyVersion", consent.policyVersion());
+            node.put("grantedAt", consent.grantedAt().toString());
+            node.put("withdrawnAt", consent.withdrawnAt() == null ? null : consent.withdrawnAt().toString());
+        });
         return state;
     }
 
     @Transactional
     public JsonNode saveProfile(UserId user, ObjectNode profile) {
-        repository.upsertProfile(user, profile.toString(), clock.instant());
+        repository.upsertProfile(user, cipher.seal(user, DataCipher.PROFILE, profile.toString()), clock.instant());
         return profile;
     }
 
-    /** Replaces the user's resume text lines; the original file is never sent here. */
+    /** Replaces the user's resume text lines; the original file is never sent here. Refused without an active consent. */
     @Transactional
     public JsonNode saveResume(UserId user, ObjectNode resume) {
-        repository.upsertResume(user, resume.toString(), clock.instant());
-        return repository.findResume(user).map(this::resume).orElseThrow(() -> new AccountException("resume write failed"));
+        if (!repository.hasActiveConsent(user, StateValidator.RESUME_STORAGE)) {
+            throw new StateValidator.Rejected("consent_required", 403);
+        }
+        repository.upsertResume(user, cipher.seal(user, DataCipher.RESUME, resume.toString()), clock.instant());
+        return repository.findResume(user).map(stored -> resume(user, stored)).orElseThrow(() -> new AccountException("resume write failed"));
     }
 
+    /** Deleting the resume is also the withdrawal of the consent to keep it. */
     @Transactional
     public void deleteResume(UserId user) {
         repository.deleteResume(user);
+        repository.withdrawConsent(user, StateValidator.RESUME_STORAGE, clock.instant());
     }
 
-    private JsonNode resume(StateRepository.StoredResume stored) {
-        ObjectNode node = (ObjectNode) parse(stored.json());
+    /** Records or renews a consent for one purpose, at the policy version the user was shown. */
+    @Transactional
+    public void grantConsent(UserId user, String purpose, String policyVersion) {
+        repository.grantConsent(user, purpose, policyVersion, clock.instant());
+    }
+
+    /** Records a withdrawal; withdrawing the consent to store the resume also removes the resume. */
+    @Transactional
+    public void withdrawConsent(UserId user, String purpose) {
+        if (StateValidator.RESUME_STORAGE.equals(purpose)) {
+            repository.deleteResume(user);
+        }
+        repository.withdrawConsent(user, purpose, clock.instant());
+    }
+
+    private JsonNode resume(UserId user, StateRepository.StoredResume stored) {
+        ObjectNode node = (ObjectNode) parse(cipher.open(user, DataCipher.RESUME, stored.json()));
         node.put("updatedAt", stored.updatedAt().toString());
         return node;
     }

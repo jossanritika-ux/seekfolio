@@ -37,6 +37,20 @@ interface StateRepository {
 
     Optional<StoredResume> findResume(UserId user);
 
+    /** What the user agreed to for one purpose; {@code withdrawnAt} is {@code null} while it stands. */
+    record Consent(String purpose, String policyVersion, Instant grantedAt, Instant withdrawnAt) {
+    }
+
+    List<Consent> consents(UserId user);
+
+    boolean hasActiveConsent(UserId user, String purpose);
+
+    /** Records (or renews) the consent: granted now, not withdrawn. */
+    void grantConsent(UserId user, String purpose, String policyVersion, Instant now);
+
+    /** Records the withdrawal of a consent that stands; one that is not there, or already withdrawn, is left as it is. */
+    void withdrawConsent(UserId user, String purpose, Instant now);
+
     void upsertResume(UserId user, String json, Instant now);
 
     /** Removes the user's resume; one that is not there is not an error. */
