@@ -1,0 +1,42 @@
+# Runs ONE crawl against the hosted Neon database, so the crawl does not depend on a laptop.
+#
+# Manual only for now: Actions tab > "Crawl job boards" > Run workflow. A crawl reaches the REAL job boards.
+# To run it every 6 hours, remove the leading "#" from the three schedule lines below, but only after the
+# laptop crawl is switched off, so two crawls never run together.
+#
+# Repository secrets needed (Settings > Secrets and variables > Actions); never put these in the repo:
+#   NEON_CRAWL_JDBC_URL  jdbc:postgresql://<neon DIRECT host, no "-pooler">/<database>?sslmode=require
+#   NEON_CRAWL_USER      seekfolio_crawl
+#   NEON_CRAWL_PASSWORD  the seekfolio_crawl role password
+name: Crawl job boards
+
+on:
+  workflow_dispatch:
+  # schedule:
+  #   - cron: "17 */6 * * *"
+
+# One crawl at a time; a second request waits rather than overlapping.
+concurrency:
+  group: crawl
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  crawl:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+      - name: Crawl
+        env:
+          SPRING_DATASOURCE_URL: ${{ secrets.NEON_CRAWL_JDBC_URL }}
+          SPRING_DATASOURCE_USERNAME: ${{ secrets.NEON_CRAWL_USER }}
+          SPRING_DATASOURCE_PASSWORD: ${{ secrets.NEON_CRAWL_PASSWORD }}
+        run: make crawl LIVE_CRAWL=yes
