@@ -2,6 +2,11 @@ server:
   port: 8081
   # Loopback only: just this computer can reach the API (Caddy is the one door; see the Caddyfile).
   address: 127.0.0.1
+  # The job list is several megabytes of repetitive JSON; gzip keeps it within the host's bandwidth.
+  # Tomcat leaves a response with a strong ETag uncompressed, so JobApiController sends weak ones.
+  compression:
+    enabled: true
+    mime-types: application/json
   # Boot's own error page (a failure outside the controllers) says nothing about the cause.
   # ApiErrorAdvice does the same for failures inside them.
   error:

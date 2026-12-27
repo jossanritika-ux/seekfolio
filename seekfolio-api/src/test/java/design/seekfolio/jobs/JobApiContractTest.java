@@ -313,7 +313,7 @@ class JobApiContractTest {
         MvcResult first = mvc.perform(get("/api/jobs")).andExpect(status().isOk())
                 .andExpect(header().exists(HttpHeaders.ETAG)).andReturn();
         String etag = first.getResponse().getHeader(HttpHeaders.ETAG);
-        assertThat(etag).matches("\"[0-9a-f]{64}\"");
+        assertThat(etag).matches("W/\"[0-9a-f]{64}\"");
 
         MvcResult notModified = mvc.perform(get("/api/jobs").header(HttpHeaders.IF_NONE_MATCH, etag))
                 .andExpect(status().isNotModified()).andReturn();
@@ -474,7 +474,7 @@ class JobApiContractTest {
         assertThat(body.get("id").asText()).isEqualTo("gh-figma-1");
         assertThat(body.get("text").asText()).isEqualTo("Full \"text\"\nof the posting");
         assertThat(result.getResponse().getContentType()).startsWith("application/json");
-        assertThat(result.getResponse().getHeader(HttpHeaders.ETAG)).matches("\"[0-9a-f]{64}\"");
+        assertThat(result.getResponse().getHeader(HttpHeaders.ETAG)).matches("W/\"[0-9a-f]{64}\"");
     }
 
     @Test

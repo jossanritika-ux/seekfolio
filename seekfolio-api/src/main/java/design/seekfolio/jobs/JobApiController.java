@@ -45,7 +45,8 @@ import org.springframework.web.bind.annotation.RestController;
  * stored {@link CrawlStatus}; the body is rebuilt only when that crawl's {@code fetchedAt} changed (or
  * the kept copy is older than {@code seekfolio.api.cache-max-age}, so a closure made outside a crawl
  * still shows up). If the store cannot be read, the last good body is served with its own
- * {@code fetchedAt}, which is how stale data stays honest. The ETag is a strong hash of the body and
+ * {@code fetchedAt}, which is how stale data stays honest. The ETag is a hash of the body, sent weak so that the server may
+ * compress it, and
  * {@code If-None-Match} is honoured with 304.
  *
  * <p>Both endpoints need a signed-in session (the security chain answers 401 before this class runs).
@@ -107,10 +108,10 @@ public class JobApiController {
         Snapshot snapshot = snapshot();
         if (matches(ifNoneMatch, snapshot.etag())) {
             return ResponseEntity.status(HttpStatus.NOT_MODIFIED)
-                    .eTag(snapshot.etag()).cacheControl(CacheControl.noCache()).build();
+                    .eTag(weak(snapshot.etag())).cacheControl(CacheControl.noCache()).build();
         }
         return ResponseEntity.ok()
-                .eTag(snapshot.etag()).cacheControl(CacheControl.noCache())
+                .eTag(weak(snapshot.etag())).cacheControl(CacheControl.noCache())
                 .contentType(MediaType.APPLICATION_JSON).body(snapshot.body());
     }
 
@@ -143,9 +144,9 @@ public class JobApiController {
         }
         String etag = '"' + sha256Hex(body) + '"';
         if (matches(ifNoneMatch, etag)) {
-            return ResponseEntity.status(HttpStatus.NOT_MODIFIED).eTag(etag).cacheControl(CacheControl.noCache()).build();
+            return ResponseEntity.status(HttpStatus.NOT_MODIFIED).eTag(weak(etag)).cacheControl(CacheControl.noCache()).build();
         }
-        return ResponseEntity.ok().eTag(etag).cacheControl(CacheControl.noCache())
+        return ResponseEntity.ok().eTag(weak(etag)).cacheControl(CacheControl.noCache())
                 .contentType(MediaType.APPLICATION_JSON).body(body);
     }
 
@@ -230,6 +231,10 @@ public class JobApiController {
     }
 
     /** {@code If-None-Match} is a list of tags or {@code *}; GET compares them weakly. */
+    private static String weak(String etag) {
+        return "W/" + etag;
+    }
+
     private static boolean matches(String header, String etag) {
         if (header == null) {
             return false;
