@@ -3,8 +3,9 @@
 Job search for designers. A static site (`seekfolio-site/`) backed by a Java
 ingestion and search API (`seekfolio-api/`).
 
-This repository is **intentionally local-only**: no git remote, no push, no
-hosted CI. See [Repository is local-only](#6-repository-is-local-only).
+The code lives on GitHub. The database is on Neon, the API runs on Render, and
+the site is served by Cloudflare Pages. See [Hosting overview](#hosting-overview).
+Docker is used on a developer machine only (local database and integration tests).
 
 ## Analytics and heatmaps
 
@@ -16,10 +17,47 @@ Both need a sign-in to the accounts that own them.
 
 Clarity records only visitors who press **Allow** on the cookie banner.
 
+## Hosting overview
+
+| Piece | Where | What it does |
+| --- | --- | --- |
+| Source code | GitHub | the only shared copy; clone it on any machine |
+| Front end | Cloudflare Pages | serves `seekfolio-site/` (built into `dist/` by `tools/prepare-pages.sh`) |
+| `/api/*` proxy | Cloudflare Pages Function (`functions/api/[[path]].js`) | forwards API calls to Render so the browser only talks to the site's own origin |
+| API | Render, from the `Dockerfile` image | the Spring Boot API in `seekfolio-api/`, `prod` profile; never crawls |
+| Database | Neon (PostgreSQL) | stores jobs and accounts; two roles, `seekfolio_api` (Render) and `seekfolio_crawl` (the crawler) |
+| Crawler | any machine you choose, on a schedule | `make crawl LIVE_CRAWL=yes`, writes to Neon as `seekfolio_crawl`; see [Crawling the hosted database](#crawling-the-hosted-database-neon) |
+| Docker | a developer machine only | the local PostgreSQL container and Testcontainers (`make verify`); nothing in production runs from your Docker |
+
+Render and Cloudflare settings (not kept in the repository):
+
+- **Render** needs `SPRING_PROFILES_ACTIVE=prod`, `SEEKFOLIO_BIND_ADDRESS=0.0.0.0`,
+  `SPRING_DATASOURCE_URL` / `SPRING_DATASOURCE_USERNAME` / `SPRING_DATASOURCE_PASSWORD`
+  (the `seekfolio_api` role), `SEEKFOLIO_API_CORS_ORIGIN`, `SEEKFOLIO_PUBLIC_BASE_URL`,
+  `SEEKFOLIO_UNSUBSCRIBE_SECRET` (32+ characters) and the `SEEKFOLIO_MAIL_*` settings.
+  The prod profile refuses to start when a required one is missing. `PORT` is set by Render.
+  Because the proxy sits in front, `SEEKFOLIO_API_CLIENT_ADDRESS_SECRET` must equal the
+  Pages `PROXY_SECRET` (see the comments in `application.yml` and `application-prod.yml`).
+- **Cloudflare Pages** needs `API_ORIGIN` (the Render service URL) and `PROXY_SECRET`
+  as project bindings. Deploy from the repository root so `functions/` is included:
+  `sh tools/prepare-pages.sh && npx wrangler pages deploy dist --project-name <name>`.
+- **Neon** is set up once with `tools/neon-setup.sh` (needs the `seekfolio-api` image,
+  built with `docker build -t seekfolio-api .`, and `psql`). It runs the migrations,
+  creates the two roles, grants them access, loads the demo jobs and writes the role
+  passwords to `.env.neon` (git-ignored). Use the **owner** connection string with
+  connection pooling off.
+- The crawler is not on Render: in the `prod` profile `seekfolio.crawl.emergency.enabled`
+  is `false`, so the on-demand crawl a user's fit rules would queue is dropped, and only
+  the scheduled crawl adds jobs.
+- A new table needs two steps on Neon: apply its migration (the API applies pending
+  migrations when it starts, as the user in `SPRING_DATASOURCE_USERNAME`, so check that
+  role may create tables or run the migration as the owner) and add the table to the grants in
+  `tools/neon-setup.sh`. That script lists writable tables by name, so a table missing
+  from it fails at runtime.
+
 ## Where things live
 
-The repository lives at **`~/code/seekfolio`**. It was moved out of `~/Downloads`
-and that path is now canonical — the examples below assume it.
+The examples below assume the repository is at **`~/code/seekfolio`** (clone it there).
 
 ```
 ~/code/seekfolio/                 <- repo root; run every `make` command here
@@ -48,7 +86,7 @@ work; these are the ones the build is known good on.
 | --- | --- | --- |
 | Java | 21.0.8 (LTS) | building and running the API |
 | Maven | 3.10.3 | used once to generate `./mvnw`; the wrapper is used thereafter |
-| Docker | 29.1.4 | Testcontainers integration tests (`make verify`) |
+| Docker | 29.1.4 | the local development database and Testcontainers integration tests (`make verify`); developer machines only. `make crawl` against Neon does not need Docker |
 | Node | 25.2.1 | frontend tests and fixture re-recording (`make record-fixtures`) |
 | Caddy | 2.11.9 | same-origin reverse proxy for local development |
 | cloudflared | 2026.12.2 | external testing only, via `dev.seekfolio.org` |
@@ -246,8 +284,10 @@ its own saved state until the import prompt exists.
 
 ## 2. Database setup
 
-The API expects a local PostgreSQL database. Flyway manages the schema and runs
-the migrations on startup.
+The API expects a PostgreSQL database. Flyway manages the schema and runs the
+migrations on startup. For local development this section starts PostgreSQL in
+Docker on your machine. The deployed system uses Neon instead (see
+[Hosting overview](#hosting-overview)); the Docker container below is never part of it.
 
 ```bash
 # Example: PostgreSQL via Docker. Runs from anywhere — no repo files involved.
@@ -570,15 +610,42 @@ entry with a `PATH` that includes your JDK. The cron equivalent is
 These are examples only: nothing in this repository installs them, and
 nothing has been installed on this machine.
 
-A hosted deployment would use that platform's scheduled-job feature (a cron
-job, a scheduled container task, a scheduler-triggered function) to run the
-same command, one crawl in crawl mode every 6 hours: the application image
-started with `SEEKFOLIO_MODE=crawl`, the `SEEKFOLIO_DB_*` variables set, and a
+A hosted scheduler can run the same command instead of a laptop: the application
+image started with `SEEKFOLIO_MODE=crawl`, the database settings below, and a
 non-zero exit code treated as a failed run.
 
+### Crawling the hosted database (Neon)
+
+The deployed API on Render never crawls. Jobs reach Neon only when a crawl runs
+against it, from any machine that can reach Neon. Docker is not needed for this.
+
+1. Install `git`, `make` and Java 21, and clone the repository from GitHub.
+2. Get the `seekfolio_crawl` password. `tools/neon-setup.sh` wrote it to `.env.neon`
+   on the machine where it ran; if that file is gone, set a new one in Neon's SQL
+   editor with `alter role seekfolio_crawl password '<new password>';`.
+3. Create `.env` at the repository root (single-quote every value, see section 5):
+
+   ```bash
+   SPRING_DATASOURCE_URL='jdbc:postgresql://<neon-host>/<database>?sslmode=require'
+   SPRING_DATASOURCE_USERNAME='seekfolio_crawl'
+   SPRING_DATASOURCE_PASSWORD='<crawl role password>'
+   ```
+
+   Use Neon's direct host (no `-pooler` in the name): the crawl lock belongs to a
+   database connection, which a transaction pooler does not keep. The app does not
+   read `SEEKFOLIO_CRAWL_DB_*` from `.env.neon`; copy the values into the variables above.
+4. Run one crawl: `make crawl LIVE_CRAWL=yes`. It contacts the real job boards.
+5. Check it worked: `select count(*), max(last_seen_at) from job;` in Neon's SQL
+   editor, and `crawl_status` for any boards that failed.
+6. Repeat every 6 hours with an external scheduler (the launchd and cron examples
+   above, or any always-on machine). A laptop that is asleep does not crawl. The
+   `seekfolio_crawl` role cannot create tables, so migrations must already be applied.
+
+Never put the crawl role's credentials on Render.
+
 For external testing, a `cloudflared` named tunnel points at Caddy and serves
-`dev.seekfolio.org` from this laptop. The apex `seekfolio.org` is deliberately
-left free for a future real deployment. Nothing is deployed to a host.
+`dev.seekfolio.org` from a developer laptop. This is separate from the hosted
+setup in [Hosting overview](#hosting-overview).
 
 ```bash
 # One-time: authenticate and create the named tunnel
@@ -736,14 +803,14 @@ it in a later commit does not remove it from history.
 
 ---
 
-## 6. Repository is local-only
+## 6. Source control and CI
 
-This repository has **no remote, no push target and no hosted CI**, by owner
-directive. All verification runs on this machine through `make check` and
-`make verify`. Do not add a remote.
-
-One consequence worth stating: there is no off-machine backup. The working tree
-in `~/code/seekfolio` and its `.git` directory are the only copies.
+The repository is hosted on GitHub. There is no hosted CI workflow in it yet, so
+verification still runs on a developer machine through `make check` and
+`make verify` before pushing. The Neon database is the system of record for jobs
+and accounts; back up the local development database with `make db-backup`.
+Nothing under `docs/deployment/` is committed (it is git-ignored), so copy it
+separately to any machine that needs the deployment runbooks.
 
 `portfolio-video/` holds large marketing and walkthrough `.mp4` files (~167 MB).
 These are deliberately **excluded from git** — they are build-free binary
