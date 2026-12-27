@@ -39,6 +39,8 @@ const writeChoice = (value) => {
 
 function loadClarity(projectId) {
   if (document.getElementById(TAG_ID)) return;
+  // Microsoft's tag expects the queue its inline snippet would have made, and throws without it.
+  window.clarity = window.clarity || function () { (window.clarity.q = window.clarity.q || []).push(arguments); };
   const tag = document.createElement("script");
   tag.id = TAG_ID;
   tag.async = true;

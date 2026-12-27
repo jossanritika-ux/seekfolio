@@ -140,8 +140,8 @@ test("the CSP meta in login.html matches index.html, the Caddyfile and _headers"
   //                                  and only once the visitor has consented.
   //   static.cloudflareinsights.com  Cloudflare Web Analytics. Cloudflare Pages injects the beacon at
   //                                  deploy time, so nothing in this repository loads it; it is
-  //                                  cookieless and reports to this origin's own /cdn-cgi/rum, which
-  //                                  connect-src 'self' already covers — hence no host added there.
+  //                                  cookieless and posts to cloudflareinsights.com/cdn-cgi/rum, so
+  //                                  that host has to be in connect-src.
   const directives = Object.fromEntries(meta.split(";").map((d) => {
     const [name, ...values] = d.trim().split(/\s+/);
     return [name, values];
@@ -152,7 +152,7 @@ test("the CSP meta in login.html matches index.html, the Caddyfile and _headers"
     "style-src": ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com"],
     "font-src": ["https://fonts.gstatic.com"],
     "img-src": ["'self'", "data:", "https://www.google.com", "https://*.gstatic.com", "https://*.clarity.ms"],
-    "connect-src": ["'self'", "https://*.clarity.ms"],
+    "connect-src": ["'self'", "https://*.clarity.ms", "https://cloudflareinsights.com"],
     "object-src": ["'none'"],
     "base-uri": ["'none'"],
     "form-action": ["'none'"],
@@ -167,6 +167,7 @@ test("company.html keeps its extra board hosts and is otherwise the same policy"
     "https://api.ashbyhq.com",
     "https://api.lever.co",
     "https://*.clarity.ms",
+    "https://cloudflareinsights.com",
   ]);
   // Every directive but connect-src is byte-identical to index.html's.
   const strip = (html) => cspOf(html).replace(/connect-src [^;]*/, "connect-src");

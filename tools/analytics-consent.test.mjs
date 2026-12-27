@@ -3,7 +3,7 @@
 // "No thanks". Run with: node --test tools/analytics-consent.test.mjs
 //
 // analytics.js self-initialises on import, so the import below is the first assertion: with the
-// placeholder project id still in place it must touch nothing at all. The remaining tests drive the
+// placeholder project id it must touch nothing, and with a real one it may only ask. The remaining tests drive the
 // exported startAnalytics() with a real-looking id, which is what the owner pasting the real id in
 // will turn into.
 import { test } from "node:test";
@@ -54,8 +54,8 @@ test("the shipped project id is either the placeholder or a plausible Clarity id
   assert.equal(CONSENT_KEY, "seekfolio-analytics-consent");
 });
 
-test("importing the module with the placeholder id renders nothing, writes nothing, loads nothing", () => {
-  assert.equal(banner(selfInitDoc), null, "no banner on import");
+test("importing the module loads nothing, and the placeholder id stays completely quiet", () => {
+  assert.equal(!!banner(selfInitDoc), CLARITY_PROJECT_ID !== PLACEHOLDER, "a real id asks; the placeholder does not");
   assert.deepEqual([...selfInitWrites.keys()], [], "no storage write on import");
   assert.deepEqual(tags(selfInitDoc), [], "no script element on import");
   // And calling it again explicitly with the placeholder is just as quiet.
@@ -96,6 +96,16 @@ test("allow loads the tag from clarity.ms, persists the grant and dismisses the 
   assert.equal(tag.src, `https://www.clarity.ms/tag/${ID}`);
   assert.equal(tag.async, true, "the tag must not block the page");
   assert.ok(!tag.textContent, "loaded by src, never by an inline snippet (script-src has no 'unsafe-inline')");
+});
+
+test("allow creates the queue Microsoft's tag expects, before the tag can run", () => {
+  freshPage();
+  startAnalytics(ID);
+  assert.equal(window.clarity, undefined, "nothing of Clarity's exists before consent");
+  press(GRANTED);
+  assert.equal(typeof window.clarity, "function");
+  window.clarity("event", "x");
+  assert.deepEqual([...window.clarity.q.at(-1)], ["event", "x"], "calls are queued until the script arrives");
 });
 
 test("a stored grant loads the tag straight away, with no banner, and only once", () => {
