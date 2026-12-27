@@ -48,12 +48,16 @@ public record JobResponse(
             String logoDomain) {
 
         static Item from(Job job, String logoDomain) {
+            return from(job, logoDomain, JobSignals.of(job.descriptionText()));
+        }
+
+        static Item from(Job job, String logoDomain, JobSignals signals) {
             Salary pay = job.salary();
             boolean yearlyDollars = pay != null && "USD".equals(pay.currency()) && pay.period() == PayPeriod.YEAR;
             return new Item(
                     job.id(), job.company(), job.title(), job.location(), job.workplace(), job.foreignOnly(),
                     job.country(), job.countries(), job.places(), posted(job), job.postedPrecision() == null ? null : job.postedPrecision().name(),
-                    job.url(), JobSignals.of(job.descriptionText()),
+                    job.url(), signals,
                     yearlyDollars ? new LegacySalary(amount(pay.min()), amount(pay.max())) : null,
                     pay == null ? null : new Pay(amount(pay.min()), amount(pay.max()), pay.currency(), pay.period().name()),
                     logoDomain);

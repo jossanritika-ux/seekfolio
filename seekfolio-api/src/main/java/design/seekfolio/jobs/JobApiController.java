@@ -24,6 +24,9 @@ import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.event.EventListener;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -72,6 +75,10 @@ public class JobApiController {
     private final RateLimiter limiter;
     private final RateLimiter userLimiter;
     private volatile Snapshot current;
+    @Value("${seekfolio.api.warm-on-start:false}")
+    private boolean warmOnStart;
+    /** Signals by job id, so a rebuild only reads the postings whose text changed. Guarded by {@code this}. */
+    private Map<String, Signals> signals = Map.of();
 
     /** A controller whose postings have no logo domain. */
     public JobApiController(JobRepository jobs, CrawlStatusRepository statuses, ApiProperties properties, Clock clock) {
@@ -198,6 +205,21 @@ public class JobApiController {
         }
     }
 
+    /** Builds the list as the server starts, so the first visitor does not wait for it. */
+    @EventListener(ApplicationReadyEvent.class)
+    void warm() {
+        if (!warmOnStart) {
+            return;
+        }
+        Thread.ofPlatform().daemon().name("job-list-warm").start(() -> {
+            try {
+                snapshot();
+            } catch (RuntimeException e) {
+                LOG.warn("job list not built at start-up: {}", e.getClass().getSimpleName());
+            }
+        });
+    }
+
     private boolean fresh(Snapshot kept, Optional<CrawlStatus> status) {
         return Objects.equals(kept.fetchedAt(), status.map(CrawlStatus::fetchedAt).orElse(null))
                 && kept.builtAt().plus(properties.cacheMaxAge()).isAfter(clock.instant());
@@ -210,9 +232,18 @@ public class JobApiController {
         List<String> failed = status.map(CrawlStatus::failedSources).orElse(List.of()).stream()
                 .map(source -> companies.getOrDefault(source, boardName(source))).toList();
         Instant fetchedAt = status.map(CrawlStatus::fetchedAt).orElse(null);
+        Map<String, Signals> next = new HashMap<>();
+        for (Job job : open) {
+            int textHash = Objects.hashCode(job.descriptionText());
+            Signals known = signals.get(job.id());
+            next.put(job.id(), known != null && known.textHash() == textHash ? known
+                    : new Signals(textHash, JobSignals.of(job.descriptionText())));
+        }
+        signals = next;
         JobResponse response = new JobResponse(
                 fetchedAt == null ? null : fetchedAt.truncatedTo(ChronoUnit.MILLIS).toString(),
-                boardCount.get(), failed, open.stream().map(job -> JobResponse.Item.from(job, logoDomains.forSource(job.source()))).toList());
+                boardCount.get(), failed, open.stream().map(job -> JobResponse.Item.from(job, logoDomains.forSource(job.source()),
+                        next.get(job.id()).signals())).toList());
         try {
             byte[] body = JSON.writeValueAsBytes(response);
             return new Snapshot(fetchedAt, clock.instant(), body, '"' + sha256Hex(body) + '"');
@@ -254,6 +285,9 @@ public class JobApiController {
         } catch (NoSuchAlgorithmException e) {
             throw new IllegalStateException("SHA-256 unavailable", e);
         }
+    }
+
+    private record Signals(int textHash, JobSignals signals) {
     }
 
     private record Snapshot(Instant fetchedAt, Instant builtAt, byte[] body, String etag) {

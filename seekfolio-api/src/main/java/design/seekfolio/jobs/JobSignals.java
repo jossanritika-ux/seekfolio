@@ -1,7 +1,9 @@
 package design.seekfolio.jobs;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
+import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -35,23 +37,24 @@ public record JobSignals(Integer yearsRequired, List<String> skills, String spon
         return Pattern.compile(regex.replace("\\s", S), Pattern.CASE_INSENSITIVE);
     }
 
-    private record Skill(String name, Pattern pattern) {
+    /** {@code words}: lower-case literals, one of which any match of {@code pattern} contains. */
+    private record Skill(String name, Pattern pattern, String... words) {
     }
 
     private static final List<Skill> SKILLS = List.of(
-            new Skill("Figma", js("\\bfigma\\b")),
-            new Skill("Interaction design", js("interaction design")),
-            new Skill("Prototyping", js("prototyp")),
-            new Skill("Design systems", js("design systems?\\b")),
-            new Skill("Accessibility (WCAG)", js("accessibility|\\bwcag\\b")),
-            new Skill("Usability testing", js("usability (test|stud|research)")),
-            new Skill("User research", js("(user|customer) research")),
-            new Skill("Wireframing", js("wirefram")),
-            new Skill("Visual design", js("visual design")),
-            new Skill("Cross-functional collaboration", js("cross[- ]functional")),
-            new Skill("A/B testing", js("a/b test|experimentation")),
-            new Skill("SQL", js("\\bsql\\b")),
-            new Skill("B2B SaaS", js("\\bb2b\\b|\\bsaas\\b")));
+            new Skill("Figma", js("\\bfigma\\b"), "figma"),
+            new Skill("Interaction design", js("interaction design"), "interaction design"),
+            new Skill("Prototyping", js("prototyp"), "prototyp"),
+            new Skill("Design systems", js("design systems?\\b"), "design system"),
+            new Skill("Accessibility (WCAG)", js("accessibility|\\bwcag\\b"), "accessibility", "wcag"),
+            new Skill("Usability testing", js("usability (test|stud|research)"), "usability "),
+            new Skill("User research", js("(user|customer) research"), "research"),
+            new Skill("Wireframing", js("wirefram"), "wirefram"),
+            new Skill("Visual design", js("visual design"), "visual design"),
+            new Skill("Cross-functional collaboration", js("cross[- ]functional"), "functional"),
+            new Skill("A/B testing", js("a/b test|experimentation"), "a/b test", "experimentation"),
+            new Skill("SQL", js("\\bsql\\b"), "sql"),
+            new Skill("B2B SaaS", js("\\bb2b\\b|\\bsaas\\b"), "b2b", "saas"));
 
     private static final Pattern YEARS = js(
             "(\\d{1,2})\\s*(?:\\+|(?:-|–|to)\\s*\\d{1,2}\\+?)?\\s*years?(?:['’])?\\s*(?:of)?\\s*[^.\\n]{0,40}?(?:experience|design)");
@@ -67,15 +70,18 @@ public record JobSignals(Integer yearsRequired, List<String> skills, String spon
         if (text == null) {
             return new JobSignals(null, List.of(), null);
         }
+        // A plain substring search first: it is far cheaper than a case-insensitive regex over every posting.
+        String lower = text.toLowerCase(Locale.ROOT);
         Matcher years = YEARS.matcher(text);
-        Integer required = years.find() ? Integer.valueOf(years.group(1)) : null;
+        Integer required = lower.contains("year") && years.find() ? Integer.valueOf(years.group(1)) : null;
         List<String> skills = new ArrayList<>();
         for (Skill skill : SKILLS) {
-            if (skill.pattern().matcher(text).find()) {
+            if (Arrays.stream(skill.words()).anyMatch(lower::contains) && skill.pattern().matcher(text).find()) {
                 skills.add(skill.name());
             }
         }
-        String sponsorship = NO_SPONSORSHIP.matcher(text).find() ? "no" : YES_SPONSORSHIP.matcher(text).find() ? "yes" : null;
+        String sponsorship = !lower.contains("sponsor") ? null
+                : NO_SPONSORSHIP.matcher(text).find() ? "no" : YES_SPONSORSHIP.matcher(text).find() ? "yes" : null;
         return new JobSignals(required, List.copyOf(skills), sponsorship);
     }
 }

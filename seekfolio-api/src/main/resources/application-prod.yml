@@ -27,6 +27,10 @@ seekfolio:
     # app, also set SEEKFOLIO_API_CLIENT_ADDRESS_HEADER and _SECRET (application.yml, and section 2 of
     # docs/deployment/free-tier-runbook.md), or every visitor shares one rate-limit budget.
     trust-forwarded: true
+    # A crawl still refreshes the list at once. Rebuilding it on the free instance is slow and reads every
+    # posting from the database, so it is not done every minute, and it is built as the server starts.
+    cache-max-age: PT1H
+    warm-on-start: true
     # Low on purpose: /api/jobs is about 2.2 MB raw / 0.58 MB gzipped for ~295 jobs (bandwidth budget).
     rate-limit:
       burst: 20
