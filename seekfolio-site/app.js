@@ -1,5 +1,5 @@
 import * as D from "./data.js";
-import { createLive, matchesTitle, skillsOf, BOARDS } from "./live.js";
+import { createLive, matchesTitle, skillsOf, skillsIn, BOARDS } from "./live.js";
 import { logoImg } from "./logos.js";
 import { countryName, filterCountries } from "./job-fields.js";
 import { bubbles, togglePause, restoreRails } from "./bubbles.js";
@@ -8,6 +8,7 @@ import { createAccount } from "./account.js";
 import { api, DEV_EMAIL } from "./api.js";
 import { session } from "./session.js";
 import { isDemo, demoNote } from "./demo.js";
+import { extractText, guessProfile, ERRORS } from "./resume-parse.js";
 import { createSync, applyRules } from "./sync.js";
 import "./scroll.js";
 import { parseConnections, knownAt } from "./connections.js";
@@ -28,7 +29,7 @@ const fresh = () => ({
   prompts: { lumen: true, fernway: true, northstar: true }, opened: [], snoozed: {},
   prefs: { askApply: true }, applyWith: "tailored", showVisa: false, gmail: true, gmailSend: true, lookups: {}, addedPeople: {}, messages: [], compose: null, closedDismissed: {}, versionsDeleted: {}, addingLink: false,
   links: [{ label: "Portfolio", url: "ritikajossan.design", note: "Password: shared on request", def: true }, { label: "Case study", url: "ritikajossan.design/outline-ds", note: "" }],
-  onb: { file: false, csv: false, profile: { name: "Ritika Jossan", title: "Product Designer", loc: "Seattle, WA", years: "5 years", site: "ritikajossan.design", email: "ritika.jossan@example.com" }, skills: [...D.SKILLS_FOUND], newSkill: "", setup: { Remote: true, Hybrid: true, "On-site": false } },
+  onb: { file: false, resumeLines: null, err: "", csv: false, profile: { name: "Ritika Jossan", title: "Product Designer", loc: "Seattle, WA", years: "5 years", site: "ritikajossan.design", email: "ritika.jossan@example.com" }, skills: [...D.SKILLS_FOUND], newSkill: "", setup: { Remote: true, Hybrid: true, "On-site": false } },
   week: { replies: 2, interviews: 1 }, current: "northstar", profileTab: "fit",
   conn: null, liNone: false, stash: {}, target: null, mode: "demo", liveTab: "all", liveSort: "Newest", liveSaved: {},
 });
@@ -106,6 +107,17 @@ const currentJob = () => anyJob(S.current) || jobById("northstar");
 const jobPath = (id) => (jobById(id) ? "job/" : "live/") + id;
 const connCount = () => (S.conn ? S.conn.list.length : real() ? 0 : 412);
 const filePick = (label, cls = "") => `<label class="btn file-btn ${cls}">${label}<input type="file" class="sr-only" accept=".csv,text/csv" data-a="csvfile" data-change></label>`;
+const resumePick = (label, cls = "primary") => `<label class="btn file-btn ${cls}">${label}<input type="file" class="sr-only" accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" data-a="resumefile" data-change></label>`;
+async function readResume(file) {
+  if (!file) return;
+  ui.reading = true; S.onb.err = ""; render();
+  try {
+    const { lines } = await extractText(file), { skills, ...found } = guessProfile(lines, [...D.SKILLS_FOUND, ...D.SKILLS, ...D.TAILOR_SKILLS.map(([s]) => s)]);
+    const all = [...skills, ...skillsIn(lines.join("\n"))].filter((s, i, a) => a.findIndex((x) => x.toLowerCase() === s.toLowerCase()) === i);
+    Object.assign(S.onb, { file: file.name, resumeLines: lines, profile: found, skills: all });
+  } catch (e) { S.onb.err = e.code ? e.message : ERRORS.unreadable; }
+  ui.reading = false; render();
+}
 function readConnections(file) {
   if (!file) return;
   if (file.size > 3e6) return toast("That file is too large. Choose LinkedIn’s Connections.csv.");
@@ -152,15 +164,27 @@ const REWORDS = [
   ["B2B SaaS", 12, "B2B SaaS: designed workflows for B2B SaaS products."],
 ];
 const IN_RESUME = ["Figma", "Cross-functional collaboration", ...REWORDS.map(([s]) => s)];
+// A signed-in account tailors its own uploaded lines. The canned rewordings fit only the sample resume, so they are not used there.
+const ownLines = () => (real() && S.onb.resumeLines?.length ? S.onb.resumeLines : null);
+const baseLines = () => ownLines() || D.RESUME_LINES;
+// The line of skills in an uploaded resume: "Skills: A · B · C", or the line under a "Skills" heading.
+function ownSkillLine(lines) {
+  const at = lines.findIndex((l, i) => /^(technical |core |key )?skills\s*:/i.test(l) || /^(technical |core |key )?skills$/i.test(lines[i - 1] || ""));
+  if (at < 0) return null;
+  const [, head = "", list] = lines[at].match(/^((?:(?:technical |core |key )?skills\s*:\s*))?(.*)$/i), sep = [" · ", ", ", " | ", " • "].find((x) => list.includes(x));
+  return sep ? { at, head, sep, items: list.split(sep) } : null;
+}
 const SKILL_LINE = D.RESUME_LINES.length - 1;
 function kit() {
-  const j = currentJob();
-  if (!j.live) return { changes: D.CHANGES, ask: D.TAILOR_SKILLS };
-  const named = skillsOf(j), ask = named.filter((n) => !IN_RESUME.includes(n)).map((n) => [n, "Named in the posting"]);
-  const changes = REWORDS.filter(([skill]) => named.includes(skill)).map(([skill, line, after]) => ({ id: "lv" + line, skill, line, after, note: "The posting names this. Uses experience already in your resume." }));
-  const have = D.RESUME_LINES[SKILL_LINE].split(" · "), first = have.filter((s) => named.includes(s)), added = ask.map(([s]) => s).filter((s) => S.tailor.skills[s] === "have");
-  const after = [...first, ...have.filter((s) => !first.includes(s)), ...added].join(" · ");
-  if (after !== D.RESUME_LINES[SKILL_LINE]) changes.push({ id: "lvskills", skill: "Skills order", line: SKILL_LINE, after, note: added.length ? "Puts the posting’s skills first and adds the ones you confirmed." : "Puts the skills this posting names first." });
+  const j = currentJob(), own = ownLines();
+  if (!j.live) return own ? { changes: [], ask: [] } : { changes: D.CHANGES, ask: D.TAILOR_SKILLS };
+  const named = skillsOf(j), inResume = own ? skillsIn(own.join("\n")) : IN_RESUME, ask = named.filter((n) => !inResume.includes(n)).map((n) => [n, "Named in the posting"]);
+  const changes = own ? [] : REWORDS.filter(([skill]) => named.includes(skill)).map(([skill, line, after]) => ({ id: "lv" + line, skill, line, after, note: "The posting names this. Uses experience already in your resume." }));
+  const sl = own ? ownSkillLine(own) : { at: SKILL_LINE, head: "", sep: " · ", items: D.RESUME_LINES[SKILL_LINE].split(" · ") };
+  if (!sl) return { changes, ask, named, live: true };
+  const have = sl.items, first = have.filter((s) => named.includes(s)), added = ask.map(([s]) => s).filter((s) => S.tailor.skills[s] === "have");
+  const after = sl.head + [...first, ...have.filter((s) => !first.includes(s)), ...added].join(sl.sep);
+  if (after !== baseLines()[sl.at]) changes.push({ id: "lvskills", skill: "Skills order", line: sl.at, after, note: added.length ? "Puts the posting’s skills first and adds the ones you confirmed." : "Puts the skills this posting names first." });
   return { changes, ask, named, live: true };
 }
 // Each job keeps its own tailoring and cover letter.
@@ -183,7 +207,7 @@ const tailorInfo = () => {
 };
 const resumeText = () => {
   const { ch } = tailorInfo();
-  return D.RESUME_LINES.map((l, i) => {
+  return baseLines().map((l, i) => {
     if (S.tailor.lineEdits[i] != null) return S.tailor.lineEdits[i];
     const c = ch.find((x) => x.line === i);
     if (c && chStatus(c) === "accepted") return c.after;
@@ -424,7 +448,7 @@ function tailor() {
   const t = tailorInfo(), j = currentJob(), k = kit();
   const lines = resumeText();
   const changeCard = (c, i) => {
-    const s = chStatus(c), before = D.RESUME_LINES[c.line];
+    const s = chStatus(c), before = baseLines()[c.line];
     const body = S.tailor.editing === c.id
       ? `<textarea data-a="editdraft" data-input data-id="${c.id}" rows="2" aria-label="Edit this line">${esc(S.tailor.edits[c.id] ?? c.after)}</textarea><div class="chg-actions">${btn("Save edit", { a: "saveedit", id: c.id, cls: "primary" })}${btn("Cancel", { a: "canceledit", cls: "ghost" })}</div>`
       : `<p class="before t-body-14 ${s === "accepted" ? "struck" : ""}" style="margin-top:12px">${esc(before)}</p><p class="t-body-15" style="margin-top:8px">${esc(s === "edited" ? S.tailor.edits[c.id] : c.after)}</p><p class="t-body-14 muted" style="margin-top:8px">${esc(c.note)}</p>
@@ -654,16 +678,19 @@ function onboarding(step) {
       <p class="t-body-14 muted" style="margin-top:12px">Signing in does not connect Gmail. You choose that later, and it is send-only.</p>
       <div style="margin-top:32px">${promises.map((p) => `<div class="row" style="gap:12px;padding:6px 0"><span class="brand-text">✓</span><span class="t-body-15">${p}</span></div>`).join("")}</div>
       <p class="t-body-14 muted" style="margin-top:32px">By continuing you agree to the Terms and Privacy policy. · <a class="link" href="#/today">Already have an account? Log in</a></p>`);
-  // Nothing reads a resume yet, so a signed-in account is told so. The mock upload below is only for the sample view.
-  if (step === "resume" && real()) return onbShell("resume", `<h1 class="t-heading-28">Add your details</h1><p class="t-body-15 muted" style="margin-top:8px">Resume upload isn’t available in this demo. On the next screen, type your details and skills.</p>${nav("welcome", "onb/check", "Continue")}`);
-  if (step === "resume") return onbShell("resume", `<h1 class="t-heading-28">Upload your resume</h1><p class="t-body-15 muted" style="margin-top:8px">We read it to fill in your profile. You can fix anything next.</p>
-      <div class="dropzone ${o.file ? "done" : ""}" style="margin-top:24px">${o.file ? `<div class="t-heading-16">✓ ${esc(o.file === "typed" ? "Typed experience" : real() ? "Your resume" : "Ritika_Jossan_Resume.docx")}</div><p class="t-body-14 muted" style="margin-top:4px">${o.file === "typed" ? "Sample text used in this prototype." : "1 page · parsed as text"}</p>` : `<div class="t-body-15">Drop your resume here</div><p class="t-body-14 muted" style="margin-top:4px">PDF or Word, up to 5 MB</p><div style="margin-top:16px">${btn("Choose file", { a: "onbfile", v: "file", cls: "primary" })}</div>`}</div>
-      <div style="margin-top:12px"><button class="link t-body-14" data-a="onbfile" data-v="typed">Type your experience instead</button></div>${nav("welcome", "onb/check", "Continue", !o.file)}`);
-  if (step === "check") return onbShell("check", `<h1 class="t-heading-28">${real() ? "Your details" : "Is this you?"}</h1><p class="t-body-15 muted" style="margin-top:8px">${real() ? "Fill in what you like. You can change it later." : "We filled this in from your resume. Change anything that’s off."}</p>
+  if (step === "resume") { const typed = o.file === "typed", name = typed ? "Typed experience" : o.file === "file" ? "Ritika_Jossan_Resume.docx" : o.file;
+    const zone = ui.reading ? `<div class="t-heading-16" role="status">Reading your resume…</div>`
+      : o.file ? `<div class="t-heading-16">✓ ${esc(name)}</div><p class="t-body-14 muted" style="margin-top:4px">${typed ? (real() ? "You’ll type your details next." : "Sample text used in this prototype.") : o.file === "file" ? "1 page · parsed as text" : "parsed as text"}</p>`
+      : `<div class="t-body-15">Drop your resume here</div><p class="t-body-14 muted" style="margin-top:4px">PDF or Word, up to 5 MB. Read in this browser. Never uploaded.</p>${o.err ? `<p class="t-body-14" role="alert" style="margin-top:8px;color:var(--danger-text, #b3261e)">${esc(o.err)}</p>` : ""}<div style="margin-top:16px">${resumePick(o.err ? "Choose another file" : "Choose file")}</div>`;
+    return onbShell("resume", `<h1 class="t-heading-28">Upload your resume</h1><p class="t-body-15 muted" style="margin-top:8px">We read it to fill in your profile. You can fix anything next.</p>
+      <div class="dropzone ${o.file ? "done" : ""}" data-drop="resume" style="margin-top:24px">${zone}</div>
+      <div class="row wrap-row" style="margin-top:12px;gap:16px">${o.file && !typed && !ui.reading ? resumePick("Choose a different file", "ghost u") : ""}<button class="link t-body-14" data-a="onbfile" data-v="typed">Type your experience instead</button>${real() || o.file ? "" : `<button class="link t-body-14" data-a="onbfile" data-v="file">Use a sample resume</button>`}</div>${nav("welcome", "onb/check", "Continue", !o.file || ui.reading)}`); }
+  if (step === "check") { const own = real() && (!o.file || o.file === "typed");
+    return onbShell("check", `<h1 class="t-heading-28">${real() ? "Your details" : "Is this you?"}</h1><p class="t-body-15 muted" style="margin-top:8px">${own ? "Fill in what you like. You can change it later." : "We filled this in from your resume. Change anything that’s off."}</p>
       <section class="panel" style="margin-top:24px">${[["name", "Name"], ["title", "Current title"], ["loc", "Location"], ["years", "Years"], ["site", "Portfolio"], ["email", "Email"]].map(([k, l]) => `<div class="fieldrow"><label class="eyebrow" for="pf-${k}">${l}</label><input id="pf-${k}" class="fieldbox" data-a="onbfield" data-k="${k}" data-input value="${esc(pf[k])}"></div>`).join("")}</section>
-      <section class="panel" style="margin-top:16px"><div class="row between"><h2 class="t-heading-16">${real() ? "Your skills" : "Skills we found"}</h2><span class="eyebrow">${o.skills.length} ${real() ? "added" : "found"}</span></div><p class="t-body-14 muted" style="margin-top:4px">${real() ? "Add the skills you really have." : "Only skills from your resume. Remove any that aren’t right."}</p>
+      <section class="panel" style="margin-top:16px"><div class="row between"><h2 class="t-heading-16">${own ? "Your skills" : "Skills we found"}</h2><span class="eyebrow">${o.skills.length} ${own ? "added" : "found"}</span></div><p class="t-body-14 muted" style="margin-top:4px">${own ? "Add the skills you really have." : "Only skills from your resume. Remove any that aren’t right."}</p>
         <div class="chip-stack" style="margin-top:12px">${o.skills.map((s) => `<button class="chip selected" data-a="onbskilldel" data-v="${esc(s)}" aria-label="Remove ${esc(s)}">${esc(s)}<span class="x">✕</span></button>`).join("")}</div>
-        <div class="row" style="margin-top:12px;gap:8px"><input class="fieldbox" style="max-width:260px" placeholder="Add a skill you really have" aria-label="Add a skill" data-a="onbnewskill" data-input value="${esc(o.newSkill)}">${btn("+ Add a skill", { a: "onbaddskill" })}</div></section>${nav("onb/resume", "onb/rules", "Looks right, continue")}`);
+        <div class="row" style="margin-top:12px;gap:8px"><input class="fieldbox" style="max-width:260px" placeholder="Add a skill you really have" aria-label="Add a skill" data-a="onbnewskill" data-input value="${esc(o.newSkill)}">${btn("+ Add a skill", { a: "onbaddskill" })}</div></section>${nav("onb/resume", "onb/rules", "Looks right, continue")}`); }
   if (step === "rules") { let f = fitFields().split('<div class="divider" style="margin-top:24px;padding-top:16px"><button')[0];
     f = f.replace('<label class="field-label t-body-14">Salary floor</label>', `<div class="row between t-body-14-m" style="margin-top:16px"><span>Work setup</span></div><div class="row wrap-row" style="gap:16px">${["Remote", "Hybrid", "On-site"].map((k) => check(o.setup[k], k, "onbsetup", k)).join("")}</div><label class="field-label t-body-14">Salary floor</label>`);
     return onbShell("rules", `<h1 class="t-heading-28">What are you looking for?</h1><p class="t-body-15 muted" style="margin-top:8px">These five rules decide which jobs fit. Job titles decide which jobs appear. You can change them any time.</p><section class="panel" style="margin-top:24px">${f}</section>${nav("onb/check", "onb/finding", "Find my matches")}`, { wide: true }); }
@@ -784,9 +811,10 @@ const A = {
   delver: (el) => { S.versionsDeleted[el.dataset.v] = true; render(); },
   dldata: () => download("seekfolio-data.json", JSON.stringify(S, null, 2), "application/json"),
   delask: () => { ui.modal = { type: "confirm", title: "Delete my data?", body: "This clears saved jobs, applications, resume versions and messages stored in this browser. It can’t be undone.", ok: "Delete my data", act: "reset", id: "" }; render(); },
-  onbfile: (el) => { S.onb.file = el.dataset.v; render(); },
+  onbfile: (el) => { S.onb.file = el.dataset.v; S.onb.err = ""; render(); },
   lisample: () => { S.liNone = false; S.compose = null; toast("Sample connections added."); },
   csvfile: (el) => readConnections(el.files[0]),
+  resumefile: (el) => { const f = el.files[0]; el.value = ""; readResume(f); },
   delconn: () => { S.conn = null; S.liNone = true; S.compose = null; toast("Imported connections removed."); },
   allknow: () => { ui.sheet.allKnow = true; render(); },
   onbfield: (el) => { S.onb.profile[el.dataset.k] = el.value; },
@@ -867,7 +895,7 @@ document.addEventListener("click", (e) => {
 document.addEventListener("change", (e) => { const el = e.target.closest("[data-change]"); if (el) A[el.dataset.a]?.(el, e); });
 document.addEventListener("input", (e) => { const el = e.target.closest("[data-input]"); if (el) A[el.dataset.a]?.(el, e); });
 document.addEventListener("dragover", (e) => { if (e.target.closest("[data-drop]")) e.preventDefault(); });
-document.addEventListener("drop", (e) => { if (e.target.closest("[data-drop]")) { e.preventDefault(); readConnections(e.dataTransfer.files[0]); } });
+document.addEventListener("drop", (e) => { const z = e.target.closest("[data-drop]"); if (z) { e.preventDefault(); (z.dataset.drop === "resume" ? readResume : readConnections)(e.dataTransfer.files[0]); } });
 // Dropdowns close on an outside click or Escape, and move with the arrow keys.
 document.addEventListener("click", (e) => { if (ui.dd && e.target.isConnected && !e.target.closest(".dd")) { ui.dd = null; render(); } });
 document.addEventListener("keydown", (e) => {

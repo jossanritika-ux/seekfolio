@@ -242,6 +242,10 @@ resume file storage, outreach, and the signed-out login page, account menu and
 alert settings screens (they wait for design approval). The browser still keeps
 its own saved state until the import prompt exists.
 
+Resume upload in onboarding (`.pdf` or `.docx`, up to 5 MB) is read in the browser by
+`seekfolio-site/resume-parse.js` (pdf.js is vendored under `seekfolio-site/vendor/pdfjs/`).
+The file is never uploaded or stored. Only its text lines are kept in the browser's saved state.
+
 ---
 
 ## 2. Database setup
