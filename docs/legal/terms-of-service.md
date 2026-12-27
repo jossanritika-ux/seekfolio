@@ -22,7 +22,7 @@ your email can request a sign-in link for your account.
 
 ## 3. Your content
 
-Anything you add — your profile details, fit rules, notes, saved jobs and application history — stays yours. It
+Anything you add — your profile details, the text of your resume, fit rules, notes, saved jobs and application history — stays yours. It
 is stored so the app can show it back to you, and nothing more. You can download it or delete it at any time in
 **Profile > Settings**. Do not upload anything you have no right to share, and please keep sensitive personal
 details out of your profile and notes.

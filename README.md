@@ -238,13 +238,14 @@ PostgreSQL. See "Accounts" in [`seekfolio-api/README.md`](seekfolio-api/README.m
 for cookies, lifetimes, environment variables, and privacy behavior.
 
 **What is deliberately not built yet.** Billing, server-side match scoring,
-resume file storage, outreach, and the signed-out login page, account menu and
+outreach, and the signed-out login page, account menu and
 alert settings screens (they wait for design approval). The browser still keeps
 its own saved state until the import prompt exists.
 
 Resume upload in onboarding (`.pdf` or `.docx`, up to 5 MB) is read in the browser by
 `seekfolio-site/resume-parse.js` (pdf.js is vendored under `seekfolio-site/vendor/pdfjs/`).
-The file is never uploaded or stored. Only its text lines are kept in the browser's saved state.
+The file is never uploaded or stored. Only its text lines are sent to your account (`PUT /api/me/state/resume`),
+where they are kept until you delete them; signed-in browsers do not keep them in local storage.
 
 ---
 
