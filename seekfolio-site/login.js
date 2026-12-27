@@ -150,7 +150,7 @@ async function init() {
   if (isDemo()) {
     const note = document.createElement("p");
     note.className = "t-body-14 banner";
-    note.textContent = "Portfolio demo: jobs are invented, and some features only simulate what they would do.";
+    note.textContent = "Portfolio demo: some features only simulate what they would do.";
     $("google-btn").before(note);
     // Google sign-in is not set up for the demo, so only email is offered.
     $("google-btn").style.display = "none";

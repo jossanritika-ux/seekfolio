@@ -4,16 +4,12 @@
 
 ## What is shown on this site
 
-**The job postings on SeekFolio are fictional.** The companies, roles, locations, pay and descriptions are
-invented for demonstration, and any resemblance to a real posting is unintended. Nothing on the live site is
-copied from an employer or from a job board.
+SeekFolio shows job postings that employers publish on the public application systems they use (Greenhouse,
+Ashby, Lever and similar). They are collected from time to time, not continuously.
 
-## If real listings are ever shown
+## How listings are collected
 
-SeekFolio's code can read job postings that employers publish on the public application systems they use
-(Greenhouse, Ashby, Lever, Workday and similar). That capability is used only for development and testing, not
-on this site. If real listings are ever published here, this policy applies to them and these rules are
-followed:
+These rules are followed:
 
 - read only what the employer's board makes public, through its public job-board interface;
 - identify honestly, honour each site's `robots.txt`, limit request rates, back off when a site is slow, and
@@ -24,8 +20,7 @@ followed:
 
 ## Requests about content
 
-If you hold rights to anything shown here, or believe a fictional company or posting is too close to something
-real, write to **privacy@seekfolio.org** with:
+If you hold rights to anything shown here, or want a listing or a company removed, write to **privacy@seekfolio.org** with:
 
 1. your name, role and how to reach you;
 2. the links concerned, or the company name;
@@ -36,9 +31,7 @@ I aim to act within **2 business days** and will confirm by reply. A company ask
 
 ## Accuracy
 
-Because the listings are fictional, nothing here should be treated as a real opportunity. If real listings are
-ever shown, they are copied automatically and may be wrong or out of date — always confirm on the employer's
-own site.
+Listings are copied automatically and may be wrong or out of date. Always confirm on the employer's own site.
 
 ## Personal data inside listings
 

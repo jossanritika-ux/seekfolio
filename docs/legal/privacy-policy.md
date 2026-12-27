@@ -7,8 +7,8 @@ SeekFolio is a job-search tool for designers, built and run by one person as a p
 piece. It is not a company. This notice says what personal data it handles and why, in plain language. It
 covers visitors in the United States and Canada. You must be **18 or older** to use SeekFolio.
 
-**The job postings shown in SeekFolio are fictional sample data.** The companies, roles and descriptions are
-invented for demonstration. Your own account data — described below — is real and is treated as such.
+**The job postings shown in SeekFolio are real**, collected from the public job boards of the companies named.
+Your own account data, described below, is treated separately from them.
 
 ## 1. What is collected
 

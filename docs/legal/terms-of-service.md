@@ -12,8 +12,8 @@ SeekFolio is a job-search tool for designers, built and run by one person as a p
 piece. It is not a company, not a recruiter, and not an employment agency. It does not apply to jobs on your
 behalf, and it has no relationship with any employer.
 
-**The job postings shown are fictional sample data** — invented companies, roles and descriptions, for
-demonstration. Do not rely on them as real opportunities.
+**The job postings shown are copied from employers' public job boards.** They may be wrong, out of date or
+already filled, so always confirm on the employer's own site before relying on one.
 
 ## 2. Who may use it
 
