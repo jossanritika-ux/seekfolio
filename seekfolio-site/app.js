@@ -12,6 +12,7 @@ import { createSync, applyRules } from "./sync.js";
 import "./scroll.js";
 import { parseConnections, knownAt } from "./connections.js";
 import { footerHtml } from "./site-footer.js";
+import "./analytics.js";
 
 /* ---------------- state ---------------- */
 const KEY = "seekfolio-prototype-v2";

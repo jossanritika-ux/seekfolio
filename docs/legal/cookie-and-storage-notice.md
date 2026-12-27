@@ -2,13 +2,44 @@
 
 **Effective date:** 2026-12-26 **Contact:** privacy@seekfolio.org
 
-SeekFolio uses **one cookie**, and it is strictly necessary: it keeps you signed in. There are no advertising,
-analytics or tracking cookies.
+SeekFolio uses **one strictly necessary cookie**: it keeps you signed in. There are no advertising cookies, and
+nothing here follows you to other websites. There is also **one optional set of analytics cookies**, from
+Microsoft Clarity, and they exist **only if you choose "Allow"** on the banner described under *Consent* below.
+
+### Strictly necessary
 
 | Name | Purpose | Lifetime | Notes |
 | --- | --- | --- | --- |
 | `__Host-session` (on the live site) | Keeps you signed in. Holds a random identifier; the server stores only a one-way hash of it | Up to 30 days, extended while you use the site | `Secure`, `HttpOnly`, `SameSite=Lax`, no domain; not readable by page scripts |
 | `__Host-google-state` | Ties a Google sign-in back to the browser that started it | A few minutes, only during Google sign-in | Same protections |
+
+### Optional, and off until you allow them: analytics
+
+Microsoft Clarity shows which parts of a page people click and scroll to, and can replay a visit, so that
+confusing pages can be found and fixed. Nothing from Microsoft is loaded, and none of these cookies exist, until
+you choose "Allow".
+
+| Name | Purpose | Lifetime | Notes |
+| --- | --- | --- | --- |
+| `_clck` | Holds the Clarity identifier for this browser, so repeat visits from the same browser are recognised | About a year | Set by seekfolio.org. A random value, never your name or email address |
+| `_clsk` | Joins several page views into one recorded visit | About a day | Set by seekfolio.org |
+
+When the Clarity script loads, Microsoft may also set cookies of its own on Microsoft's domains, named `CLID`,
+`MUID`, `ANONCHK`, `MR` and `SM`. SeekFolio tells Clarity to deny advertising storage, so the advertising ones
+should not be written, but they are Microsoft's to set and are listed here for completeness. Microsoft does not
+publish exact lifetimes for any of them; the two figures above are what a browser shows, not a promise.
+
+**What is recorded, and what is not.** Clicks, taps, scrolling, mouse movement, which pages you visit, your
+screen size and browser, and an approximate region worked out from your network address. **Text you type is
+hidden**: Clarity masks the contents of every input box, and the sign-in form is marked to be masked as well, so
+the email address you type is not captured. Even so, please do not type anything you would not want recorded.
+
+**Counting visits, without a cookie.** Separately from Clarity, the site's host (Cloudflare) counts page views
+using a small script it adds to every page. It sets **no cookie**, stores nothing on your device and builds no
+profile — it records only the page, the referring page, the browser and an approximate region, with no identifier
+that could link one visit to another. Because it is cookieless and holds no personal data, it is not part of the
+consent choice described below and it runs for everyone. A content blocker stops it, and the site works normally
+without it.
 
 On a local test computer the cookie names are `seekfolio_session` and `seekfolio_google_state` (no `__Host-` prefix, plain HTTP).
 
@@ -16,13 +47,36 @@ On a local test computer the cookie names are `seekfolio_session` and `seekfolio
 and similar) in your browser's local storage so the pages work quickly. This stays on your device until you clear it,
 and nothing in it is read by anyone but you, except what you choose to copy to your account.
 
-**Consent.** Because the cookie is strictly necessary to provide the service you asked for, laws in the United
-States and Canada do not require a consent banner for it. **If anything non-essential is added later (analytics,
-advertising, a third-party widget), this notice must change first and a consent choice must be added.** The page's
-Content Security Policy blocks third-party scripts today, which is a technical guard against this happening by accident.
+**Consent.** Because the sign-in cookie is strictly necessary to provide the service you asked for, laws in the
+United States and Canada do not require a consent banner for it, and it is always on.
+
+Analytics is different, and is **off until you turn it on**. On your first visit a small banner asks whether
+SeekFolio may see how the page is used. Until you answer, no analytics script is loaded, no analytics cookie is
+set, and nothing is sent to Microsoft.
+
+- **"Allow"** records your choice in your browser's local storage, under the key `seekfolio-analytics-consent`,
+  and loads Clarity from then on.
+- **"No thanks"** records the refusal under the same key. Nothing is loaded, and the banner does not come back.
+
+**Changing or withdrawing your choice.** Clear your browser's storage for seekfolio.org (in most browsers:
+site settings, then "delete data" or "clear cookies and site data"). That removes the stored choice along with
+the `_clck` and `_clsk` cookies, and the banner asks again on your next visit, so you can answer differently.
+
+Be aware that this clears **everything** this site keeps on your device, not only the analytics choice: the
+browser storage described above goes too, so your fit rules, filters, and saved and opened jobs are lost, and
+you are signed out. Anything you copied to your account stays there and comes back when you sign in. If you
+only want to stop the analytics and keep the rest, blocking `clarity.ms` in your browser or a content blocker
+does that without touching your saved work.
+You can also block `clarity.ms` in a content blocker, or turn on your browser's "do not track" and tracker
+blocking, which will stop the script loading at all; the site works normally either way.
+
+**Anything else non-essential added later** — advertising, a third-party widget — requires this notice to change
+first and its own consent choice, exactly as analytics did. The page's Content Security Policy names every
+outside host the browser is allowed to load, which is a technical guard against one appearing by accident.
 
 **Fonts and logos from Google.** The pages load fonts, and some company logos, from Google's servers. No cookie is
 set by this, but Google does receive your network address and which page you are viewing when those files load. It is
 disclosed here rather than removed; a content blocker will stop it without breaking the site.
 
-**Control.** You can delete the cookie by signing out, or in your browser settings; you will then need to sign in again.
+**Control.** You can delete the sign-in cookie by signing out, or in your browser settings; you will then need to
+sign in again. The analytics cookies go when you clear site data, as described under *Consent*.

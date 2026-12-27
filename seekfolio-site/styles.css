@@ -594,3 +594,12 @@ a.btn:hover { background: var(--surface-sunken); }
 .coach-card > * { margin: 0 0 8px; }
 .coach-actions { display: flex; justify-content: space-between; align-items: center; margin: 8px 0 0; }
 @media (prefers-reduced-motion: reduce) { .coach-hole { transition: none; } }
+
+/* Consent banner (analytics.js). Appears once, on the first visit, only when a Clarity project id
+   is configured; it sits above the assistant button but never covers the page's own content. */
+.consent { position: fixed; left: 16px; bottom: 16px; z-index: 18; box-sizing: border-box; width: min(380px, calc(100vw - 32px)); display: flex; flex-direction: column; gap: var(--space-12); padding: var(--space-16); background: var(--surface-card); border: 1px solid var(--border-default); border-radius: var(--radius-md); box-shadow: 0 12px 32px rgba(23, 24, 28, .14); }
+.consent-text { margin: 0; color: var(--text-secondary); }
+.consent-text a { color: var(--text-brand); }
+.consent-actions { display: flex; justify-content: flex-end; gap: var(--space-8); }
+@media (max-width: 800px) { .consent { left: 12px; right: 12px; bottom: 76px; width: auto; } }
+@media print { .consent { display: none !important; } }

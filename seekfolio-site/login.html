@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: https://www.google.com https://*.gstatic.com; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://www.clarity.ms https://*.clarity.ms https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: https://www.google.com https://*.gstatic.com https://*.clarity.ms; connect-src 'self' https://*.clarity.ms; object-src 'none'; base-uri 'none'; form-action 'none'">
   <meta name="referrer" content="no-referrer">
   <title>Sign in — SeekFolio</title>
   <meta property="og:title" content="SeekFolio — Job Application Tracker Built by Ritika Jossan" />
@@ -383,9 +383,13 @@
             <img src="assets/google-g.svg" alt="">Continue with Google
           </a>
           <p class="t-body-14 auth-or" aria-hidden="true">or</p>
-          <form class="auth-form" id="email-form" novalidate>
+          <!-- data-clarity-mask: if a Clarity project id is ever configured (analytics.js), this
+               form and everything in it is masked in session recordings, whatever the project's
+               masking mode is set to. Clarity masks input values in every mode anyway; this is the
+               belt to that pair of braces, because the value here is the visitor's email address. -->
+          <form class="auth-form" id="email-form" novalidate data-clarity-mask="true">
             <label class="t-body-14 auth-label" for="email">Email address</label>
-            <input class="input" id="email" name="email" type="email" inputmode="email" autocomplete="email" required placeholder="you@example.com">
+            <input class="input" id="email" name="email" type="email" inputmode="email" autocomplete="email" required placeholder="you@example.com" data-clarity-mask="true">
             <button class="btn primary btn-auth" id="email-btn" type="submit">Email me a sign-in link</button>
           </form>
           <p class="t-body-14 banner auth-msg" id="auth-status" role="status" aria-live="polite" hidden></p>

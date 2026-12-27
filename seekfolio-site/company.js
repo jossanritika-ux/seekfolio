@@ -2,6 +2,7 @@
     import { JOBS } from "./data.js";
     import { logoImg } from "./logos.js";
     import { footerHtml } from "./site-footer.js";
+    import "./analytics.js";
     const j = JOBS.find((x) => x.id === new URLSearchParams(location.search).get("job")) || JOBS[0];
     document.title = `${j.company} careers · sample page`;
     const field = (label, value) => `<div class="fieldrow"><label class="eyebrow">${label}</label><input class="fieldbox" value="${value}" readonly></div>`;

@@ -6,6 +6,7 @@ import { startHeroPanel } from "./hero-panel.js";
 import { isDemo } from "./demo.js";
 import { startCoach } from "./coach.js";
 import { UNAVAILABLE_FLAG } from "./signed-out.js";
+import "./analytics.js";
 
 const $ = (id) => document.getElementById(id);
 const status = $("auth-status");

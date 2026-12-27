@@ -133,4 +133,42 @@ test("the CSP meta in login.html matches index.html, the Caddyfile and _headers"
   // The meta cannot carry frame-ancestors (browsers ignore it there); every other directive must match.
   assert.equal(caddy.replace(/; frame-ancestors 'none'$/, ""), meta);
   assert.match(meta, /form-action 'none'/);
+
+  // The exact policy, directive by directive, so no host can be widened or slipped in unnoticed.
+  // Two third-party script origins, and no 'unsafe-inline' for either, however their own docs write it:
+  //   clarity.ms                     Microsoft Clarity, fetched by src from seekfolio-site/analytics.js,
+  //                                  and only once the visitor has consented.
+  //   static.cloudflareinsights.com  Cloudflare Web Analytics. Cloudflare Pages injects the beacon at
+  //                                  deploy time, so nothing in this repository loads it; it is
+  //                                  cookieless and reports to this origin's own /cdn-cgi/rum, which
+  //                                  connect-src 'self' already covers — hence no host added there.
+  const directives = Object.fromEntries(meta.split(";").map((d) => {
+    const [name, ...values] = d.trim().split(/\s+/);
+    return [name, values];
+  }));
+  assert.deepEqual(directives, {
+    "default-src": ["'self'"],
+    "script-src": ["'self'", "https://www.clarity.ms", "https://*.clarity.ms", "https://static.cloudflareinsights.com"],
+    "style-src": ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com"],
+    "font-src": ["https://fonts.gstatic.com"],
+    "img-src": ["'self'", "data:", "https://www.google.com", "https://*.gstatic.com", "https://*.clarity.ms"],
+    "connect-src": ["'self'", "https://*.clarity.ms"],
+    "object-src": ["'none'"],
+    "base-uri": ["'none'"],
+    "form-action": ["'none'"],
+  });
+});
+
+test("company.html keeps its extra board hosts and is otherwise the same policy", () => {
+  const connectOf = (html) => cspOf(html).match(/connect-src ([^;]*)/)[1].trim().split(/\s+/);
+  assert.deepEqual(connectOf(read("company.html")), [
+    "'self'",
+    "https://boards-api.greenhouse.io",
+    "https://api.ashbyhq.com",
+    "https://api.lever.co",
+    "https://*.clarity.ms",
+  ]);
+  // Every directive but connect-src is byte-identical to index.html's.
+  const strip = (html) => cspOf(html).replace(/connect-src [^;]*/, "connect-src");
+  assert.equal(strip(read("company.html")), strip(read("index.html")));
 });

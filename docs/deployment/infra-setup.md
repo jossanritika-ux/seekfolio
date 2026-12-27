@@ -203,6 +203,8 @@ files that still exist.
    three. `_headers` is only a request to Cloudflare: a typo in it fails silently, leaving the site with no CSP.
 8. `curl -so /dev/null -w '%{http_code}\n' https://seekfolio.org/portal-lab.html` returns 404, confirming the
    prototype pages of section 6 were left out of the upload.
+9. The consent banner appears on first visit, and declining it stops any request to `clarity.ms`. Creating the
+   two analytics accounts and checking them is its own page: **`analytics-setup.md`**.
 
 ## 9. Decisions the owner must make before this can finish
 
