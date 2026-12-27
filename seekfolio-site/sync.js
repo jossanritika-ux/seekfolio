@@ -120,11 +120,11 @@ export function createSync({ api, session, devEmail, delay = 1000, timers = { se
         if (!(e.status >= 400 && e.status < 500) && ++tries < MAX_TRIES) timer = timers.set(go, RETRY_MS);
       }
     }
-    return (next) => {
+    return (next, now = false) => {
       if (status === "exempt" || status === "unknown") return;
       request = next; tries = 0;
       if (timer) timers.clear(timer);
-      timer = timers.set(go, delay);
+      if (now) go(); else timer = timers.set(go, delay);
     };
   }
   const writeProfile = writer("/api/me/state/profile"), writeResume = writer("/api/me/state/resume");
@@ -133,7 +133,8 @@ export function createSync({ api, session, devEmail, delay = 1000, timers = { se
   const pushProfile = (S) => writeProfile(() => profilePayload(S));
   // A resume was read in this browser: keep its text lines on the account. Without lines there is nothing to send.
   const pushResume = (S) => { if (resumePayload(S)) writeResume(() => resumePayload(S)); };
-  const deleteResume = () => writeResume(() => null);
+  // Sent at once, not after the pause, so signing out right after Delete cannot lose it.
+  const deleteResume = () => writeResume(() => null, true);
 
   // The rules are confirmed (onboarding finished or a rule edited): push them after the pause. A burst of calls
   // sends once, with the latest rules. No-op for an exempt, signed-out or unread account.

@@ -65,11 +65,14 @@ test("nothing is sent for a resume with no lines", async () => {
   assert.equal(f.puts.length, 0);
 });
 
-test("deleteResume sends DELETE after the pause", async () => {
+test("deleteResume sends DELETE at once, not after the pause, and replaces a pending resume push", async () => {
   const f = fakes(); const sync = createSync({ ...f, devEmail: DEV });
   await sync.init();
-  sync.deleteResume(); assert.equal(f.puts.length, 0); await f.fire();
+  sync.pushResume({ onb: { file: "x.pdf", resumeLines: ["a"] } });
+  sync.deleteResume(); await Promise.resolve(); await Promise.resolve();
   assert.deepEqual(f.puts, [{ method: "DELETE", path: "/api/me/state/resume", body: undefined }]);
+  await f.fire();
+  assert.equal(f.puts.length, 1, "the earlier pending resume push was cancelled, not sent after the delete");
 });
 
 test("the dev user, a signed-out page and an unreadable state push nothing", async () => {

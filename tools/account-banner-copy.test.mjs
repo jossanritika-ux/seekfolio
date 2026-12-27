@@ -20,7 +20,7 @@ const writes = () => calls.filter((c) => c.method !== "GET").map((c) => `${c.met
 
 test("Copy them: a failure keeps the offer, with a message, and loses nothing", async () => {
   await click(banner().querySelector('[data-a="importyes"]'));
-  assert.deepEqual(writes(), ["PUT /api/me/state/profile", "PUT /api/me/state/fit-rules"], "it stopped at the failure");
+  assert.deepEqual(writes(), ["PUT /api/me/state/fit-rules"], "it stopped at the failure; the blanked local profile is never sent");
   assert.match(banner().textContent, /Couldn’t copy them right now/);
   assert.equal(banner().querySelector('[data-a="importyes"]').disabled, false, "it can be tried again");
   assert.equal(localStorage.getItem("seekfolio-import-done:u1"), null, "not marked as copied");
@@ -30,7 +30,7 @@ test("Copy them: calls the API in order, then shows a one-line result", async ()
   server.handle = standardServer();
   reset();
   await click(banner().querySelector('[data-a="importyes"]'));
-  assert.deepEqual(writes(), ["PUT /api/me/state/profile", "PUT /api/me/state/fit-rules", "POST /api/me/saved/s1", "POST /api/me/applications"]);
+  assert.deepEqual(writes(), ["PUT /api/me/state/fit-rules", "POST /api/me/saved/s1", "POST /api/me/applications"]);
   assert.ok(calls.filter((c) => c.method !== "GET").every((c) => c.headers["X-SeekFolio-CSRF"] === "tok-1"));
   const done = $('.banner[role="status"]');
   assert.match(done.textContent, /Copied 1 saved job and 1 application to your account\./);

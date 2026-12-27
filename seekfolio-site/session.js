@@ -115,7 +115,11 @@ export function createSession({ storage = globalThis.localStorage, onSignedOut =
     const data = legacyState();
     if (!data) return { status: "nothing" };
     if (!(await consent())) return { status: "declined" };
-    await api.send("PUT", "/api/me/state/profile", data.profile);
+    // A blank local profile (what sign-out leaves) must not replace the one the account already holds.
+    const p = data.profile;
+    if ([p.name, p.title, p.years, p.email, p.site, p.location].some((v) => v !== undefined && v !== "") || p.skills?.length) {
+      await api.send("PUT", "/api/me/state/profile", p);
+    }
     await api.send("PUT", "/api/me/state/fit-rules", data.fitRules);
     const saved = await each(data.saved, (id) => api.send("POST", "/api/me/saved/" + encodeURIComponent(id)));
     const apps = await each(data.applications, (a) => api.send("POST", "/api/me/applications", a));
