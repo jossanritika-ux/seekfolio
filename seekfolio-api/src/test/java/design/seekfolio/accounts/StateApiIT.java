@@ -304,28 +304,32 @@ class StateApiIT extends StateIntegrationTest {
     @Test
     void aConsentIsRecordedRenewedAndWithdrawnWithItsDateAndPolicyVersion() throws Exception {
         Caller ann = caller("ann@example.com");
+        // The clock is shared by every test of the run, so the dates are taken from it rather than written out.
+        String first = clock.instant().toString();
 
         mvc.perform(putAs(ann, "/api/me/state/consent/terms", "{\"policyVersion\":\"2026-12-27\"}"))
                 .andExpect(status().isNoContent()).andExpect(header().string("Cache-Control", "no-store"));
         mvc.perform(getAs(ann, "/api/me/state"))
                 .andExpect(jsonPath("$.consents.terms.policyVersion").value("2026-12-27"))
-                .andExpect(jsonPath("$.consents.terms.grantedAt").value("2026-12-20T10:00:00Z"))
+                .andExpect(jsonPath("$.consents.terms.grantedAt").value(first))
                 .andExpect(jsonPath("$.consents.terms.withdrawnAt").value((Object) null))
                 .andExpect(jsonPath("$.consents.resume_storage").doesNotExist());
 
         clock.advance(java.time.Duration.ofDays(1));
+        String second = clock.instant().toString();
         mvc.perform(deleteAs(ann, "/api/me/state/consent/terms")).andExpect(status().isNoContent());
         mvc.perform(deleteAs(ann, "/api/me/state/consent/terms")).andExpect(status().isNoContent());
         mvc.perform(deleteAs(ann, "/api/me/state/consent/resume_storage")).andExpect(status().isNoContent());
         mvc.perform(getAs(ann, "/api/me/state"))
-                .andExpect(jsonPath("$.consents.terms.withdrawnAt").value("2026-12-21T10:00:00Z"))
+                .andExpect(jsonPath("$.consents.terms.withdrawnAt").value(second))
                 .andExpect(jsonPath("$.consents.resume_storage").doesNotExist());
 
         clock.advance(java.time.Duration.ofDays(1));
+        String third = clock.instant().toString();
         mvc.perform(putAs(ann, "/api/me/state/consent/terms", "{\"policyVersion\":\"2027-01-05\"}")).andExpect(status().isNoContent());
         mvc.perform(getAs(ann, "/api/me/state"))
                 .andExpect(jsonPath("$.consents.terms.policyVersion").value("2027-01-05"))
-                .andExpect(jsonPath("$.consents.terms.grantedAt").value("2026-12-22T10:00:00Z"))
+                .andExpect(jsonPath("$.consents.terms.grantedAt").value(third))
                 .andExpect(jsonPath("$.consents.terms.withdrawnAt").value((Object) null));
         assertThat(jdbc.getJdbcTemplate().queryForObject("SELECT count(*) FROM consents", Integer.class)).isEqualTo(1);
     }
