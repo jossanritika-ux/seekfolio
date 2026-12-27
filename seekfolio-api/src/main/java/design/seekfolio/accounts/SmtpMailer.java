@@ -7,14 +7,16 @@ import java.util.Set;
 import jakarta.mail.MessagingException;
 import jakarta.mail.internet.AddressException;
 import jakarta.mail.internet.InternetAddress;
+import jakarta.mail.internet.MimeBodyPart;
 import jakarta.mail.internet.MimeMessage;
+import jakarta.mail.internet.MimeMultipart;
 import org.springframework.context.annotation.Profile;
 import org.springframework.mail.MailException;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.stereotype.Component;
 
 /**
- * The production mailer: one plain-text message through the configured SMTP account. Every address,
+ * The production mailer: one message through the configured SMTP account. Every address,
  * subject and header is checked for line breaks first (header injection); a refused or failed send
  * raises {@link MailFailedException}, whose message carries no address and no body.
  */
@@ -44,7 +46,17 @@ class SmtpMailer implements Mailer {
             mime.setFrom(plainAddress(from));
             mime.setRecipient(MimeMessage.RecipientType.TO, plainAddress(message.to()));
             mime.setSubject(message.subject(), "UTF-8");
-            mime.setText(message.textBody() == null ? "" : message.textBody(), "UTF-8");
+            String text = message.textBody() == null ? "" : message.textBody();
+            if (message.htmlBody() == null) {
+                mime.setText(text, "UTF-8");
+            } else {
+                // The last part is the preferred one; a client that shows no HTML falls back to the text.
+                MimeBodyPart plain = new MimeBodyPart();
+                plain.setText(text, "UTF-8");
+                MimeBodyPart html = new MimeBodyPart();
+                html.setText(message.htmlBody(), "UTF-8", "html");
+                mime.setContent(new MimeMultipart("alternative", plain, html));
+            }
             for (Map.Entry<String, String> header : message.headers().entrySet()) {
                 mime.setHeader(headerName(header.getKey()), headerValue(header.getValue()));
             }

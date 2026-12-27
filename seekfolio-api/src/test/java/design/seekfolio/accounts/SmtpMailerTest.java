@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Map;
 
 import jakarta.mail.internet.MimeMessage;
+import jakarta.mail.internet.MimeMultipart;
 import org.junit.jupiter.api.Test;
 import org.springframework.mail.MailSendException;
 import org.springframework.mail.javamail.JavaMailSenderImpl;
@@ -62,6 +63,21 @@ class SmtpMailerTest {
         ByteArrayOutputStream raw = new ByteArrayOutputStream();
         sent.writeTo(raw);
         assertThat(raw.toString()).doesNotContain("text/html", "multipart");
+    }
+
+    @Test
+    void anHtmlBodyIsSentAsAnAlternativeWithThePlainTextFirst() throws Exception {
+        mailer.send(new Mailer.MailMessage(TO, "Your sign-in link", BODY, Map.of(), "<p>hello</p>"));
+
+        MimeMessage sent = sender.sent.get(0);
+        sent.saveChanges();
+        assertThat(sent.getContentType()).startsWith("multipart/alternative");
+        MimeMultipart parts = (MimeMultipart) sent.getContent();
+        assertThat(parts.getCount()).isEqualTo(2);
+        assertThat(parts.getBodyPart(0).getContentType()).startsWith("text/plain");
+        assertThat(parts.getBodyPart(0).getContent()).isEqualTo(BODY);
+        assertThat(parts.getBodyPart(1).getContentType()).startsWith("text/html");
+        assertThat(parts.getBodyPart(1).getContent()).isEqualTo("<p>hello</p>");
     }
 
     @Test

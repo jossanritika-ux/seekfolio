@@ -44,6 +44,9 @@ class LoginTokenServiceTest {
         assertThat(sent).hasSize(1);
         assertThat(sent.get(0).to()).isEqualTo("ann@example.com");
         assertThat(sent.get(0).textBody()).contains("https://seekfolio.test/api/auth/email/verify?token=");
+        String link = sent.get(0).textBody().lines().filter(line -> line.startsWith("https://")).findFirst().orElseThrow();
+        assertThat(sent.get(0).htmlBody()).contains("href=\"" + link + "\"")
+                .doesNotContain("{{");
         String token = tokenOf(sent.get(0));
 
         Optional<UserId> first = service.consume(token);
