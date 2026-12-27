@@ -12,9 +12,9 @@ SeekFolio is a configurable job-search and application-tracking tool, built and 
 project and portfolio piece. It is not a company, not a recruiter, and not an employment agency. It does not apply
 to jobs on your behalf, and it has no relationship with any employer: apply on the employer's own site.
 
-Job postings come from the public job boards that companies publish (Greenhouse, Ashby, Lever and Workday) and
-may be out of date or closed. Some postings in the hosted demo are fictional samples, and their links do not
-work. Do not rely on a posting as an open opportunity until you have checked it on the employer's own site.
+**The job postings shown are copied from employers' public job boards** (Greenhouse, Ashby, Lever and Workday).
+They may be wrong, out of date or already filled, so always confirm on the employer's own site before relying on
+one.
 
 ## 2. Where SeekFolio is available
 

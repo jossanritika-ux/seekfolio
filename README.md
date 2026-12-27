@@ -32,8 +32,9 @@ Clarity records only visitors who press **Allow** on the cookie banner.
 Render and Cloudflare settings (not kept in the repository):
 
 - **Render** needs `SPRING_PROFILES_ACTIVE=prod`, `SEEKFOLIO_BIND_ADDRESS=0.0.0.0`,
-  `SPRING_DATASOURCE_URL` / `SPRING_DATASOURCE_USERNAME` / `SPRING_DATASOURCE_PASSWORD`
-  (the `seekfolio_api` role), `SEEKFOLIO_API_CORS_ORIGIN`, `SEEKFOLIO_PUBLIC_BASE_URL`,
+  `SPRING_DATASOURCE_URL` (the Neon direct host, `?sslmode=require`) with `SEEKFOLIO_DB_USER` /
+  `SEEKFOLIO_DB_PASSWORD` (the `seekfolio_api` role), `SEEKFOLIO_API_CLIENT_ADDRESS_HEADER` /
+  `SEEKFOLIO_API_CLIENT_ADDRESS_SECRET`, `SEEKFOLIO_API_CORS_ORIGIN`, `SEEKFOLIO_PUBLIC_BASE_URL`,
   `SEEKFOLIO_UNSUBSCRIBE_SECRET` (32+ characters), `SEEKFOLIO_DATA_KEY` and the
   `SEEKFOLIO_MAIL_*` settings. Production sends mail through Brevo's SMTP service (any SMTP provider
   works; the settings are the `SEEKFOLIO_MAIL_*` variables).
@@ -60,11 +61,15 @@ Render and Cloudflare settings (not kept in the repository):
 - The crawler is not on Render: in the `prod` profile `seekfolio.crawl.emergency.enabled`
   is `false`, so the on-demand crawl a user's fit rules would queue is dropped, and only
   the scheduled crawl adds jobs.
-- A new table needs two steps on Neon: apply its migration (the API applies pending
-  migrations when it starts, as the user in `SPRING_DATASOURCE_USERNAME`, so check that
-  role may create tables or run the migration as the owner) and add the table to the grants in
-  `tools/neon-setup.sh`. That script lists writable tables by name, so a table missing
-  from it fails at runtime.
+- **Release order when a release has a new migration.** The API's database login (`seekfolio_api`) cannot create
+  tables, and the API applies pending migrations when it starts, so deploying first makes it fail to start.
+  Do these in order: (1) apply the migration as the **owner** (start the API image once with the owner's
+  `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME` and `SPRING_DATASOURCE_PASSWORD`, as step 1 of
+  `tools/neon-setup.sh` does); (2) run the grants for any new table (below, and in `tools/neon-setup.sh`, which
+  lists writable tables by name, so a table missing from it fails at runtime); (3) set any new required
+  variable on Render (for this release, `SEEKFOLIO_DATA_KEY`); (4) deploy Render; (5) upload the website.
+  **Do not re-run `tools/neon-setup.sh` on a live database to do step 1**: it gives both roles new passwords
+  (Render and the crawler would stop authenticating until updated) and loads the demo jobs again.
 - On a Neon database that `tools/neon-setup.sh` set up **before** the `resumes` table (migration V14) and the
   `consents` table (V15) existed, run these once as the **owner**, after the API has applied the migrations:
 

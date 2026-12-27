@@ -9,10 +9,10 @@ plain language. It covers visitors in the United States, Canada (outside Quebec)
 older** to use SeekFolio. SeekFolio is **not offered to residents of Quebec at this time**; data of Quebec
 residents is therefore not intentionally collected, and if you live in Quebec, please do not create an account.
 
-**About the job postings.** Postings come from the public job boards that companies publish (Greenhouse, Ashby,
-Lever and Workday) and may be out of date or closed. Some postings in the hosted demo are fictional samples, and
-their links do not work. SeekFolio does not apply to jobs on your behalf and has no relationship with employers:
-apply on the employer's own site. Your own account data — described below — is real and is treated as such.
+**About the job postings.** Postings are real: they come from the public job boards that companies publish
+(Greenhouse, Ashby, Lever and Workday) and may be out of date or closed. SeekFolio does not apply to jobs on your
+behalf and has no relationship with employers: apply on the employer's own site. Your own account data, described
+below, is treated separately from them.
 
 ## 1. What is collected
 
@@ -74,14 +74,18 @@ When you open a job you are sent to the employer's own site. Their privacy polic
 
 SeekFolio's own database and application run in Oregon, United States. If you are in Canada or India, your data is
 processed outside your country; it is protected as this notice describes. Email delivery is different: your email
-address and the sign-in or alert message are sent to Brevo, a company based in France, so that part is processed
-outside your own country whether you are in the United States, Canada or India.
+address and the sign-in or alert message are sent to Brevo, a company based in France that handles this data in
+the European Union, so that part is processed outside your own country whether you are in the United States,
+Canada or India.
 
 ## 5. How long it is kept
 
 Your account data, including the text lines of your resume, is kept until you delete it (a resume in **Settings**) or delete your account; a deleted account is erased after 7 days. Your consent records go with the account; a consent you withdraw is kept as a record, with its date, until then. Sessions last
 at most 30 days. Sign-in links expire after 15 minutes, and a used or expired one is deleted within 7 days. Job
-postings are removed 60 days after they close. Technical logs are kept only as long as needed to spot abuse.
+postings are removed 60 days after they close. Technical logs are kept only as long as needed to spot abuse: the
+application host (Render) keeps its logs for 7 days, and the database provider (Neon) keeps a short restore
+history, currently 6 hours, so data you delete can remain in that history for up to that long. Page-view counts
+from the site's host (Cloudflare) can be viewed for the previous six months.
 Analytics recordings and heatmaps, if you allowed them, are held by Microsoft under Clarity's own retention
 schedule rather than SeekFolio's, and SeekFolio keeps no copy of them.
 
@@ -124,7 +128,8 @@ alert carries a one-click unsubscribe link. No marketing email is ever sent. The
 
 ## 9. Security
 
-Traffic is encrypted in transit (HTTPS). Your profile and the text of your resume are additionally encrypted by
+Traffic is encrypted in transit (HTTPS), and connections to the database use TLS. The database provider (Neon)
+states that all stored data is encrypted at rest with AES-256. Your profile and the text of your resume are additionally encrypted by
 SeekFolio's application (AES-256-GCM) before they are written to the database, and only the application's key can
 read them back. Your other saved state (fit rules, saved jobs, applications, saved searches and alert settings) is
 stored without this extra layer. Sign-in and session secrets are stored only as one-way hashes, never in a form

@@ -5,8 +5,11 @@
 ## What is shown on this site
 
 SeekFolio shows job postings that employers publish on the public application systems they use (Greenhouse,
-Ashby, Lever, Workday and similar). Some postings in the hosted demo are fictional samples, with invented
-companies, roles and descriptions and links that do not work. The rules below apply to real postings:
+Ashby, Lever, Workday and similar). They are collected from time to time, not continuously.
+
+## How listings are collected
+
+These rules are followed:
 
 - read only what the employer's board makes public, through its public job-board interface;
 - identify honestly, honour each site's `robots.txt`, limit request rates, back off when a site is slow, and
@@ -17,8 +20,7 @@ companies, roles and descriptions and links that do not work. The rules below ap
 
 ## Requests about content
 
-If you hold rights to anything shown here, or believe a fictional sample company or posting is too close to
-something real, write to **privacy@seekfolio.org** with:
+If you hold rights to anything shown here, or want a listing or a company removed, write to **privacy@seekfolio.org** with:
 
 1. your name, role and how to reach you;
 2. the links concerned, or the company name;
@@ -29,9 +31,8 @@ I aim to act within **2 business days** and will confirm by reply. A company ask
 
 ## Accuracy
 
-Real listings are copied automatically and may be wrong, out of date or already closed, and the fictional sample
-postings are not real opportunities at all. Always confirm on the employer's own site, and apply there:
-SeekFolio does not apply for you and has no relationship with employers.
+Listings are copied automatically and may be wrong, out of date or already closed. Always confirm on the employer's
+own site, and apply there: SeekFolio does not apply for you and has no relationship with employers.
 
 ## Personal data inside listings
 

@@ -15,6 +15,7 @@ rm bubbles-lab.html bubbles-lab.css bubbles-lab.js \
    hero-prototype.html hero-prototype.js \
    portal-lab.html portal-lab.css portal-lab.js portal-sim.js \
    walk-lab.html walk-lab.css walk-lab.js walk-narrative.js 2>/dev/null || true
+rm -rf tests
 find . -name .DS_Store -delete
 
 # Without a 404.html, Pages answers every unknown address with the home page and status 200.
