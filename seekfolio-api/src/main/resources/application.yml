@@ -120,6 +120,13 @@ seekfolio:
     mail:
       port: 587
       start-tls: true
+  data:
+    # Encrypts the stored profile and resume (accounts.DataCipher). Base64 of 32 random bytes
+    # (openssl rand -base64 32). Blank outside prod means a fixed development key that protects nothing;
+    # prod requires a real one (ProdDataKeyGuard). Losing it makes stored resumes and profiles unreadable.
+    key: ${SEEKFOLIO_DATA_KEY:}
+    # Decrypt-only, for rotation: the key the active one replaced. Documents name the key that sealed them.
+    previous-key: ${SEEKFOLIO_DATA_KEY_PREVIOUS:}
   contacts:
     # Hunter lookups cost search credits: off until the owner switches them on.
     enabled: false

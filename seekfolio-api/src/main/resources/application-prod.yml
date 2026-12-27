@@ -51,3 +51,8 @@ seekfolio:
       password: ${SEEKFOLIO_MAIL_PASSWORD:}
       from: ${SEEKFOLIO_MAIL_FROM:}
       start-tls: ${SEEKFOLIO_MAIL_STARTTLS:true}
+  data:
+    # REQUIRED, no default: ProdDataKeyGuard stops the start-up, naming the variable, when it is unset, is not
+    # base64 of 32 bytes, or is the development key (openssl rand -base64 32).
+    key: ${SEEKFOLIO_DATA_KEY:}
+    previous-key: ${SEEKFOLIO_DATA_KEY_PREVIOUS:}
