@@ -37,9 +37,11 @@ the email address you type is not captured. Even so, please do not type anything
 **Counting visits, without a cookie.** Separately from Clarity, the site's host (Cloudflare) counts page views
 using a small script it adds to every page. It sets **no cookie**, stores nothing on your device and builds no
 profile — it records only the page, the referring page, the browser and an approximate region, with no identifier
-that could link one visit to another. Because it is cookieless and holds no personal data, it is not part of the
-consent choice described below and it runs for everyone. A content blocker stops it, and the site works normally
-without it.
+that could link one visit to another. Like any website host, Cloudflare does see the network address every request
+comes from — that is how the web works, and it is how the approximate region is worked out — but it is not stored
+against the count and nothing is written to your device. Because it sets no cookie and cannot recognise you from
+one visit to the next, it is not part of the consent choice described below and it runs for everyone. A content
+blocker stops it, and the site works normally without it.
 
 On a local test computer the cookie names are `seekfolio_session` and `seekfolio_google_state` (no `__Host-` prefix, plain HTTP).
 
