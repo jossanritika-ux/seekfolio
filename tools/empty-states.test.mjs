@@ -49,7 +49,7 @@ test("Applied: one empty message, no sample applications", async () => {
 
 test("Profile: resume versions are empty, with no sample file, links or people", async () => {
   await visit("#/profile/resume");
-  assert.match(text(), /No resume yet\. Add one in Profile\./);
+  assert.match(text(), /No resume yet\. Add one in Settings\./);
   assert.match(text(), /Tailored versions · 0/);
   assert.match(text(), /My work links · 0 of 3/);
   noSamples("profile resume");
