@@ -585,3 +585,12 @@ a.btn:hover { background: var(--surface-sunken); }
   .profile-grid > nav { scrollbar-width: none; }
   .profile-grid > nav::-webkit-scrollbar { display: none; }
 }
+
+/* The demo's click-through tour (coach.js). The hole's huge shadow is what shades the rest of the page. */
+.coach { position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: transparent; overflow: hidden; }
+.coach::backdrop { background: transparent; }
+.coach-hole { position: fixed; border-radius: var(--radius-md); box-shadow: 0 0 0 200vmax rgba(14, 14, 20, .66); pointer-events: none; transition: top .25s, left .25s, width .25s, height .25s; }
+.coach-card { position: fixed; box-sizing: border-box; width: min(340px, calc(100vw - 32px)); padding: 16px; border-radius: var(--radius-md); background: var(--surface-card); color: var(--text-primary); box-shadow: 0 12px 32px rgba(0, 0, 0, .28); }
+.coach-card > * { margin: 0 0 8px; }
+.coach-actions { display: flex; justify-content: space-between; align-items: center; margin: 8px 0 0; }
+@media (prefers-reduced-motion: reduce) { .coach-hole { transition: none; } }

@@ -3,6 +3,7 @@
 // Contacts appear only when you ask, from Hunter (verified only). SeekFolio never submits applications.
 
 import { age } from "./bubbles.js";
+import { isDemo } from "./demo.js";
 import { api } from "./api.js";
 import { placeOk, countryOptions, regionOptions, cityOptions, plainHostname } from "./job-fields.js";
 
@@ -243,17 +244,17 @@ export function createLive(h) {
   function jobsView() {
     ensure();
     const S = h.S(), rows = L.status === "ready" || S.liveTab === "saved" ? filtered() : [];
-    const state = L.status === "idle" || L.status === "loading" ? `<div class="panel" role="status">Loading real postings from company job boards…</div>`
+    const state = L.status === "idle" || L.status === "loading" ? `<div class="panel" role="status">${isDemo() ? "Loading sample postings…" : "Loading real postings from company job boards…"}</div>`
       : L.status === "error" ? `<div class="panel"><h3 class="t-heading-16">Couldn’t load live jobs</h3><p class="t-body-14 muted" style="margin-top:8px">Check your internet connection, then try again.</p><div style="margin-top:16px">${btn("Try again", { a: "livereload", cls: "primary" })}</div></div>` : "";
     const filters = JSON.stringify([S.query, S.liveTab, S.liveSort, S.titles, S.level, S.exp, S.loc, S.salary, S.skills, S.auth, S.country, S.region, S.city]);
     if (filters !== L.filters) { L.filters = filters; L.page = 1; }
     const pages = Math.max(1, Math.ceil(rows.length / PER_PAGE));
     if (rows.length) L.page = Math.min(L.page, pages); // e.g. after hiding the last job on the last page
     const list = S.liveTab === "saved" || L.status === "ready"
-      ? rows.slice((L.page - 1) * PER_PAGE, L.page * PER_PAGE).map(card).join("") || `<div class="panel"><h3 class="t-heading-16">${S.liveTab === "saved" ? "Nothing saved yet" : "No postings match"}</h3><p class="t-body-14 muted" style="margin-top:8px">${S.liveTab === "saved" ? "Live jobs you save show up here." : "Clear your search, or unselect job titles to see every job."}</p></div>`
+      ? rows.slice((L.page - 1) * PER_PAGE, L.page * PER_PAGE).map(card).join("") || `<div class="panel"><h3 class="t-heading-16">${S.liveTab === "saved" ? "Nothing saved yet" : "No postings match"}</h3><p class="t-body-14 muted" style="margin-top:8px">${S.liveTab === "saved" ? "Live jobs you save show up here." : "Your job titles, search or location are hiding every posting."}</p>${S.liveTab === "saved" ? "" : `<div style="margin-top:16px">${btn("Expand filters to view jobs", { a: "liveall", cls: "primary" })}</div>`}</div>`
       : state;
     return `<div class="wrap"><h1 class="t-heading-28">Jobs</h1>
-      <p class="t-body-15 muted" style="margin-top:8px">Real postings from ${boards() ? boards() + " " : ""}company job boards.${L.at ? ` Fetched at ${L.at.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}.` : ""} <button class="link" data-a="livereload">Refresh</button></p>
+      <p class="t-body-15 muted" style="margin-top:8px">${isDemo() ? "Sample postings from invented companies." : `Real postings from ${boards() ? boards() + " " : ""}company job boards.`}${L.at ? ` Fetched at ${L.at.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}.` : ""} <button class="link" data-a="livereload">Refresh</button></p>
       ${L.failed.length ? `<div class="banner warn"><span class="t-body-14">Couldn’t load: ${esc(L.failed.join(", "))}.</span></div>` : ""}
       <div class="row" style="padding-top:24px;gap:16px"><div class="grow"><input class="input" data-a="query" data-input placeholder="Search by role, company or location" value="${esc(S.query)}" aria-label="Search live jobs"></div><div class="sort-w">${select(["Newest", "Most rules fit"], S.liveSort, "livesort", "Sort")}</div>${h.saveSearch?.() ?? ""}</div>
       <div class="jobs-grid" style="margin-top:24px">
@@ -300,6 +301,8 @@ export function createLive(h) {
     livehunter: (el) => findTeam(el.dataset.v),
     livecopy: (el) => { navigator.clipboard?.writeText(el.dataset.v); h.toast("Email copied."); },
     livereload: () => { L.status = "idle"; load(); },
+    // Clears everything that narrows the list. Jobs marked "Not interested" stay hidden.
+    liveall: () => { const S = h.S(); Object.keys(S.titles).forEach((t) => { S.titles[t] = false; }); S.query = S.country = S.region = S.city = ""; S.liveTab = "all"; L.page = 1; h.go("jobs"); h.render(); },
     livetab: (el) => { h.S().liveTab = el.dataset.v; h.render(); },
     livepage: (el) => { L.page = Number(el.dataset.v); h.render(); const top = document.querySelector(".jobs-grid"); top?.scrollIntoView({ block: "start" }); document.querySelector('.pager [aria-current="page"]')?.focus({ preventScroll: true }); },
     livesort: (el) => { h.S().liveSort = el.value; h.render(); },

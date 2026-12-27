@@ -7,6 +7,7 @@ import { createAssistant } from "./assistant.js";
 import { createAccount } from "./account.js";
 import { api, DEV_EMAIL } from "./api.js";
 import { session } from "./session.js";
+import { isDemo, demoNote } from "./demo.js";
 import { createSync, applyRules } from "./sync.js";
 import "./scroll.js";
 import { parseConnections, knownAt } from "./connections.js";
@@ -269,7 +270,7 @@ function today() {
       <section class="panel"><div class="row between"><h2 class="t-heading-20">Needs you · ${n}</h2><span class="eyebrow">Sorted by what gets a reply soonest</span></div>
         <div style="margin-top:24px">${prompts.join("") || `<p class="muted">${real() ? "Nothing needs you yet. Applications you track will show up here." : "Nothing needs you right now."}</p>`}</div></section>
       <section class="panel"><div class="row between"><h2 class="t-heading-20">Top matches${news.length ? ` · ${news.length}` : ""}</h2><a class="link" href="#/jobs">See all in Jobs →</a></div>
-        <div style="margin-top:24px">${news.map(({ j, summary }) => { const w = liveWay(j); return `<div class="todo"><button class="row grow" style="text-align:left" data-a="liveopen" data-v="${esc(j.id)}">${mono(j.company.slice(0, 2).toUpperCase(), j.company)}<div class="grow"><div class="t-heading-16">${esc(j.company)} · ${esc(j.title)}</div><div class="row wrap-row t-body-14 muted" style="gap:16px;margin-top:4px"><span>${summary}</span>${w.know.length ? `<span>You know ${w.know.length} ${w.know.length === 1 ? "person" : "people"}</span>` : ""}</div></div></button>${btn(S.liveSaved[j.id] ? "Saved ✓" : "Save", { a: "livesave", v: j.id })}${btn("Not interested", { a: "livehide", v: j.id, cls: "ghost u" })}</div>`; }).join("") || `<p class="muted" role="status">${top.status === "ready" ? "No postings match your job titles." : top.status === "error" ? "Couldn’t load live jobs. Check your connection." : "Loading real postings…"}</p>`}</div></section>    </div>
+        <div style="margin-top:24px">${news.map(({ j, summary }) => { const w = liveWay(j); return `<div class="todo"><button class="row grow" style="text-align:left" data-a="liveopen" data-v="${esc(j.id)}">${mono(j.company.slice(0, 2).toUpperCase(), j.company)}<div class="grow"><div class="t-heading-16">${esc(j.company)} · ${esc(j.title)}</div><div class="row wrap-row t-body-14 muted" style="gap:16px;margin-top:4px"><span>${summary}</span>${w.know.length ? `<span>You know ${w.know.length} ${w.know.length === 1 ? "person" : "people"}</span>` : ""}</div></div></button>${btn(S.liveSaved[j.id] ? "Saved ✓" : "Save", { a: "livesave", v: j.id })}${btn("Not interested", { a: "livehide", v: j.id, cls: "ghost u" })}</div>`; }).join("") || `<p class="muted" role="status">${top.status === "ready" ? `No postings match your job titles.</p><div style="margin-top:16px">${btn("Expand filters to view jobs", { a: "liveall" })}</div><p>` : top.status === "error" ? "Couldn’t load live jobs. Check your connection." : "Loading real postings…"}</p>`}</div></section>    </div>
     <aside class="stack" style="margin:0">
       <section class="panel"><h2 class="t-heading-20">This week</h2>
         <div class="stat"><div><b>${S.week.replies}</b><span class="eyebrow">Replies</span></div><div><b>${S.week.interviews}</b><span class="eyebrow">${real() ? "Interviews" : "Interview"}</span></div><div><b>${S.apps.length}</b><span class="eyebrow">Applied</span></div></div>
@@ -303,7 +304,7 @@ const fitFields = () => {
   <p class="t-body-14 muted" style="margin-top:4px">A job must mention every skill you check.</p>
   <div style="margin-top:8px">${D.SKILLS.map((k) => check(S.skills[k], k, "skill", k)).join("")}</div>
   <button class="btn ghost" data-a="addskill">+ Add skill</button>
-  <p class="t-body-14 muted" style="margin-top:8px">Skills come from your resume and the postings you view.</p>
+  <p class="t-body-14 muted" style="margin-top:8px">Skills come from your ${real() ? "profile" : "resume"} and the postings you view.</p>
   <div class="divider" style="margin-top:24px;padding-top:16px"><button class="row between brand-text t-body-14-m" style="width:100%;min-height:44px" data-a="more"><span>More rules: deal-breakers</span><span>${S.more ? "⌃" : "⌄"}</span></button>
   ${S.more ? `<div>${check(S.moreRules.onsite, "Hide jobs that need 5 days on-site", "moreRule", "onsite")}${check(S.moreRules.nosalary, "Hide jobs with no salary listed", "moreRule", "nosalary")}${check(S.moreRules.agency, "Hide staffing agencies", "moreRule", "agency")}</div>` : ""}</div>
   <div class="divider t-body-14 muted" style="margin-top:24px;padding-top:16px">Changes apply right away.</div>`;
@@ -540,7 +541,7 @@ function profile(tab) {
       ${row(1, `<div style="max-width:520px"><div class="row" style="gap:12px"><span class="t-heading-16">LinkedIn connections</span><span class="badge ${noConn() ? "" : "accepted"}">${S.conn ? "From your file" : noConn() ? "Not added" : "Imported Nov 30"}</span></div><p class="t-body-14 muted" style="margin-top:4px">${noConn() ? "Add your Connections.csv" : `${connCount()} connections${S.conn ? ` from ${esc(S.conn.file)}, kept in this browser only` : ""}`}. Used to show who you know at each company. You copy each message and open LinkedIn yourself.</p>
         ${real() ? "" : `<div class="eyebrow" style="margin-top:16px">Your background for LinkedIn searches · from your resume</div><p class="t-body-14" style="margin-top:4px">University of Washington · Outline Systems · Brightline</p>`}</div><div class="row">${filePick(noConn() ? "Add file" : "Update file")}${S.conn ? btn("Remove", { a: "delconn", cls: "ghost u" }) : ""}${btn("Edit", { a: "toast", v: "Editing your search background is simulated.", cls: "ghost u" })}</div>`)}
       ${row(2, `<div style="max-width:520px"><div class="row" style="gap:12px"><span class="t-heading-16">Email lookups (Hunter)</span><span class="badge">Built in</span></div><p class="t-body-14 muted" style="margin-top:4px">${hunterLeft} of 25 lookups left this month. Runs only when you open a hiring team. Only verified emails are shown.</p></div>`)}
-      ${row(3, `<div style="max-width:520px"><div class="t-heading-16">Job sources</div><p class="t-body-14 muted" style="margin-top:4px">${BOARDS.length} company job boards${((at) => (at ? `, fetched ${at}` : ""))(live.top(0).at)}.</p></div><span class="badge">Active</span>`)}
+      ${row(3, `<div style="max-width:520px"><div class="t-heading-16">Job sources</div><p class="t-body-14 muted" style="margin-top:4px">${isDemo() ? "Sample postings from invented companies" : `${BOARDS.length} company job boards${((at) => (at ? `, fetched ${at}` : ""))(live.top(0).at)}`}.</p></div><span class="badge">Active</span>`)}
       ${row(4, `<div style="max-width:520px"><div class="t-heading-16">Your data</div><p class="t-body-14 muted" style="margin-top:4px">Everything stays in this browser.</p></div><div class="row">${btn("Download my data", { a: "dldata" })}${btn("Delete my data", { a: "delask", cls: "ghost u" })}</div>`)}
       </div><p class="t-body-14 muted" style="margin-top:16px">This is a prototype. Gmail, LinkedIn, and Hunter are simulated${real() ? "" : " with sample data"}. Nothing is really sent.</p>`,
     settings: `<p class="t-body-14 muted">Your local workspace and demo preferences.</p><div class="panel" style="margin-top:16px"><div class="row between" style="align-items:flex-start;gap:24px"><div><div class="t-body-15-m">Ask before applying with a resume that isn’t tailored</div><p class="t-body-14 muted" style="margin-top:4px">Shows a short reminder when you choose Apply on company site. You can turn it off from the popup too.</p></div><button class="toggle ${S.prefs.askApply ? "on" : ""}" role="switch" aria-checked="${S.prefs.askApply}" aria-label="Ask before applying" data-a="toggleask"></button></div>
@@ -648,22 +649,24 @@ function onboarding(step) {
   const nav = (back, next, label = "Continue", dis = false) => `<div class="row between" style="margin-top:32px">${btn("Back", { a: "nav", v: back, cls: "ghost" })}${btn(label, { a: "nav", v: next, cls: "primary", dis })}</div>`;
   if (step === "welcome") return onbShell("welcome", `<div class="eyebrow brand">For tech job seekers</div><h1 class="t-display-40" style="margin-top:12px">Find the right jobs. Apply with your real experience.</h1>
       <p class="t-body-15 muted" style="margin-top:16px">SeekFolio finds jobs that fit your rules, helps tailor your resume with your own words, and shows who you know.</p>
-      <div style="margin-top:32px;display:flex;flex-direction:column;gap:12px;max-width:360px">${btn("Continue with Google", { a: "nav", v: "onb/resume", cls: "primary" })}${btn("Continue with email", { a: "nav", v: "onb/resume" })}</div>
+      <div style="margin-top:32px;display:flex;flex-direction:column;gap:12px;max-width:360px">${isDemo() ? btn("Continue", { a: "nav", v: "onb/resume", cls: "primary" }) : `${btn("Continue with Google", { a: "nav", v: "onb/resume", cls: "primary" })}${btn("Continue with email", { a: "nav", v: "onb/resume" })}`}</div>
       <p class="t-body-14 muted" style="margin-top:12px">Signing in does not connect Gmail. You choose that later, and it is send-only.</p>
       <div style="margin-top:32px">${promises.map((p) => `<div class="row" style="gap:12px;padding:6px 0"><span class="brand-text">✓</span><span class="t-body-15">${p}</span></div>`).join("")}</div>
       <p class="t-body-14 muted" style="margin-top:32px">By continuing you agree to the Terms and Privacy policy. · <a class="link" href="#/today">Already have an account? Log in</a></p>`);
+  // Nothing reads a resume yet, so a signed-in account is told so. The mock upload below is only for the sample view.
+  if (step === "resume" && real()) return onbShell("resume", `<h1 class="t-heading-28">Add your details</h1><p class="t-body-15 muted" style="margin-top:8px">Resume upload isn’t available in this demo. On the next screen, type your details and skills.</p>${nav("welcome", "onb/check", "Continue")}`);
   if (step === "resume") return onbShell("resume", `<h1 class="t-heading-28">Upload your resume</h1><p class="t-body-15 muted" style="margin-top:8px">We read it to fill in your profile. You can fix anything next.</p>
       <div class="dropzone ${o.file ? "done" : ""}" style="margin-top:24px">${o.file ? `<div class="t-heading-16">✓ ${esc(o.file === "typed" ? "Typed experience" : real() ? "Your resume" : "Ritika_Jossan_Resume.docx")}</div><p class="t-body-14 muted" style="margin-top:4px">${o.file === "typed" ? "Sample text used in this prototype." : "1 page · parsed as text"}</p>` : `<div class="t-body-15">Drop your resume here</div><p class="t-body-14 muted" style="margin-top:4px">PDF or Word, up to 5 MB</p><div style="margin-top:16px">${btn("Choose file", { a: "onbfile", v: "file", cls: "primary" })}</div>`}</div>
       <div style="margin-top:12px"><button class="link t-body-14" data-a="onbfile" data-v="typed">Type your experience instead</button></div>${nav("welcome", "onb/check", "Continue", !o.file)}`);
-  if (step === "check") return onbShell("check", `<h1 class="t-heading-28">Is this you?</h1><p class="t-body-15 muted" style="margin-top:8px">We filled this in from your resume. Change anything that’s off.</p>
+  if (step === "check") return onbShell("check", `<h1 class="t-heading-28">${real() ? "Your details" : "Is this you?"}</h1><p class="t-body-15 muted" style="margin-top:8px">${real() ? "Fill in what you like. You can change it later." : "We filled this in from your resume. Change anything that’s off."}</p>
       <section class="panel" style="margin-top:24px">${[["name", "Name"], ["title", "Current title"], ["loc", "Location"], ["years", "Years"], ["site", "Portfolio"], ["email", "Email"]].map(([k, l]) => `<div class="fieldrow"><label class="eyebrow" for="pf-${k}">${l}</label><input id="pf-${k}" class="fieldbox" data-a="onbfield" data-k="${k}" data-input value="${esc(pf[k])}"></div>`).join("")}</section>
-      <section class="panel" style="margin-top:16px"><div class="row between"><h2 class="t-heading-16">Skills we found</h2><span class="eyebrow">${o.skills.length} found</span></div><p class="t-body-14 muted" style="margin-top:4px">Only skills from your resume. Remove any that aren’t right.</p>
+      <section class="panel" style="margin-top:16px"><div class="row between"><h2 class="t-heading-16">${real() ? "Your skills" : "Skills we found"}</h2><span class="eyebrow">${o.skills.length} ${real() ? "added" : "found"}</span></div><p class="t-body-14 muted" style="margin-top:4px">${real() ? "Add the skills you really have." : "Only skills from your resume. Remove any that aren’t right."}</p>
         <div class="chip-stack" style="margin-top:12px">${o.skills.map((s) => `<button class="chip selected" data-a="onbskilldel" data-v="${esc(s)}" aria-label="Remove ${esc(s)}">${esc(s)}<span class="x">✕</span></button>`).join("")}</div>
         <div class="row" style="margin-top:12px;gap:8px"><input class="fieldbox" style="max-width:260px" placeholder="Add a skill you really have" aria-label="Add a skill" data-a="onbnewskill" data-input value="${esc(o.newSkill)}">${btn("+ Add a skill", { a: "onbaddskill" })}</div></section>${nav("onb/resume", "onb/rules", "Looks right, continue")}`);
   if (step === "rules") { let f = fitFields().split('<div class="divider" style="margin-top:24px;padding-top:16px"><button')[0];
     f = f.replace('<label class="field-label t-body-14">Salary floor</label>', `<div class="row between t-body-14-m" style="margin-top:16px"><span>Work setup</span></div><div class="row wrap-row" style="gap:16px">${["Remote", "Hybrid", "On-site"].map((k) => check(o.setup[k], k, "onbsetup", k)).join("")}</div><label class="field-label t-body-14">Salary floor</label>`);
     return onbShell("rules", `<h1 class="t-heading-28">What are you looking for?</h1><p class="t-body-15 muted" style="margin-top:8px">These five rules decide which jobs fit. Job titles decide which jobs appear. You can change them any time.</p><section class="panel" style="margin-top:24px">${f}</section>${nav("onb/check", "onb/finding", "Find my matches")}`, { wide: true }); }
-  if (step === "finding") { const items = [["Read your resume", ""], ["Set your fit rules", ""], [`Searching ${BOARDS.length} company job boards`, `Checked ${Math.min(ui.prog * 8, BOARDS.length)} of ${BOARDS.length}`], ["Checking each posting", ""], ...(S.conn ? [["Looking for people you know", ""]] : [])];
+  if (step === "finding") { const items = [[real() ? "Read your details" : "Read your resume", ""], ["Set your fit rules", ""], isDemo() ? ["Searching sample postings", ""] : [`Searching ${BOARDS.length} company job boards`, `Checked ${Math.min(ui.prog * 8, BOARDS.length)} of ${BOARDS.length}`], ["Checking each posting", ""], ...(S.conn ? [["Looking for people you know", ""]] : [])];
     return onbShell("finding", `<h1 class="t-heading-28">Finding matches…</h1><p class="t-body-15 muted" style="margin-top:8px">This takes a moment. You can leave this page open.</p><section class="panel" style="margin-top:24px">${items.map(([l, sub], i) => `<div class="prog"><span class="dot ${i < ui.prog ? "done" : i === ui.prog ? "now" : ""}">${i < ui.prog ? "✓" : i === ui.prog ? "●" : ""}</span><span class="t-body-15 grow">${l}</span>${i === ui.prog && sub ? `<span class="eyebrow">${sub}</span>` : ""}</div>`).join("")}</section>`); }
   if (step === "ready") { const news = D.JOBS.filter((j) => j.status === "new"), know = news.filter((j) => wayText(j).startsWith("you know")).length;
     return onbShell("ready", `<h1 class="t-heading-28">You’re set</h1><p class="t-body-15" style="margin-top:8px">We found ${news.length} matches for you, ${esc(pf.name.split(" ")[0])}. All ${news.length} fit your 5 rules. ${noConn() ? "Open any job to see who you already know there." : `${know} of them ${know === 1 ? "has" : "have"} people you know.`}</p>
@@ -694,7 +697,10 @@ function focusCombo() {
   document.querySelector('.dd-opt[data-active="true"]')?.scrollIntoView?.({ block: "nearest" });
 }
 
+// Nothing is drawn until the sign-in check has answered: until then the page does not know whose data to show.
+let signInKnown = false;
 function render() {
+  if (!signInKnown) return;
   const [r, p, p2] = route(); const y = window.scrollY;
   const onb = r === "welcome" || r === "onb";
   if (sync.required() && !onb) { go("welcome"); return; } // an account with no confirmed rules finishes onboarding first
@@ -702,7 +708,7 @@ function render() {
   if (!(onb && p === "finding") && ui.findTimer) { clearInterval(ui.findTimer); ui.findTimer = null; }
   const cur = { today: "today", jobs: "jobs", job: "jobs", message: "jobs", tailor: "jobs", cover: "jobs", live: "jobs", applied: "applied", app: "applied", profile: "profile" }[r] || "today";
   const view = { today: today, jobs: () => live.jobsView(), live: () => live.detailView(p), job: () => jobDetail(p), message: () => compose(p, p2), tailor, cover, applied, app: () => appDetail(p), profile: () => profile(p || S.profileTab) }[r] || today;
-  document.getElementById("app").innerHTML = (onb ? onboarding(r === "welcome" ? "welcome" : p || "resume") : header(cur) + `<main class="page">${view()}</main>` + footerHtml())
+  document.getElementById("app").innerHTML = (isDemo() ? `<p class="t-body-14 banner" role="note" style="margin:0;border-radius:0;justify-content:center;text-align:center">${demoNote(r, p)}</p>` : "") + (onb ? onboarding(r === "welcome" ? "welcome" : p || "resume") : header(cur) + `<main class="page">${view()}</main>` + footerHtml())
     + (ui.modal?.type === "apply" ? applyModal() : ui.modal?.type === "followup" ? followupModal() : ui.modal?.type === "confirm" ? confirmModal() : "")
     + (ui.sheet?.type === "people" ? peopleSheet() : ui.sheet?.type === "resume" ? resumeSheet() : "")
     + (ui.toast ? `<div class="toast" role="status">${esc(ui.toast.msg)} ${ui.toast.undo ? `<button class="link" style="color:#fff;margin-left:12px" data-a="undo">Undo</button>` : ""}</div>` : "")
@@ -723,7 +729,7 @@ const A = {
   reset: () => { S = fresh(); if (real()) blankSamples(); ui = { modal: null, sheet: null, toast: null, demo: false, prog: 0, findTimer: null }; go("today"); render(); toast("Demo data reset."); },
   title: (el) => { S.titles[el.dataset.v] = !S.titles[el.dataset.v]; render(); },
   addtitle: () => toast("Adding custom titles is simulated in this prototype."),
-  addskill: () => toast("New skills come from your resume and the postings you view."),
+  addskill: () => toast(`New skills come from your ${real() ? "profile" : "resume"} and the postings you view.`),
   skill: (el) => { S.skills[el.dataset.v] = !S.skills[el.dataset.v]; render(); },
   more: () => { S.more = !S.more; render(); },
   moreRule: (el) => { S.moreRules[el.dataset.v] = !S.moreRules[el.dataset.v]; render(); },
@@ -886,7 +892,22 @@ if (!location.hash) location.hash = "#/today";
 // Who is signed in and whether their rules are confirmed; an account that is not is sent to onboarding. Rules the
 // server holds are shown here, so a new browser does not start from the defaults and then overwrite them.
 // The first paint waits for this answer, so a real account never flashes the sample person.
-sync.init().then((saved) => {
+// The free server sleeps when unused, so say why the page is still empty after a few seconds.
+// On the demo, a browser that has not signed in here gets the sign-in page at once: it is a static page, while
+// asking the server who this is can take a minute or two when it is asleep.
+const SIGNED_IN_HINT = "seekfolio-signed-in";
+const hint = (value) => { try { if (value === undefined) return localStorage.getItem(SIGNED_IN_HINT); if (value) localStorage.setItem(SIGNED_IN_HINT, "1"); else localStorage.removeItem(SIGNED_IN_HINT); } catch { /* no storage: ask the server */ } return null; };
+const straightToSignIn = isDemo() && !location.search && !hint();
+if (straightToSignIn) location.replace("/login.html");
+const wakingTimer = straightToSignIn ? undefined : setTimeout(() => { document.getElementById("app").innerHTML = `<p class="t-body-15 muted" role="status" style="padding:32px">Waking up the server. This can take up to two minutes.</p>`; }, 5000);
+(straightToSignIn ? new Promise(() => {}) : sync.init()).then(async (saved) => {
+  clearTimeout(wakingTimer);
+  if (sync.down()) return; // session.js is already on its way to the sign-in page, which says what is wrong
+  // Signed out (a 401): go to sign-in without drawing the sample person first. The answer is cached.
+  if (sync.status() === "exempt" && (await session.load()) === null) { hint(false); session.onSignedOut(); return; }
+  signInKnown = true;
+  if (sync.real()) hint(true);
+  if (location.search === "?app") history.replaceState(null, "", location.pathname + location.hash);
   if (sync.real()) blankSamples(); else restoreSamples();
   if (saved) { applyRules(S, saved); sync.adopt(S); }
   render();

@@ -3,6 +3,8 @@
    the status messages, the "Watch the tour" dialog and the animated hero panel. A visitor who is
    already signed in goes straight to the app. */
 import { startHeroPanel } from "./hero-panel.js";
+import { isDemo } from "./demo.js";
+import { startCoach } from "./coach.js";
 import { UNAVAILABLE_FLAG } from "./signed-out.js";
 
 const $ = (id) => document.getElementById(id);
@@ -19,6 +21,11 @@ function show(text, kind) {
 // outage and a restart look alike, and the page must not claim to know which. Wording the owner's, 2026-12-25.
 const API_DOWN = "Sign-in is unavailable right now. Please try again later — your saved jobs and applications are safe.";
 
+// The free server sleeps when nobody is using it, and the first request then waits while it starts. After a few
+// seconds without an answer the page says so; after much longer it gives up and shows the notice above.
+const API_WAKING = "Waking up the server. This can take up to two minutes.";
+const WAKING_AFTER_MS = 5000, GIVE_UP_AFTER_MS = 150000;
+
 const LOGIN_FLAGS = {
   failed: "Sign-in did not work, try again.",
   expired: "That sign-in link has expired or was already used. Ask for a new one.",
@@ -30,6 +37,9 @@ const LOGIN_FLAGS = {
 // link, which cannot be `disabled`: it carries aria-disabled and the `.btn.disabled` rule styles.css already
 // has for a dead button, and the click handler refuses.
 let apiDown = false;
+// The demo's host sleeps often, so there the controls stay usable while it wakes: a request simply waits for it.
+let waking = false;
+const DEMO_WAKING = "The server is waking up. You can sign in now; sending the link may take up to two minutes.";
 
 function signInEnabled(on) {
   const link = $("google-btn"), btn = $("email-btn");
@@ -43,13 +53,24 @@ function apiIsDown() {
   signInEnabled(false);
 }
 
+// Still no answer: sign-in cannot work yet, so the controls are off until the check above comes back.
+function apiIsWaking() {
+  if (isDemo()) { waking = true; show(DEMO_WAKING); return; }
+  apiDown = true;
+  show(API_WAKING);
+  signInEnabled(false);
+}
+
 // A later check answered, so the API is back: clear the notice and let the visitor sign in again.
 function apiIsUp() {
+  if (waking) { waking = false; status.hidden = true; status.textContent = ""; }
   if (!apiDown) return;
   apiDown = false;
   status.hidden = true;
   status.textContent = "";
   signInEnabled(true);
+  const flag = new URLSearchParams(location.search).get("login");
+  if (flag !== UNAVAILABLE_FLAG && LOGIN_FLAGS[flag]) show(LOGIN_FLAGS[flag], "error");
 }
 
 function wireEmail() {
@@ -60,6 +81,7 @@ function wireEmail() {
     const email = input.value.trim();
     if (!email || !input.checkValidity()) { show("Enter a valid email address.", "error"); input.focus(); return; }
     btn.disabled = true;
+    if (waking) { waking = false; show("Sending your link. The server is waking up, so this can take up to two minutes."); }
     try {
       const r = await fetch("/api/auth/email", {
         method: "POST",
@@ -118,8 +140,27 @@ function wireTour() {
 
 async function init() {
   const flag = new URLSearchParams(location.search).get("login");
-  if (flag === UNAVAILABLE_FLAG) apiIsDown(); // the app already found the API down and sent the visitor here
+  const preview = new URLSearchParams(location.search).has("preview");
+  // The app got no good answer and sent the visitor here. Most often the server is only waking, and the check
+  // below settles which it is.
+  if (flag === UNAVAILABLE_FLAG) preview ? apiIsDown() : apiIsWaking();
   else if (flag && LOGIN_FLAGS[flag]) show(LOGIN_FLAGS[flag], "error");
+
+  if (isDemo()) {
+    const note = document.createElement("p");
+    note.className = "t-body-14 banner";
+    note.textContent = "Portfolio demo: jobs are invented, and some features only simulate what they would do.";
+    $("google-btn").before(note);
+    // Google sign-in is not set up for the demo, so only email is offered.
+    $("google-btn").style.display = "none";
+    document.querySelector(".auth-or").style.display = "none";
+    const newHere = [...document.querySelectorAll(".hero-auth p")].find((p) => p.textContent.startsWith("New here?"));
+    if (newHere) newHere.textContent = "New here? Signing in with your email creates your account.";
+    // The page's own headline describes reading real postings, which the demo does not do.
+    document.querySelector(".eyebrow.brand").textContent = "Portfolio demo";
+    document.querySelector(".hero-title").textContent = "See how SeekFolio matches roles to your work";
+    document.querySelector(".hero-sub").textContent = "Try the app with sample job postings: set your fit rules, browse matches and track applications.";
+  }
 
   wireEmail();
   wireGoogle();
@@ -130,15 +171,21 @@ async function init() {
   // Already signed in: go to the app. A plain check of the existing cookie, so this page never runs the
   // local dev sign-in (that would sign you in and bounce you away before you could see the page).
   // `?preview=1` stays on the page even when signed in, to look at the design.
-  if (new URLSearchParams(location.search).has("preview")) return;
+  if (preview) return;
+  const slow = setTimeout(apiIsWaking, WAKING_AFTER_MS);
+  // The tour waits a moment, so someone already signed in on an awake server has left before it appears. It does
+  // not cover a notice about a failed or expired link.
+  let leaving = false;
+  if (isDemo() && (!flag || flag === UNAVAILABLE_FLAG)) setTimeout(() => { if (!leaving) startCoach(); }, 900);
   try {
-    const r = await fetch("/api/me", { credentials: "same-origin", referrerPolicy: "no-referrer" });
-    if (r.ok) location.replace("/");
+    const r = await fetch("/api/me", { credentials: "same-origin", referrerPolicy: "no-referrer", signal: AbortSignal.timeout(GIVE_UP_AFTER_MS) });
+    if (r.ok) (leaving = true), location.replace(isDemo() ? "/?app" : "/"); // "?app" tells the app not to send them straight back
     // A 5xx is the API itself; a 401 is the ordinary signed-out visitor and any other 4xx is not an outage,
     // so both leave the page exactly as it was.
     else if (r.status >= 500) apiIsDown();
     else apiIsUp();
   } catch { apiIsDown(); /* no answer at all: say so, rather than leave a silent dead end */ }
+  finally { clearTimeout(slow); }
 }
 
 init();

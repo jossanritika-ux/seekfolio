@@ -111,3 +111,20 @@ test("the app's signed-out path sends an unreachable API to the login page with 
   assert.doesNotThrow(() => installSignedOutRedirect({ setSignedOutHandler: () => {} }, loc));
 });
 
+
+const WAKING = "Waking up the server. This can take up to two minutes.";
+
+test("a server that is slow to answer gets the waking message, which clears once it answers", async () => {
+  let answer;
+  const slow = (path) => (path === "/api/me" ? new Promise((r) => { answer = r; }) : json(401, {}));
+  const p = await openPage({ server: slow });
+  assert.equal(p.status().hidden, true, "nothing for the first few seconds");
+  await new Promise((r) => setTimeout(r, 5100));
+  assert.equal(p.status().textContent, WAKING);
+  assert.equal(p.doc.getElementById("email-btn").disabled, true);
+
+  answer(json(401, {}));
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(p.status().hidden, true);
+  assert.equal(p.doc.getElementById("email-btn").disabled, false);
+});
