@@ -225,8 +225,7 @@ to read jobs. Alerts are triggered by an event, so `ingest` never depends on
 
 Sessions, sign-in tokens, saved state, saved searches and the alert log live in
 PostgreSQL. See "Accounts" in [`seekfolio-api/README.md`](seekfolio-api/README.md)
-for cookies, lifetimes, environment variables, and privacy behavior; the design is
-`docs/superpowers/specs/2026-12-20-seekfolio-accounts-design.md`.
+for cookies, lifetimes, environment variables, and privacy behavior.
 
 **What is deliberately not built yet.** Billing, server-side match scoring,
 resume file storage, outreach, and the signed-out login page, account menu and

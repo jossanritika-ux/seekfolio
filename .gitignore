@@ -41,3 +41,23 @@ db-backups/
 # Cloudflare Pages upload copy and wrangler state
 /dist/
 .wrangler/
+
+# Working notes that stay on this computer. The repository is public, and these are internal process
+# documents or operational detail — hosting steps, account setup, planning — that a reader of the code
+# has no use for. They are untracked, NOT deleted: every one of them remains on disk.
+#
+# The five legal documents that tools/build-legal.mjs compiles into the public pages are deliberately
+# NOT ignored and must never be: prepare-pages.sh fails without them, and the site would lose its
+# privacy policy, terms, cookie notice, takedown policy and subprocessor list.
+/callback-figma-make-m3-lite.md
+/callback-figma-make-prompts.md
+/docs/deployment/
+/docs/superpowers/
+backups/*/README.md
+/docs/legal/README.md
+/docs/legal/data-retention-schedule.md
+/docs/legal/data-subject-requests-procedure.md
+/docs/legal/email-compliance.md
+/docs/legal/incident-response-and-breach-notification.md
+/docs/legal/launch-compliance-checklist.md
+/docs/legal/security-overview.md
