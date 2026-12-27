@@ -76,6 +76,16 @@ export function createSession({ storage = globalThis.localStorage, onSignedOut =
     };
   }
 
+  // Sign-out: this browser keeps no one's onboarding profile or resume. Only those fields go; saved jobs and the
+  // rest stay, because the copy offer above reads them.
+  function clearOnboarding() {
+    let S;
+    try { S = JSON.parse(storage.getItem(LEGACY_KEY) || "null"); } catch { return; }
+    if (!S || typeof S !== "object" || !S.onb || typeof S.onb !== "object") return;
+    S.onb = { ...S.onb, file: false, resumeLines: null, profile: { name: "", title: "", loc: "", years: "", site: "", email: "" }, skills: [] };
+    try { storage.setItem(LEGACY_KEY, JSON.stringify(S)); } catch { /* storage full or off: nothing more to remove */ }
+  }
+
   // Whether there is something to offer: saved jobs or applications that were not copied yet. The profile and the
   // fit rules alone do not count, because an untouched browser holds the sample ones.
   async function hasLocalState() {
@@ -113,7 +123,7 @@ export function createSession({ storage = globalThis.localStorage, onSignedOut =
     return { status: "imported", saved: saved.sent, applications: apps.sent, skipped: saved.skipped + apps.skipped };
   }
 
-  return { load, csrf, reset, hasLocalState, importLocalState, onSignedOut: signedOut, setSignedOutHandler: (f) => { handler = f; }, onApiUnavailable: apiUnavailable, setApiUnavailableHandler: (f) => { unavailableHandler = f; }, bind: (a) => { api = a; } };
+  return { load, csrf, reset, clearOnboarding, hasLocalState, importLocalState, onSignedOut: signedOut, setSignedOutHandler: (f) => { handler = f; }, onApiUnavailable: apiUnavailable, setApiUnavailableHandler: (f) => { unavailableHandler = f; }, bind: (a) => { api = a; } };
 }
 
 export const session = createSession();

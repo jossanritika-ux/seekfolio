@@ -9,7 +9,7 @@ import { api, DEV_EMAIL } from "./api.js";
 import { session } from "./session.js";
 import { isDemo, demoNote } from "./demo.js";
 import { extractText, guessProfile, ERRORS } from "./resume-parse.js";
-import { createSync, applyRules } from "./sync.js";
+import { createSync, applyRules, applySaved, mergeFound } from "./sync.js";
 import "./scroll.js";
 import { parseConnections, knownAt } from "./connections.js";
 import { footerHtml } from "./site-footer.js";
@@ -50,7 +50,8 @@ function restoreSamples() {
   delete S.blank;
 }
 let ui = { modal: null, sheet: null, toast: null, demo: false, prog: 0, findTimer: null };
-const save = () => localStorage.setItem(KEY, JSON.stringify(S));
+// A signed-in account's resume lines live on the server and are fetched on every load, never kept in this browser.
+const save = () => localStorage.setItem(KEY, JSON.stringify(real() ? { ...S, onb: { ...S.onb, resumeLines: null } } : S));
 
 /* ---------------- helpers ---------------- */
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -114,7 +115,10 @@ async function readResume(file) {
   try {
     const { lines } = await extractText(file), { skills, ...found } = guessProfile(lines, [...D.SKILLS_FOUND, ...D.SKILLS, ...D.TAILOR_SKILLS.map(([s]) => s)]);
     const all = [...skills, ...skillsIn(lines.join("\n"))].filter((s, i, a) => a.findIndex((x) => x.toLowerCase() === s.toLowerCase()) === i);
-    Object.assign(S.onb, { file: file.name, resumeLines: lines, profile: found, skills: all });
+    // First-time onboarding fills everything from the file; an account that already has details keeps them.
+    if (real() && !sync.required()) { Object.assign(S.onb, { file: file.name, resumeLines: lines }); mergeFound(S, found, all); }
+    else Object.assign(S.onb, { file: file.name, resumeLines: lines, profile: found, skills: all });
+    ui.fromServer = false; sync.pushProfile(S); sync.pushResume(S);
   } catch (e) { S.onb.err = e.code ? e.message : ERRORS.unreadable; }
   ui.reading = false; render();
 }
@@ -167,6 +171,9 @@ const IN_RESUME = ["Figma", "Cross-functional collaboration", ...REWORDS.map(([s
 // A signed-in account tailors its own uploaded lines. The canned rewordings fit only the sample resume, so they are not used there.
 const ownLines = () => (real() && S.onb.resumeLines?.length ? S.onb.resumeLines : null);
 const baseLines = () => ownLines() || D.RESUME_LINES;
+// A signed-in account that never added a resume (it finished onboarding before upload existed) has nothing to tailor.
+const needsResume = () => real() && !ownLines();
+const resumePrompt = (cls = "") => `<p class="t-body-14" role="status">${ui.reading ? "Reading your resume…" : "Add your resume to tailor it for this job."}</p>${S.onb.err ? `<p class="t-body-14" role="alert">${esc(S.onb.err)}</p>` : ""}<div class="foot-actions">${resumePick("Upload resume", cls)}</div>`;
 // The line of skills in an uploaded resume: "Skills: A · B · C", or the line under a "Skills" heading.
 function ownSkillLine(lines) {
   const at = lines.findIndex((l, i) => /^(technical |core |key )?skills\s*:/i.test(l) || /^(technical |core |key )?skills$/i.test(lines[i - 1] || ""));
@@ -220,6 +227,7 @@ const resumeText = () => {
 function liveResume(j) {
   S.current = j.id; useJob(j.id); S.target = { id: j.id, company: j.company, title: j.title, location: j.location, signals: j.signals, text: live.textFor(j) };
   const t = tailorInfo(), apply = (cls) => btn("Apply on company site ↗", { a: "liveapply", v: j.id, cls });
+  if (needsResume()) return resumePrompt("primary full");
   if (t.state !== "done") return `<p class="t-body-14">Your resume: <b>Original</b>${real() ? "" : " · Ritika_Jossan_Resume.docx"}</p><div class="foot-actions">${btn(t.state === "part" ? "Continue tailoring" : "Tailor resume", { a: "nav", v: "tailor", cls: "primary full" })}${btn("Create cover letter", { a: "nav", v: "cover", cls: "full" })}</div>`;
   return `<p class="t-body-14"><b>Your tailored resume for this job is ready.</b> You apply on ${esc(j.company)}’s site.</p><div class="foot-actions">${apply("primary full")}${btn("View", { a: "viewresume", cls: "sm" })}${btn("Word", { a: "dlresume", cls: "sm" })}${btn("PDF", { a: "pdfresume", cls: "sm" })}${btn("Edit resume", { a: "nav", v: "tailor", cls: "sm span" })}${btn("Create cover letter", { a: "nav", v: "cover", cls: "sm span2" })}</div>`;
 }
@@ -395,7 +403,7 @@ function jobDetail(id) {
   const asking = !isApplied && (S.opened.some((o) => o.id === j.id) || (j.id === "northstar" && S.prompts.northstar));
   const bars = (items) => `<div class="bars">${items.map(([, k]) => `<span class="bar ${k}"></span>`).join("")}</div>`;
   const first = co.split(" ")[0];
-  const resumeBar = t.state === "done"
+  const resumeBar = needsResume() ? resumePrompt("primary full") : t.state === "done"
     ? `<p class="t-body-14"><b>Your tailored resume for this job is ready.</b> Apply on the company site when you are.</p>
       <div class="eyebrow" style="margin-top:12px">Apply with</div>
       ${[["tailored", `Tailored for ${first}`, `${t.ch.length} changes · Dec 2`], ["original", "Original", real() ? "Your resume" : "Ritika_Jossan_Resume.docx · Nov 20"]].map(([k, a, b]) => `<button class="radio-row" role="radio" aria-checked="${S.applyWith === k}" data-a="applywith" data-v="${k}"><span class="radio ${S.applyWith === k ? "on" : ""}"></span><span class="t-body-14"><b>${a}</b> <span class="muted">· ${b}</span></span></button>`).join("")}
@@ -445,6 +453,7 @@ function applyModal() {
 
 function tailor() {
   useJob(S.current); S.tailor.job = S.current;
+  if (needsResume()) return `<div class="wrap"><a class="back t-body-14" href="#/${jobPath(S.current)}">← Back to job</a><section class="panel" style="margin-top:24px">${resumePrompt("primary")}</section></div>`;
   const t = tailorInfo(), j = currentJob(), k = kit();
   const lines = resumeText();
   const changeCard = (c, i) => {
@@ -680,6 +689,7 @@ function onboarding(step) {
       <p class="t-body-14 muted" style="margin-top:32px">By continuing you agree to the Terms and Privacy policy. · <a class="link" href="#/today">Already have an account? Log in</a></p>`);
   if (step === "resume") { const typed = o.file === "typed", name = typed ? "Typed experience" : o.file === "file" ? "Ritika_Jossan_Resume.docx" : o.file;
     const zone = ui.reading ? `<div class="t-heading-16" role="status">Reading your resume…</div>`
+      : ui.fromServer && o.file && !typed ? `<div class="t-heading-16" role="status">✓ You already have a resume: ${esc(o.file)}. Replace it or continue.</div>`
       : o.file ? `<div class="t-heading-16">✓ ${esc(name)}</div><p class="t-body-14 muted" style="margin-top:4px">${typed ? (real() ? "You’ll type your details next." : "Sample text used in this prototype.") : o.file === "file" ? "1 page · parsed as text" : "parsed as text"}</p>`
       : `<div class="t-body-15">Drop your resume here</div><p class="t-body-14 muted" style="margin-top:4px">PDF or Word, up to 5 MB. Read in this browser. Never uploaded.</p>${o.err ? `<p class="t-body-14" role="alert" style="margin-top:8px;color:var(--danger-text, #b3261e)">${esc(o.err)}</p>` : ""}<div style="margin-top:16px">${resumePick(o.err ? "Choose another file" : "Choose file")}</div>`;
     return onbShell("resume", `<h1 class="t-heading-28">Upload your resume</h1><p class="t-body-15 muted" style="margin-top:8px">We read it to fill in your profile. You can fix anything next.</p>
@@ -746,7 +756,7 @@ function render() {
 
 /* ---------------- actions ---------------- */
 const A = {
-  nav: (el) => { if (el.dataset.v === "onb/finding") sync.pushFitRules(S); go(el.dataset.v); }, // "Find my matches" finishes onboarding
+  nav: (el) => { if (el.dataset.v === "onb/finding") sync.pushFitRules(S); if (el.dataset.v === "onb/rules") sync.pushProfile(S); go(el.dataset.v); }, // "Find my matches" finishes onboarding
   bubblepause: (el) => { el.textContent = togglePause() ? "Play" : "Pause"; },
   ddtoggle: (el) => { const key = el.dataset.v; ui.dd = ui.dd === key ? null : key; ui.ddq = ""; ui.ddi = 0; render(); document.querySelector(ui.dd ? (["country", "region", "city"].includes(key) ? '[data-a="ddsearch"]' : '.dd-opt[aria-selected="true"], .dd-opt') :`[data-a="ddtoggle"][data-v="${key}"]`)?.focus(); },
   ddpick: (el) => { const key = el.dataset.for; ui.dd = null; A[key]?.({ value: el.dataset.v, dataset: { a: key } }); render(); document.querySelector(`[data-a="ddtoggle"][data-v="${key}"]`)?.focus(); },
@@ -811,16 +821,16 @@ const A = {
   delver: (el) => { S.versionsDeleted[el.dataset.v] = true; render(); },
   dldata: () => download("seekfolio-data.json", JSON.stringify(S, null, 2), "application/json"),
   delask: () => { ui.modal = { type: "confirm", title: "Delete my data?", body: "This clears saved jobs, applications, resume versions and messages stored in this browser. It can’t be undone.", ok: "Delete my data", act: "reset", id: "" }; render(); },
-  onbfile: (el) => { S.onb.file = el.dataset.v; S.onb.err = ""; render(); },
+  onbfile: (el) => { S.onb.file = el.dataset.v; S.onb.err = ""; ui.fromServer = false; render(); },
   lisample: () => { S.liNone = false; S.compose = null; toast("Sample connections added."); },
   csvfile: (el) => readConnections(el.files[0]),
   resumefile: (el) => { const f = el.files[0]; el.value = ""; readResume(f); },
   delconn: () => { S.conn = null; S.liNone = true; S.compose = null; toast("Imported connections removed."); },
   allknow: () => { ui.sheet.allKnow = true; render(); },
-  onbfield: (el) => { S.onb.profile[el.dataset.k] = el.value; },
-  onbskilldel: (el) => { S.onb.skills = S.onb.skills.filter((x) => x !== el.dataset.v); render(); },
+  onbfield: (el) => { S.onb.profile[el.dataset.k] = el.value; sync.pushProfile(S); },
+  onbskilldel: (el) => { S.onb.skills = S.onb.skills.filter((x) => x !== el.dataset.v); sync.pushProfile(S); render(); },
   onbnewskill: (el) => { S.onb.newSkill = el.value; },
-  onbaddskill: () => { const v = S.onb.newSkill.trim(); if (v && !S.onb.skills.includes(v)) S.onb.skills.push(v); S.onb.newSkill = ""; render(); },
+  onbaddskill: () => { const v = S.onb.newSkill.trim(); if (v && !S.onb.skills.includes(v)) S.onb.skills.push(v); S.onb.newSkill = ""; sync.pushProfile(S); render(); },
   onbsetup: (el) => { S.onb.setup[el.dataset.v] = !S.onb.setup[el.dataset.v]; render(); },
   finishlater: () => { go("today"); toast("Progress saved. You can finish setup any time."); },
   apply: () => { if ((tailorInfo().state !== "done" || S.applyWith === "original") && S.prefs.askApply) { ui.modal = { type: "apply" }; render(); } else A.applyanyway(); },
@@ -870,7 +880,7 @@ const A = {
 };
 
 const sync = createSync({ api, session, devEmail: DEV_EMAIL });
-const account = createAccount({ esc, btn, render: () => render(), toast, download, S: () => S, ui: () => ui, navigate: (u) => location.assign(u) });
+const account = createAccount({ esc, btn, resumePick, sync, render: () => render(), toast, download, S: () => S, ui: () => ui, navigate: (u) => location.assign(u) });
 const live = createLive({ saveSearch: () => account.saveSearchButton(), resumeBar: liveResume, known: imported, way: liveWay, ava, S: () => S, ui: () => ui, render: () => render(), esc, btn, mono, select, fitFields, toast, go, visaOn, setUndo: (fn) => { A._undo = fn; } });
 Object.assign(A, live.actions, account.actions);
 
@@ -939,5 +949,7 @@ const wakingTimer = straightToSignIn ? undefined : setTimeout(() => { document.g
   if (location.search === "?app") history.replaceState(null, "", location.pathname + location.hash);
   if (sync.real()) blankSamples(); else restoreSamples();
   if (saved) { applyRules(S, saved); sync.adopt(S); }
+  // The server's profile and resume replace this browser's; they were just read, so nothing is pushed back.
+  if (sync.real()) { applySaved(S, sync.saved()); ui.fromServer = !!S.onb.resumeLines; }
   render();
 });

@@ -1,4 +1,4 @@
-// What the signed-in account adds to the app: job alerts, saved searches, download and delete, sign out
+// What the signed-in account adds to the app: job alerts, saved searches, download and delete, your resume, sign out
 // (all in Profile > Settings), the "Save this search" button on Jobs, and the offer to copy this browser's
 // old saved data into the account (a banner on Today). Same-origin calls only, through api.js; every
 // user-provided string (an email, a search name) goes through `esc` before it is rendered.
@@ -79,10 +79,26 @@ export function createAccount(h) {
       <div class="row" style="margin-top:16px">${btn("Download my data", { a: "acctexport" })}${btn("Delete my account", { a: "acctdelask", cls: "ghost u" })}</div>
       <p class="t-caption-12" style="margin-top:12px">Your rights and what we store: <a class="link" href="/privacy.html">Privacy Policy</a> · <a class="link" href="/terms.html">Terms</a></p>`);
     const out = panel("Sign out", `<div class="row between" style="margin-top:8px;gap:24px"><p class="t-body-14 muted">Signed in as ${esc(acct.me.email)}.</p>${btn("Sign out", { a: "signout" })}</div>`);
-    return alerts + searches + data + out;
+    return alerts + searches + (h.sync.real() ? resumePanel() : "") + data + out;
   }
 
-  const leave = () => { session.reset(); h.navigate("/login.html"); };
+  // Leaving drops this person's profile and resume from the page and from the saved copy in this browser.
+  const leave = () => {
+    const onb = h.S().onb;
+    Object.assign(onb, { file: false, resumeLines: null, profile: { name: "", title: "", loc: "", years: "", site: "", email: "" }, skills: [] });
+    session.clearOnboarding(); session.reset(); h.navigate("/login.html");
+  };
+
+  function resumePanel() {
+    const { file, resumeLines: lines, err } = h.S().onb;
+    const has = Array.isArray(lines) && lines.length && file && file !== "typed";
+    const body = has
+      ? `<p class="t-body-15-m" style="margin-top:8px">${esc(file)} · ${plural(lines.length, "line")}</p><div class="t-body-14 muted" style="margin-top:4px">${lines.slice(0, 3).map((l) => `<div>${esc(String(l).slice(0, 120))}</div>`).join("")}</div>`
+      : `<p class="t-body-14 muted" style="margin-top:8px">You have not added a resume yet.</p>`;
+    return panel("Your resume", `${body}<p class="t-body-14 muted" style="margin-top:8px">Stored on your account so it is here when you sign in. Delete it any time.</p>
+      ${h.ui().reading ? `<p class="t-body-14 muted" style="margin-top:8px" role="status">Reading your resume…</p>` : ""}${err ? `<p class="t-body-14" style="margin-top:8px" role="alert">${esc(err)}</p>` : ""}
+      <div class="row" style="margin-top:16px">${h.resumePick(has ? "Replace" : "Upload resume", has ? "" : "primary")}${has ? btn("Delete", { a: "resumedelask", cls: "ghost u" }) : ""}</div>`);
+  }
 
   // Jobs page: the button, disabled until at least one filter is set.
   function saveSearchButton() {
@@ -136,6 +152,15 @@ export function createAccount(h) {
     acctdelask: () => {
       h.ui().modal = { type: "confirm", title: "Delete my account?", body: "This deletes your account, saved jobs, applications and saved searches, and signs you out. Data is removed after 7 days. It can’t be undone.", ok: "Delete my account", act: "acctdelete", id: "" };
       h.render();
+    },
+    resumedelask: () => {
+      h.ui().modal = { type: "confirm", title: "Delete my resume?", body: "This removes the resume text stored on your account. You can upload a new one any time.", ok: "Delete my resume", act: "resumedelete", id: "" };
+      h.render();
+    },
+    resumedelete: () => {
+      h.ui().modal = null; h.ui().fromServer = false;
+      Object.assign(h.S().onb, { file: false, resumeLines: null });
+      h.sync.deleteResume(); h.toast("Resume deleted.");
     },
     acctdelete: async () => {
       h.ui().modal = null;
