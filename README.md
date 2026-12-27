@@ -6,6 +6,16 @@ ingestion and search API (`seekfolio-api/`).
 This repository is **intentionally local-only**: no git remote, no push, no
 hosted CI. See [Repository is local-only](#6-repository-is-local-only).
 
+## Analytics and heatmaps
+
+Both need a sign-in to the accounts that own them.
+
+- **Heatmaps** (Microsoft Clarity): <https://clarity.microsoft.com/projects/view/zzdsvtlbf7/heatmaps>
+- **Recordings and behaviour** (Microsoft Clarity): <https://clarity.microsoft.com/projects/view/zzdsvtlbf7/dashboard>
+- **Visits and page views** (Cloudflare Web Analytics): <https://dash.cloudflare.com/?to=/:account/web-analytics>
+
+Clarity records only visitors who press **Allow** on the cookie banner.
+
 ## Where things live
 
 The repository lives at **`~/code/seekfolio`**. It was moved out of `~/Downloads`
