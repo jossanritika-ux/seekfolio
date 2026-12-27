@@ -183,3 +183,59 @@ test("the sign-in email field is marked for masking", () => {
   assert.equal(doc.getElementById("email").getAttribute("data-clarity-mask"), "true");
   assert.equal(doc.getElementById("email-form").getAttribute("data-clarity-mask"), "true");
 });
+
+// Global Privacy Control: a browser that sends it has opted out, so the banner is not shown and Clarity is
+// never loaded, even when an earlier visit stored "Allow". Nothing is written, so a stored choice survives
+// the signal being switched off again.
+const withGpc = (value) => Object.defineProperty(window.navigator, "globalPrivacyControl", { value, configurable: true });
+
+test("GPC on: no banner, no script and no stored choice", () => {
+  freshPage();
+  withGpc(true);
+  assert.equal(startAnalytics(ID), REFUSED);
+  assert.equal(banner(), null);
+  assert.deepEqual(tags(), []);
+  assert.deepEqual([...writes.keys()], [], "the signal is not turned into a stored choice");
+  assert.equal(window.clarity, undefined);
+});
+
+test("GPC on wins over an earlier Allow, and leaves that choice stored", () => {
+  freshPage();
+  writes.set(CONSENT_KEY, GRANTED);
+  withGpc(true);
+  assert.equal(startAnalytics(ID), REFUSED);
+  assert.deepEqual(tags(), [], "Clarity is not loaded");
+  assert.equal(banner(), null);
+  assert.equal(writes.get(CONSENT_KEY), GRANTED, "not overwritten");
+
+  // The signal is off on a later visit: the stored Allow applies again.
+  freshPage();
+  writes.set(CONSENT_KEY, GRANTED);
+  withGpc(false);
+  assert.equal(startAnalytics(ID), GRANTED);
+  assert.equal(tags().length, 1);
+});
+
+test("GPC off or absent: the banner asks exactly as before", () => {
+  for (const value of [false, undefined]) {
+    freshPage();
+    if (value !== undefined) withGpc(value);
+    assert.equal(startAnalytics(ID), "asked");
+    assert.ok(banner());
+    assert.deepEqual(tags(), []);
+  }
+});
+
+test("GPC only counts when it is exactly true", () => {
+  for (const value of ["true", 1, "1"]) {
+    freshPage();
+    withGpc(value);
+    assert.equal(startAnalytics(ID), "asked", String(value));
+  }
+});
+
+test("GPC does not make the placeholder id any less quiet", () => {
+  freshPage();
+  withGpc(true);
+  assert.equal(startAnalytics(PLACEHOLDER), "off");
+});

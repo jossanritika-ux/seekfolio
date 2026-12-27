@@ -84,11 +84,15 @@ test("legal-publish-check passes on the finished pages and still catches a place
   assert.ok(publishProblems({ "x.html": "<p>DRAFT for legal review</p>" }).some((p) => /DRAFT/.test(p)));
 });
 
-test("the login page has the consent line with both links", () => {
+test("the login page has two separate unticked boxes: 18 or older, and the Terms and Privacy Notice with links", () => {
   const doc = new JSDOM(read("login.html")).window.document;
-  const p = doc.querySelector("p.auth-legal");
-  assert.equal(p.textContent.trim(), "By continuing you agree to the Terms and Privacy Policy.");
-  assert.deepEqual([...p.querySelectorAll("a")].map((a) => a.getAttribute("href")), ["/terms.html", "/privacy.html"]);
+  const boxes = [...doc.querySelectorAll("#auth-consent input[type=checkbox]")];
+  assert.deepEqual(boxes.map((b) => b.id), ["age-ok", "terms-ok"]);
+  assert.ok(boxes.every((b) => !b.checked && !b.hasAttribute("checked")), "both start unticked");
+  assert.equal(doc.querySelector('label[for="age-ok"]').textContent.trim(), "I am 18 or older");
+  const label = doc.querySelector('label[for="terms-ok"]');
+  assert.equal(label.textContent.trim(), "I agree to the Terms and have read the Privacy Notice");
+  assert.deepEqual([...label.querySelectorAll("a")].map((a) => a.getAttribute("href")), ["/terms.html", "/privacy.html"]);
 });
 
 test("the footer has the five document links and is rendered on the app pages", () => {

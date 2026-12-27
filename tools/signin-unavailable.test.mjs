@@ -52,7 +52,7 @@ test("a 401 keeps today's signed-out page: no notice, both controls live", async
   assert.equal(p.status().textContent, "");
   const { google, email } = controls(p);
   assert.equal(email.disabled, false);
-  assert.equal(google.hasAttribute("aria-disabled"), false, "a healthy page carries no new attribute");
+  assert.notEqual(google.getAttribute("aria-disabled"), "true", "a healthy page's Google control is live");
   assert.equal(google.className, "btn btn-auth google", "and no new class");
   assert.equal(p.nav.length, 0);
 });

@@ -13,8 +13,9 @@ export const json = (status, body, headers = {}) =>
   ({ ok: status >= 200 && status < 300, status, headers: new Headers(headers), json: async () => body });
 
 let n = 0;
-// Opens the login page. `server(path, init)` answers every fetch; returns the page handles.
-export async function openPage({ search = "", server = () => json(401, { error: "unauthenticated" }) } = {}) {
+// Opens the login page. `server(path, init)` answers every fetch; returns the page handles. The visitor has ticked
+// both consent boxes unless `ticked: false` (sign-in does nothing until they are ticked: tools/consent-ui.test.mjs).
+export async function openPage({ search = "", ticked = true, server = () => json(401, { error: "unauthenticated" }) } = {}) {
   const dom = new JSDOM(LOGIN_HTML, { url: "http://localhost:8080/login.html" + search });
   const calls = [], nav = [];
   globalThis.document = dom.window.document;
@@ -29,8 +30,15 @@ export async function openPage({ search = "", server = () => json(401, { error: 
   await import(`../seekfolio-site/login.js?run=${++n}`);
   await new Promise((r) => setTimeout(r, 10)); // let init() reach session.load()
   const doc = dom.window.document;
+  const tick = (age, terms) => {
+    for (const [id, on] of [["age-ok", age], ["terms-ok", terms]]) {
+      doc.getElementById(id).checked = on;
+      doc.getElementById(id).dispatchEvent(new dom.window.Event("change", { bubbles: true }));
+    }
+  };
+  if (ticked) tick(true, true);
   return {
-    doc, calls, nav,
+    doc, calls, nav, tick,
     status: () => doc.getElementById("auth-status"),
     async submit(email) {
       doc.getElementById("email").value = email;

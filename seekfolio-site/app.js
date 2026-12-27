@@ -9,7 +9,8 @@ import { api, DEV_EMAIL } from "./api.js";
 import { session } from "./session.js";
 import { isDemo, demoNote } from "./demo.js";
 import { extractText, guessProfile, ERRORS } from "./resume-parse.js";
-import { createSync, applyRules, applySaved, mergeFound } from "./sync.js";
+import { createSync, applyRules, applySaved, mergeFound, resumeCut } from "./sync.js";
+import { setPendingTerms } from "./consent.js";
 import "./scroll.js";
 import { parseConnections, knownAt } from "./connections.js";
 import { footerHtml } from "./site-footer.js";
@@ -108,17 +109,31 @@ const currentJob = () => anyJob(S.current) || jobById("northstar");
 const jobPath = (id) => (jobById(id) ? "job/" : "live/") + id;
 const connCount = () => (S.conn ? S.conn.list.length : real() ? 0 : 412);
 const filePick = (label, cls = "") => `<label class="btn file-btn ${cls}">${label}<input type="file" class="sr-only" accept=".csv,text/csv" data-a="csvfile" data-change></label>`;
-const resumePick = (label, cls = "primary") => `<label class="btn file-btn ${cls}">${label}<input type="file" class="sr-only" accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" data-a="resumefile" data-change></label>`;
+// An account that has not agreed to keeping its resume text must tick this before it can add one (see readResume).
+const RESUME_CONSENT = "Store the text of my resume on my account so it is here when I sign in and so SeekFolio can tailor it. I can delete it any time in Settings.";
+const resumeGate = () => real() && sync.consentKnown() && !sync.hasConsent("resume_storage");
+const resumePick = (label, cls = "primary") => {
+  const file = `<label class="btn file-btn ${cls}">${label}<input type="file" class="sr-only" accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" data-a="resumefile" data-change></label>`;
+  return resumeGate() ? `<div style="display:flex;flex-direction:column;gap:8px;align-items:flex-start">${check(!!ui.resumeTick, RESUME_CONSENT, "resumetick", "")}${ui.resumeTick ? file : btn(label, { cls, dis: true })}</div>` : file;
+};
+const resumeNote = () => (ui.note ? `<p class="t-body-14" style="margin-top:8px" role="status">${esc(ui.note)}</p>` : "");
+// The sign-in boxes on the welcome screen: both must be ticked before a sign-in button works (the tick is
+// remembered for the account that signs in next, see consent.js).
+const agree = () => (ui.agree ||= { age: false, terms: false });
 async function readResume(file) {
   if (!file) return;
-  ui.reading = true; S.onb.err = ""; render();
+  if (resumeGate() && !ui.resumeTick) { S.onb.err = "Tick the box to store your resume first."; render(); return; }
+  ui.reading = true; S.onb.err = ""; ui.note = ""; render();
   try {
     const { lines } = await extractText(file), { skills, ...found } = guessProfile(lines, [...D.SKILLS_FOUND, ...D.SKILLS, ...D.TAILOR_SKILLS.map(([s]) => s)]);
     const all = [...skills, ...skillsIn(lines.join("\n"))].filter((s, i, a) => a.findIndex((x) => x.toLowerCase() === s.toLowerCase()) === i);
     // First-time onboarding fills everything from the file; an account that already has details keeps them.
     if (real() && !sync.required()) { Object.assign(S.onb, { file: file.name, resumeLines: lines }); mergeFound(S, found, all); }
     else Object.assign(S.onb, { file: file.name, resumeLines: lines, profile: found, skills: all });
-    ui.fromServer = false; sync.pushProfile(S); sync.pushResume(S);
+    ui.fromServer = false; sync.pushProfile(S);
+    let stored = true;
+    if (resumeGate()) { try { await sync.grant("resume_storage"); } catch { stored = false; ui.note = "Couldn’t save your choice, so your resume was not stored. Try again."; } }
+    if (stored) { sync.pushResume(S); if (resumeCut(S)) ui.note = "Your resume was long, so only the first part was saved."; }
   } catch (e) { S.onb.err = e.code ? e.message : ERRORS.unreadable; }
   ui.reading = false; render();
 }
@@ -173,7 +188,7 @@ const ownLines = () => (real() && S.onb.resumeLines?.length ? S.onb.resumeLines 
 const baseLines = () => ownLines() || D.RESUME_LINES;
 // A signed-in account that never added a resume (it finished onboarding before upload existed) has nothing to tailor.
 const needsResume = () => real() && !ownLines();
-const resumePrompt = (cls = "") => `<p class="t-body-14" role="status">${ui.reading ? "Reading your resume…" : "Add your resume to tailor it for this job."}</p>${S.onb.err ? `<p class="t-body-14" role="alert">${esc(S.onb.err)}</p>` : ""}<div class="foot-actions">${resumePick("Upload resume", cls)}</div>`;
+const resumePrompt = (cls = "") => `<p class="t-body-14" role="status">${ui.reading ? "Reading your resume…" : "Add your resume to tailor it for this job."}</p>${S.onb.err ? `<p class="t-body-14" role="alert">${esc(S.onb.err)}</p>` : ""}${resumeNote()}<div class="foot-actions">${resumePick("Upload resume", cls)}</div>`;
 // The line of skills in an uploaded resume: "Skills: A · B · C", or the line under a "Skills" heading.
 function ownSkillLine(lines) {
   const at = lines.findIndex((l, i) => /^(technical |core |key )?skills\s*:/i.test(l) || /^(technical |core |key )?skills$/i.test(lines[i - 1] || ""));
@@ -681,19 +696,21 @@ const promises = ["Gmail sends only when you click, and SeekFolio never reads yo
 function onboarding(step) {
   const o = S.onb, pf = o.profile;
   const nav = (back, next, label = "Continue", dis = false) => `<div class="row between" style="margin-top:32px">${btn("Back", { a: "nav", v: back, cls: "ghost" })}${btn(label, { a: "nav", v: next, cls: "primary", dis })}</div>`;
-  if (step === "welcome") return onbShell("welcome", `<div class="eyebrow brand">For tech job seekers</div><h1 class="t-display-40" style="margin-top:12px">Find the right jobs. Apply with your real experience.</h1>
+  if (step === "welcome") { const a = agree(), ok = real() || (a.age && a.terms);
+    return onbShell("welcome", `<div class="eyebrow brand">For tech job seekers</div><h1 class="t-display-40" style="margin-top:12px">Find the right jobs. Apply with your real experience.</h1>
       <p class="t-body-15 muted" style="margin-top:16px">SeekFolio finds jobs that fit your rules, helps tailor your resume with your own words, and shows who you know.</p>
-      <div style="margin-top:32px;display:flex;flex-direction:column;gap:12px;max-width:360px">${isDemo() ? btn("Continue", { a: "nav", v: "onb/resume", cls: "primary" }) : `${btn("Continue with Google", { a: "nav", v: "onb/resume", cls: "primary" })}${btn("Continue with email", { a: "nav", v: "onb/resume" })}`}</div>
+      ${real() ? "" : `<div style="margin-top:24px;max-width:480px">${check(a.age, "I am 18 or older", "agreeage", "")}${check(a.terms, "I agree to the Terms and have read the Privacy Notice", "agreeterms", "")}<p class="t-body-14 muted">Read the <a class="link" href="/terms.html" target="_blank" rel="noopener">Terms</a> and the <a class="link" href="/privacy.html" target="_blank" rel="noopener">Privacy Notice</a>.</p></div>`}
+      <div style="margin-top:24px;display:flex;flex-direction:column;gap:12px;max-width:360px">${isDemo() ? btn("Continue", { a: "nav", v: "onb/resume", cls: "primary", dis: !ok }) : `${btn("Continue with Google", { a: "nav", v: "onb/resume", cls: "primary", dis: !ok })}${btn("Continue with email", { a: "nav", v: "onb/resume", dis: !ok })}`}</div>
       <p class="t-body-14 muted" style="margin-top:12px">Signing in does not connect Gmail. You choose that later, and it is send-only.</p>
       <div style="margin-top:32px">${promises.map((p) => `<div class="row" style="gap:12px;padding:6px 0"><span class="brand-text">✓</span><span class="t-body-15">${p}</span></div>`).join("")}</div>
-      <p class="t-body-14 muted" style="margin-top:32px">By continuing you agree to the Terms and Privacy policy. · <a class="link" href="#/today">Already have an account? Log in</a></p>`);
+      <p class="t-body-14 muted" style="margin-top:32px"><a class="link" href="#/today">Already have an account? Log in</a></p>`); }
   if (step === "resume") { const typed = o.file === "typed", name = typed ? "Typed experience" : o.file === "file" ? "Ritika_Jossan_Resume.docx" : o.file;
     const zone = ui.reading ? `<div class="t-heading-16" role="status">Reading your resume…</div>`
       : ui.fromServer && o.file && !typed ? `<div class="t-heading-16" role="status">✓ You already have a resume: ${esc(o.file)}. Replace it or continue.</div>`
       : o.file ? `<div class="t-heading-16">✓ ${esc(name)}</div><p class="t-body-14 muted" style="margin-top:4px">${typed ? (real() ? "You’ll type your details next." : "Sample text used in this prototype.") : o.file === "file" ? "1 page · parsed as text" : "parsed as text"}</p>`
       : `<div class="t-body-15">Drop your resume here</div><p class="t-body-14 muted" style="margin-top:4px">PDF or Word, up to 5 MB. Read in this browser. Never uploaded.</p>${o.err ? `<p class="t-body-14" role="alert" style="margin-top:8px;color:var(--danger-text, #b3261e)">${esc(o.err)}</p>` : ""}<div style="margin-top:16px">${resumePick(o.err ? "Choose another file" : "Choose file")}</div>`;
     return onbShell("resume", `<h1 class="t-heading-28">Upload your resume</h1><p class="t-body-15 muted" style="margin-top:8px">We read it to fill in your profile. You can fix anything next.</p>
-      <div class="dropzone ${o.file ? "done" : ""}" data-drop="resume" style="margin-top:24px">${zone}</div>
+      <div class="dropzone ${o.file ? "done" : ""}" data-drop="resume" style="margin-top:24px">${zone}</div>${resumeNote()}
       <div class="row wrap-row" style="margin-top:12px;gap:16px">${o.file && !typed && !ui.reading ? resumePick("Choose a different file", "ghost u") : ""}<button class="link t-body-14" data-a="onbfile" data-v="typed">Type your experience instead</button>${real() || o.file ? "" : `<button class="link t-body-14" data-a="onbfile" data-v="file">Use a sample resume</button>`}</div>${nav("welcome", "onb/check", "Continue", !o.file || ui.reading)}`); }
   if (step === "check") { const own = real() && (!o.file || o.file === "typed");
     return onbShell("check", `<h1 class="t-heading-28">${real() ? "Your details" : "Is this you?"}</h1><p class="t-body-15 muted" style="margin-top:8px">${own ? "Fill in what you like. You can change it later." : "We filled this in from your resume. Change anything that’s off."}</p>
@@ -748,6 +765,7 @@ function render() {
   const view = { today: today, jobs: () => live.jobsView(), live: () => live.detailView(p), job: () => jobDetail(p), message: () => compose(p, p2), tailor, cover, applied, app: () => appDetail(p), profile: () => profile(p || S.profileTab) }[r] || today;
   document.getElementById("app").innerHTML = (isDemo() ? `<p class="t-body-14 banner" role="note" style="margin:0;border-radius:0;justify-content:center;text-align:center">${demoNote(r, p)}</p>` : "") + (onb ? onboarding(r === "welcome" ? "welcome" : p || "resume") : header(cur) + `<main class="page">${view()}</main>` + footerHtml())
     + (ui.modal?.type === "apply" ? applyModal() : ui.modal?.type === "followup" ? followupModal() : ui.modal?.type === "confirm" ? confirmModal() : "")
+    + account.termsNotice()
     + (ui.sheet?.type === "people" ? peopleSheet() : ui.sheet?.type === "resume" ? resumeSheet() : "")
     + (ui.toast ? `<div class="toast" role="status">${esc(ui.toast.msg)} ${ui.toast.undo ? `<button class="link" style="color:#fff;margin-left:12px" data-a="undo">Undo</button>` : ""}</div>` : "")
     + `<button class="demo-btn" data-a="demo" aria-label="Demo controls"><img src="assets/grid.svg" alt=""></button>${ui.demo ? `<div class="panel" style="position:fixed;left:16px;bottom:56px;z-index:11;padding:12px"><div class="eyebrow" style="margin-bottom:8px">Demo controls</div>${real() ? "" : `<p class="t-body-14 muted" style="max-width:220px;margin-bottom:8px">Job postings are real. People, resume and history are sample data.</p>`}<div class="stack" style="gap:8px;margin:0">${btn("Replay onboarding", { a: "nav", v: "welcome" })}${btn("Reset demo data", { a: "reset" })}</div></div>` : ""}`;
@@ -824,6 +842,9 @@ const A = {
   onbfile: (el) => { S.onb.file = el.dataset.v; S.onb.err = ""; ui.fromServer = false; render(); },
   lisample: () => { S.liNone = false; S.compose = null; toast("Sample connections added."); },
   csvfile: (el) => readConnections(el.files[0]),
+  agreeage: () => { const a = agree(); a.age = !a.age; setPendingTerms(a.age && a.terms); render(); },
+  agreeterms: () => { const a = agree(); a.terms = !a.terms; setPendingTerms(a.age && a.terms); render(); },
+  resumetick: () => { ui.resumeTick = !ui.resumeTick; render(); },
   resumefile: (el) => { const f = el.files[0]; el.value = ""; readResume(f); },
   delconn: () => { S.conn = null; S.liNone = true; S.compose = null; toast("Imported connections removed."); },
   allknow: () => { ui.sheet.allKnow = true; render(); },
@@ -880,7 +901,7 @@ const A = {
 };
 
 const sync = createSync({ api, session, devEmail: DEV_EMAIL });
-const account = createAccount({ esc, btn, resumePick, sync, render: () => render(), toast, download, S: () => S, ui: () => ui, navigate: (u) => location.assign(u) });
+const account = createAccount({ esc, btn, check, resumePick, sync, render: () => render(), toast, download, S: () => S, ui: () => ui, navigate: (u) => location.assign(u) });
 const live = createLive({ saveSearch: () => account.saveSearchButton(), resumeBar: liveResume, known: imported, way: liveWay, ava, S: () => S, ui: () => ui, render: () => render(), esc, btn, mono, select, fitFields, toast, go, visaOn, setUndo: (fn) => { A._undo = fn; } });
 Object.assign(A, live.actions, account.actions);
 
@@ -946,6 +967,7 @@ const wakingTimer = straightToSignIn ? undefined : setTimeout(() => { document.g
   if (sync.status() === "exempt" && (await session.load()) === null) { hint(false); session.onSignedOut(); return; }
   signInKnown = true;
   if (sync.real()) hint(true);
+  await sync.recordPendingTerms();
   if (location.search === "?app") history.replaceState(null, "", location.pathname + location.hash);
   if (sync.real()) blankSamples(); else restoreSamples();
   if (saved) { applyRules(S, saved); sync.adopt(S); }

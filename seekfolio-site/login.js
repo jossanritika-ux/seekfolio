@@ -7,6 +7,7 @@ import { isDemo } from "./demo.js";
 import { startCoach } from "./coach.js";
 import { UNAVAILABLE_FLAG } from "./signed-out.js";
 import "./analytics.js";
+import { setPendingTerms } from "./consent.js";
 
 const $ = (id) => document.getElementById(id);
 const status = $("auth-status");
@@ -42,7 +43,12 @@ let apiDown = false;
 let waking = false;
 const DEMO_WAKING = "The server is waking up. You can sign in now; sending the link may take up to two minutes.";
 
-function signInEnabled(on) {
+// Both boxes must be ticked before either sign-in control works; the tick is kept for the account that signs in.
+let ticked = false;
+const TICK_FIRST = "Tick both boxes to continue.";
+
+function signInEnabled() {
+  const on = ticked && !apiDown;
   const link = $("google-btn"), btn = $("email-btn");
   if (link) { link.classList.toggle("disabled", !on); link.setAttribute("aria-disabled", String(!on)); }
   if (btn) btn.disabled = !on;
@@ -51,7 +57,7 @@ function signInEnabled(on) {
 function apiIsDown() {
   apiDown = true;
   show(API_DOWN, "error");
-  signInEnabled(false);
+  signInEnabled();
 }
 
 // Still no answer: sign-in cannot work yet, so the controls are off until the check above comes back.
@@ -59,7 +65,7 @@ function apiIsWaking() {
   if (isDemo()) { waking = true; show(DEMO_WAKING); return; }
   apiDown = true;
   show(API_WAKING);
-  signInEnabled(false);
+  signInEnabled();
 }
 
 // A later check answered, so the API is back: clear the notice and let the visitor sign in again.
@@ -69,7 +75,7 @@ function apiIsUp() {
   apiDown = false;
   status.hidden = true;
   status.textContent = "";
-  signInEnabled(true);
+  signInEnabled();
   const flag = new URLSearchParams(location.search).get("login");
   if (flag !== UNAVAILABLE_FLAG && LOGIN_FLAGS[flag]) show(LOGIN_FLAGS[flag], "error");
 }
@@ -79,6 +85,7 @@ function wireEmail() {
   form.addEventListener("submit", async (ev) => {
     ev.preventDefault();
     if (apiDown) return; // Enter in the field submits the form even when the button is disabled
+    if (!ticked) { show(TICK_FIRST, "error"); return; }
     const email = input.value.trim();
     if (!email || !input.checkValidity()) { show("Enter a valid email address.", "error"); input.focus(); return; }
     btn.disabled = true;
@@ -117,6 +124,7 @@ function wireGoogle() {
   link.addEventListener("click", async (ev) => {
     ev.preventDefault();
     if (apiDown) return;
+    if (!ticked) { show(TICK_FIRST, "error"); return; }
     const href = link.getAttribute("href");
     try {
       const r = await fetch(href, { redirect: "manual", credentials: "same-origin" });
@@ -124,6 +132,20 @@ function wireGoogle() {
     } catch { /* fall through: let the browser try */ }
     location.assign(href);
   });
+}
+
+function wireConsent() {
+  const age = $("age-ok"), terms = $("terms-ok");
+  setPendingTerms(false); // a tick from an earlier visit is not this one: the boxes start unticked
+  const changed = () => {
+    ticked = age.checked && terms.checked;
+    setPendingTerms(ticked);
+    signInEnabled();
+    if (ticked && status.textContent === TICK_FIRST) { status.hidden = true; status.textContent = ""; }
+  };
+  age.addEventListener("change", changed);
+  terms.addEventListener("change", changed);
+  signInEnabled();
 }
 
 function wireTour() {
@@ -163,6 +185,7 @@ async function init() {
     document.querySelector(".hero-sub").textContent = "Try the app with sample job postings: set your fit rules, browse matches and track applications.";
   }
 
+  wireConsent();
   wireEmail();
   wireGoogle();
   wireTour();
