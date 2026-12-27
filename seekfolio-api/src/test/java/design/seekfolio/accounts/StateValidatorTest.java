@@ -111,6 +111,46 @@ class StateValidatorTest {
     }
 
     @Test
+    void aResumeOfTextLinesAndAFileNameIsAccepted() {
+        ObjectNode resume = validator.resume(bytes("{\"lines\":[\"Ann Lee\",\"Designer\"],\"fileName\":\"ann.pdf\"}"));
+        assertThat(resume.get("lines")).hasSize(2);
+        assertThat(resume.get("fileName").textValue()).isEqualTo("ann.pdf");
+
+        String lines = "\"x\",".repeat(StateValidator.MAX_RESUME_LINES - 1) + "\"x\"";
+        assertThatCode(() -> validator.resume(bytes("{\"lines\":[" + lines + "],\"fileName\":\"" + "f".repeat(100) + "\"}")))
+                .doesNotThrowAnyException();
+        String longest = "x".repeat(StateValidator.MAX_STRING_LENGTH);
+        assertThatCode(() -> validator.resume(bytes("{\"lines\":[\"" + longest + "\"],\"fileName\":\"a\"}"))).doesNotThrowAnyException();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "{\"lines\":[],\"fileName\":\"a.pdf\"}",
+            "{\"fileName\":\"a.pdf\"}",
+            "{\"lines\":[\"a\"]}",
+            "{\"lines\":[\"a\"],\"fileName\":\"a.pdf\",\"extra\":1}",
+            "{\"lines\":[\"a\"],\"fileName\":1}",
+            "{\"lines\":\"a\",\"fileName\":\"a.pdf\"}",
+            "{\"lines\":[\"a\",2],\"fileName\":\"a.pdf\"}",
+            "{\"lines\":[\"a\\u0000b\"],\"fileName\":\"a.pdf\"}",
+            "{\"lines\":[\"a\"],\"fileName\":\"a\\u0000.pdf\"}",
+            "{\"lines\":[[\"a\"]],\"fileName\":\"a.pdf\"}"})
+    void aMalformedResumeIsRefused(String body) {
+        assertRejected(() -> validator.resume(bytes(body)), "invalid", 400);
+    }
+
+    @Test
+    void aResumeOverTheLimitsIsRefused() {
+        String tooMany = "\"x\",".repeat(StateValidator.MAX_RESUME_LINES) + "\"x\"";
+        assertRejected(() -> validator.resume(bytes("{\"lines\":[" + tooMany + "],\"fileName\":\"a.pdf\"}")), "invalid", 400);
+        String longLine = "x".repeat(StateValidator.MAX_STRING_LENGTH + 1);
+        assertRejected(() -> validator.resume(bytes("{\"lines\":[\"" + longLine + "\"],\"fileName\":\"a.pdf\"}")), "invalid", 400);
+        assertRejected(() -> validator.resume(bytes("{\"lines\":[\"a\"],\"fileName\":\"" + "f".repeat(101) + "\"}")), "invalid", 400);
+        byte[] huge = new byte[StateValidator.MAX_BODY_BYTES + 1];
+        assertRejected(() -> validator.resume(huge), "too_large", 413);
+    }
+
+    @Test
     void aStringOver2000CharactersIsRefusedWhereverItSits() {
         String ok = "x".repeat(2_000);
         String long_ = "x".repeat(2_001);

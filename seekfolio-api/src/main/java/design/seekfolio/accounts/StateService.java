@@ -45,11 +45,12 @@ class StateService {
         return validator;
     }
 
-    /** {@code {"profile", "fitRules", "saved": [...], "applications": [...]}}; the first two are {@code null} until stored. */
+    /** {@code {"profile", "resume", "fitRules", "saved": [...], "applications": [...]}}; the first three are {@code null} until stored. */
     @Transactional(readOnly = true)
     public ObjectNode state(UserId user) {
         ObjectNode state = JSON.objectNode();
         state.set("profile", repository.findProfile(user).map(this::parse).orElse(JSON.nullNode()));
+        state.set("resume", repository.findResume(user).map(this::resume).orElse(JSON.nullNode()));
         state.set("fitRules", repository.findFitRules(user).map(this::fitRules).orElse(JSON.nullNode()));
         ArrayNode saved = state.putArray("saved");
         repository.savedJobs(user).forEach(saved::add);
@@ -62,6 +63,24 @@ class StateService {
     public JsonNode saveProfile(UserId user, ObjectNode profile) {
         repository.upsertProfile(user, profile.toString(), clock.instant());
         return profile;
+    }
+
+    /** Replaces the user's resume text lines; the original file is never sent here. */
+    @Transactional
+    public JsonNode saveResume(UserId user, ObjectNode resume) {
+        repository.upsertResume(user, resume.toString(), clock.instant());
+        return repository.findResume(user).map(this::resume).orElseThrow(() -> new AccountException("resume write failed"));
+    }
+
+    @Transactional
+    public void deleteResume(UserId user) {
+        repository.deleteResume(user);
+    }
+
+    private JsonNode resume(StateRepository.StoredResume stored) {
+        ObjectNode node = (ObjectNode) parse(stored.json());
+        node.put("updatedAt", stored.updatedAt().toString());
+        return node;
     }
 
     @Transactional

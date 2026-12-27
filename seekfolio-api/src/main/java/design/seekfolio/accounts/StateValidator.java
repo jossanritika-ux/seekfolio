@@ -16,7 +16,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import design.seekfolio.shared.JacksonConfig;
 
 /**
- * Every document a user sends to keep (profile, fit rules, an application) is written by a stranger,
+ * Every document a user sends to keep (profile, resume, fit rules, an application) is written by a stranger,
  * so it is checked before anything is stored: at most 64 KB, nested at most 8 levels, every string
  * (and field name) short, only the profile fields the app knows, no NUL character (PostgreSQL's
  * {@code jsonb} refuses it). A refusal names the rule by a fixed code and never echoes the content.
@@ -32,11 +32,14 @@ final class StateValidator {
     static final int MAX_SKILLS = 200;
     static final int MAX_TIMELINE_ENTRIES = 200;
     static final int MAX_STATUS_LENGTH = 40;
+    static final int MAX_RESUME_LINES = 400;
+    static final int MAX_FILE_NAME_LENGTH = 100;
 
     static final Set<String> PROFILE_KEYS = Set.of("name", "title", "skills", "years", "email", "site", "location");
 
     private static final Pattern JOB_ID = Pattern.compile("^[A-Za-z0-9_-]{1,100}$");
     private static final Pattern STATUS = Pattern.compile("^[A-Za-z][A-Za-z _-]{0,39}$");
+    private static final Set<String> RESUME_KEYS = Set.of("lines", "fileName");
     private static final Set<String> APPLICATION_KEYS_NEW = Set.of("jobId", "status", "timeline");
     private static final Set<String> APPLICATION_KEYS_CHANGE = Set.of("status", "timeline");
     private static final int MAX_FIT_VERSION = 1_000_000;
@@ -100,6 +103,19 @@ final class StateValidator {
             if (!fits) {
                 throw invalid();
             }
+        }
+        return document;
+    }
+
+    /** The resume to store: only {@code lines} (1 to 400 strings) and {@code fileName}, both required. */
+    ObjectNode resume(byte[] body) {
+        ObjectNode document = document(body);
+        requireOnly(document, RESUME_KEYS);
+        JsonNode lines = document.get("lines");
+        JsonNode fileName = document.get("fileName");
+        if (lines == null || !stringArray(lines, MAX_RESUME_LINES) || lines.isEmpty()
+                || fileName == null || !fileName.isTextual() || fileName.textValue().length() > MAX_FILE_NAME_LENGTH) {
+            throw invalid();
         }
         return document;
     }

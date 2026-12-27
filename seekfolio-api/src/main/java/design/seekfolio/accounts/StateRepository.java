@@ -6,7 +6,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 /**
- * Everything a user keeps: profile, fit rules, saved jobs, applications. Every method takes the
+ * Everything a user keeps: profile, resume, fit rules, saved jobs, applications. Every method takes the
  * signed-in user's id and touches only that user's rows; an id that belongs to someone else behaves
  * exactly like an id that does not exist.
  */
@@ -30,6 +30,17 @@ interface StateRepository {
     Optional<String> findProfile(UserId user);
 
     void upsertProfile(UserId user, String json, Instant now);
+
+    /** The stored resume as JSON text and when it was stored. */
+    record StoredResume(String json, Instant updatedAt) {
+    }
+
+    Optional<StoredResume> findResume(UserId user);
+
+    void upsertResume(UserId user, String json, Instant now);
+
+    /** Removes the user's resume; one that is not there is not an error. */
+    void deleteResume(UserId user);
 
     Optional<FitRules> findFitRules(UserId user);
 

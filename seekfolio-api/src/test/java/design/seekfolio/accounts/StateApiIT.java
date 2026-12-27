@@ -21,6 +21,9 @@ class StateApiIT extends StateIntegrationTest {
             {"name":"Ann","title":"Product Designer","skills":["Figma","Research"],"years":7,
              "email":"ann@example.com","site":"https://ann.example","location":"Berlin"}""";
 
+    private static final String RESUME = """
+            {"lines":["Ann Lee","Product Designer at Acme"],"fileName":"ann.pdf"}""";
+
     @Test
     void aNewUserHasEmptyState() throws Exception {
         Caller ann = caller("ann@example.com");
@@ -29,6 +32,7 @@ class StateApiIT extends StateIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(header().string("Cache-Control", "no-store"))
                 .andExpect(jsonPath("$.profile").value((Object) null))
+                .andExpect(jsonPath("$.resume").value((Object) null))
                 .andExpect(jsonPath("$.fitRules").value((Object) null))
                 .andExpect(jsonPath("$.saved").isEmpty())
                 .andExpect(jsonPath("$.applications").isEmpty());
@@ -38,6 +42,8 @@ class StateApiIT extends StateIntegrationTest {
     void theStateNeedsASession() throws Exception {
         mvc.perform(from(get("/api/me/state"))).andExpect(status().isUnauthorized());
         mvc.perform(from(put("/api/me/state/profile")).content("{}")).andExpect(status().isUnauthorized());
+        mvc.perform(from(put("/api/me/state/resume")).content(RESUME)).andExpect(status().isUnauthorized());
+        mvc.perform(from(delete("/api/me/state/resume"))).andExpect(status().isUnauthorized());
         mvc.perform(from(post("/api/me/saved/a"))).andExpect(status().isUnauthorized());
     }
 
@@ -56,6 +62,46 @@ class StateApiIT extends StateIntegrationTest {
         mvc.perform(getAs(ann, "/api/me/state"))
                 .andExpect(jsonPath("$.profile.name").value("Ann B"))
                 .andExpect(jsonPath("$.profile.title").doesNotExist());
+    }
+
+    @Test
+    void theResumeRoundTripsIsReplacedWholeAndDeleted() throws Exception {
+        Caller ann = caller("ann@example.com");
+
+        mvc.perform(putAs(ann, "/api/me/state/resume", RESUME))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.lines[1]").value("Product Designer at Acme"))
+                .andExpect(jsonPath("$.fileName").value("ann.pdf"))
+                .andExpect(jsonPath("$.updatedAt").isNotEmpty());
+        mvc.perform(getAs(ann, "/api/me/state"))
+                .andExpect(jsonPath("$.resume.lines.length()").value(2))
+                .andExpect(jsonPath("$.resume.fileName").value("ann.pdf"))
+                .andExpect(jsonPath("$.resume.updatedAt").isNotEmpty());
+
+        mvc.perform(putAs(ann, "/api/me/state/resume", "{\"lines\":[\"Only line\"],\"fileName\":\"new.docx\"}")).andExpect(status().isOk());
+        mvc.perform(getAs(ann, "/api/me/state"))
+                .andExpect(jsonPath("$.resume.lines.length()").value(1))
+                .andExpect(jsonPath("$.resume.fileName").value("new.docx"));
+        assertThat(jdbc.getJdbcTemplate().queryForObject("SELECT count(*) FROM resumes", Integer.class)).isEqualTo(1);
+
+        mvc.perform(deleteAs(ann, "/api/me/state/resume")).andExpect(status().isNoContent());
+        mvc.perform(deleteAs(ann, "/api/me/state/resume")).andExpect(status().isNoContent());
+        mvc.perform(getAs(ann, "/api/me/state")).andExpect(jsonPath("$.resume").value((Object) null));
+    }
+
+    @Test
+    void aRefusedResumeIsAnsweredWithAFixedCodeAndStoresNothing() throws Exception {
+        Caller ann = caller("ann@example.com");
+
+        mvc.perform(putAs(ann, "/api/me/state/resume", "{\"lines\":[],\"fileName\":\"a.pdf\"}"))
+                .andExpect(status().isBadRequest()).andExpect(content().json("{\"error\":\"invalid\"}", true));
+        mvc.perform(putAs(ann, "/api/me/state/resume", "{\"lines\":[\"secret text\"],\"fileName\":\"a.pdf\",\"x\":1}"))
+                .andExpect(status().isBadRequest()).andExpect(content().json("{\"error\":\"invalid\"}", true));
+        mvc.perform(putAs(ann, "/api/me/state/resume", "{\"lines\":[\"" + "x".repeat(70_000) + "\"],\"fileName\":\"a.pdf\"}"))
+                .andExpect(status().isPayloadTooLarge()).andExpect(content().json("{\"error\":\"too_large\"}", true));
+
+        mvc.perform(getAs(ann, "/api/me/state")).andExpect(jsonPath("$.resume").value((Object) null));
     }
 
     @Test
@@ -136,6 +182,8 @@ class StateApiIT extends StateIntegrationTest {
 
         for (var request : new org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder[] {
                 put("/api/me/state/profile").content(PROFILE),
+                put("/api/me/state/resume").content(RESUME),
+                delete("/api/me/state/resume"),
                 put("/api/me/state/fit-rules").content("{}"),
                 post("/api/me/saved/gh-figma-1"),
                 delete("/api/me/saved/gh-figma-1"),
@@ -218,13 +266,14 @@ class StateApiIT extends StateIntegrationTest {
     void deletingTheUserDeletesTheirState() throws Exception {
         Caller ann = caller("ann@example.com");
         mvc.perform(putAs(ann, "/api/me/state/profile", PROFILE)).andExpect(status().isOk());
+        mvc.perform(putAs(ann, "/api/me/state/resume", RESUME)).andExpect(status().isOk());
         mvc.perform(putAs(ann, "/api/me/state/fit-rules", "{}")).andExpect(status().isOk());
         mvc.perform(postAs(ann, "/api/me/saved/a")).andExpect(status().isNoContent());
         mvc.perform(postAs(ann, "/api/me/applications", "{\"jobId\":\"a\",\"status\":\"Applied\"}")).andExpect(status().isCreated());
 
         jdbc.getJdbcTemplate().update("DELETE FROM users");
 
-        for (String table : new String[] {"profiles", "fit_rules", "saved_jobs", "applications"}) {
+        for (String table : new String[] {"profiles", "resumes", "fit_rules", "saved_jobs", "applications"}) {
             assertThat(jdbc.getJdbcTemplate().queryForObject("SELECT count(*) FROM " + table, Integer.class)).as(table).isZero();
         }
     }

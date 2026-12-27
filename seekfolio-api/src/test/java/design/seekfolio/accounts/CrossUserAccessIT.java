@@ -28,6 +28,7 @@ class CrossUserAccessIT extends StateIntegrationTest {
         ann = caller("ann@example.com");
         bob = caller("bob@example.com");
         mvc.perform(putAs(ann, "/api/me/state/profile", "{\"name\":\"Ann\",\"title\":\"Designer\"}")).andExpect(status().isOk());
+        mvc.perform(putAs(ann, "/api/me/state/resume", "{\"lines\":[\"Ann Lee\"],\"fileName\":\"ann.pdf\"}")).andExpect(status().isOk());
         mvc.perform(putAs(ann, "/api/me/state/fit-rules", "{\"version\":2,\"salaryFloor\":90000}")).andExpect(status().isOk());
         mvc.perform(postAs(ann, "/api/me/saved/gh-figma-1")).andExpect(status().isNoContent());
         annsApplication = idOf(mvc.perform(postAs(ann, "/api/me/applications",
@@ -38,6 +39,9 @@ class CrossUserAccessIT extends StateIntegrationTest {
         mvc.perform(getAs(ann, "/api/me/state"))
                 .andExpect(jsonPath("$.profile.name").value("Ann"))
                 .andExpect(jsonPath("$.profile.title").value("Designer"))
+                .andExpect(jsonPath("$.resume.lines.length()").value(1))
+                .andExpect(jsonPath("$.resume.lines[0]").value("Ann Lee"))
+                .andExpect(jsonPath("$.resume.fileName").value("ann.pdf"))
                 .andExpect(jsonPath("$.fitRules.version").value(2))
                 .andExpect(jsonPath("$.fitRules.salaryFloor").value(90000))
                 .andExpect(jsonPath("$.saved.length()").value(1))
@@ -53,9 +57,21 @@ class CrossUserAccessIT extends StateIntegrationTest {
         mvc.perform(getAs(bob, "/api/me/state"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.profile").value((Object) null))
+                .andExpect(jsonPath("$.resume").value((Object) null))
                 .andExpect(jsonPath("$.fitRules").value((Object) null))
                 .andExpect(jsonPath("$.saved").isEmpty())
                 .andExpect(jsonPath("$.applications").isEmpty());
+    }
+
+    @Test
+    void bobCannotOverwriteOrDeleteAnnsResume() throws Exception {
+        mvc.perform(putAs(bob, "/api/me/state/resume", "{\"lines\":[\"Bob Roe\"],\"fileName\":\"bob.pdf\"}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.lines[0]").value("Bob Roe"));
+        annIsUnchanged();
+
+        mvc.perform(deleteAs(bob, "/api/me/state/resume")).andExpect(status().isNoContent());
+        annIsUnchanged();
+        mvc.perform(getAs(bob, "/api/me/state")).andExpect(jsonPath("$.resume").value((Object) null));
     }
 
     @Test

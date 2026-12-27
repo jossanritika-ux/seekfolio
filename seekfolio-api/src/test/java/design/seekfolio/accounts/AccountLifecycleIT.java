@@ -24,7 +24,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class AccountLifecycleIT extends StateIntegrationTest {
 
     /** Every table that holds something of one user; the purge must leave none of it. */
-    private static final List<String> USER_TABLES = List.of("user_identities", "sessions", "profiles", "fit_rules",
+    private static final List<String> USER_TABLES = List.of("user_identities", "sessions", "profiles", "resumes", "fit_rules",
             "saved_jobs", "applications", "saved_searches", "alert_log");
 
     @Autowired
@@ -36,6 +36,7 @@ class AccountLifecycleIT extends StateIntegrationTest {
     /** Fills every table for the caller's user and returns the user's id. */
     private UUID fill(Caller caller, String email, String tag) throws Exception {
         mvc.perform(putAs(caller, "/api/me/state/profile", "{\"name\":\"" + tag + "\"}")).andExpect(status().isOk());
+        mvc.perform(putAs(caller, "/api/me/state/resume", "{\"lines\":[\"" + tag + " line\"],\"fileName\":\"" + tag + ".pdf\"}")).andExpect(status().isOk());
         mvc.perform(putAs(caller, "/api/me/state/fit-rules", "{\"version\":2,\"titles\":[\"" + tag + "\"]}")).andExpect(status().isOk());
         mvc.perform(postAs(caller, "/api/me/saved/job-" + tag)).andExpect(status().isNoContent());
         mvc.perform(postAs(caller, "/api/me/applications", "{\"jobId\":\"job-" + tag + "\",\"status\":\"Applied\"}")).andExpect(status().isCreated());
@@ -94,6 +95,8 @@ class AccountLifecycleIT extends StateIntegrationTest {
                 .andExpect(jsonPath("$.account.alertConsentAt").isNotEmpty())
                 .andExpect(jsonPath("$.account.createdAt").isNotEmpty())
                 .andExpect(jsonPath("$.profile.name").value("annsecret"))
+                .andExpect(jsonPath("$.resume.lines[0]").value("annsecret line"))
+                .andExpect(jsonPath("$.resume.fileName").value("annsecret.pdf"))
                 .andExpect(jsonPath("$.fitRules.titles[0]").value("annsecret"))
                 .andExpect(jsonPath("$.saved.length()").value(1))
                 .andExpect(jsonPath("$.saved[0]").value("job-annsecret"))
