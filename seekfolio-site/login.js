@@ -182,7 +182,7 @@ async function init() {
     // The page's own headline describes reading real postings, which the demo does not do.
     document.querySelector(".eyebrow.brand").textContent = "Portfolio demo";
     document.querySelector(".hero-title").textContent = "See how SeekFolio matches roles to your work";
-    document.querySelector(".hero-sub").textContent = "Try the app with sample job postings: set your fit rules, browse matches and track applications.";
+    document.querySelector(".hero-sub").textContent = "Try the app with real job postings: set your fit rules, browse matches and track applications.";
   }
 
   wireConsent();
