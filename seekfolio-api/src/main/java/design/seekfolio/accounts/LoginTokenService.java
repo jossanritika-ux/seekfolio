@@ -60,7 +60,7 @@ class LoginTokenService {
                 + "If you did not ask for it, ignore this message; nothing happens.\n";
         try {
             mailer.send(new Mailer.MailMessage(email, "Your SeekFolio sign-in link", body, Map.of(),
-                    SignInEmail.html(link, lifetime.toMinutes())));
+                    SignInEmail.html(properties.publicBaseUrl(), link, lifetime.toMinutes())));
         } catch (RuntimeException e) {
             // Not an answer to the caller: it would tell them which addresses mail can reach.
             LOG.warn("sign-in link not sent: mailer failed ({})", e.getClass().getSimpleName());

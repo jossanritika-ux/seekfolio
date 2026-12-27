@@ -15,8 +15,9 @@ final class SignInEmail {
     private SignInEmail() {
     }
 
-    static String html(String link, long minutes) {
-        return TEMPLATE.replace("{{minutes}}", Long.toString(minutes))
+    static String html(String site, String link, long minutes) {
+        return TEMPLATE.replace("{{site}}", HtmlUtils.htmlEscape(site))
+                .replace("{{minutes}}", Long.toString(minutes))
                 .replace("{{link}}", HtmlUtils.htmlEscape(link));
     }
 
