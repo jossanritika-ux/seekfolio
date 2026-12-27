@@ -172,3 +172,19 @@ test("company.html keeps its extra board hosts and is otherwise the same policy"
   const strip = (html) => cspOf(html).replace(/connect-src [^;]*/, "connect-src");
   assert.equal(strip(read("company.html")), strip(read("index.html")));
 });
+
+// Clarity records the page URL, and data-clarity-mask cannot hide a URL. The address therefore has to
+// travel in the request body only: never in a request path, a query string, or a navigation.
+test("the entered address never appears in a URL, a request path or a navigation", async () => {
+  const address = "someone.private@example.com";
+  const server = (path) => (path === "/api/auth/email" ? json(202, { status: "sent" }) : json(401, {}));
+  const p = await openPage({ server });
+  await p.submit(address);
+  const seen = [...p.calls.map((c) => String(c.path)), ...p.nav.map(String)];
+  for (const url of seen) {
+    assert.ok(!url.includes(address) && !url.includes(encodeURIComponent(address)), `address leaked into: ${url}`);
+  }
+  assert.equal(emailCalls(p).length, 1, "the sign-in request was made");
+  assert.ok(String(emailCalls(p)[0].init.body).includes(address), "the address is carried in the body");
+  assert.equal(new URL(emailCalls(p)[0].path, "https://seekfolio.org").search, "", "no query string on the sign-in request");
+});
