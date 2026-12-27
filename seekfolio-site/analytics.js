@@ -16,7 +16,7 @@
 // this cannot be customized, so the sign-in email should never reach a recording. The form also
 // carries data-clarity-mask="true" in login.html as a second line of defence, and we grant only
 // analytics storage, never ad storage.
-export const CLARITY_PROJECT_ID = "REPLACE_WITH_CLARITY_PROJECT_ID";
+export const CLARITY_PROJECT_ID = "zzdsvtlbf7";
 
 const PLACEHOLDER_ID = "REPLACE_WITH_CLARITY_PROJECT_ID";
 
