@@ -17,7 +17,7 @@ Your own account data, described below, is treated separately from them.
 | **Email address** | You sign in with an email link or with Google | Identify your account and send you sign-in links |
 | **Google account identifier** (the stable "sub" value) | Only if you sign in with Google | Recognize you next time. Your email address comes from Google only if Google has verified it. Your Google password, contacts, name and photo are never received or stored |
 | **Profile details you provide or that are extracted from your resume** (job title, skills, years of experience, location preferences, links) | You use the resume and profile features | Show matching jobs and compute "fit" |
-| **Your resume file** | **Never stored.** The extraction runs and only the fields above are kept | |
+| **Your resume file** | **Never sent to us.** It is read in your browser. The text read from it stays in your browser’s storage | |
 | **Fit rules, saved jobs, applications and their notes and status history, saved searches** | You use those features | Provide those features |
 | **Alert settings, and a record of which jobs you were emailed** | Only if you switch alerts on | Send what you asked for, and never repeat a job |
 | **Sign-in security data**: the network address (IP) that requested a sign-in link, each session's browser "user agent", session and sign-in times | Automatically | Prevent abuse, limit sign-in requests, and let you see and end your sessions |
