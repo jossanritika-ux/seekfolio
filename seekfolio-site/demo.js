@@ -12,7 +12,7 @@ const NOTES = {
   applied: "follow-ups are not really sent.",
   app: "follow-ups are not really sent.",
   "profile/accounts": "Gmail and LinkedIn are not really connected.",
-  "profile/resume": "resume upload and reading are not available.",
+  "profile/resume": "the resume shown here is sample text. A file you add in onboarding is read in this browser and never uploaded.",
 };
 
 export const demoNote = (route, part) =>

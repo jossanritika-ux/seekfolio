@@ -1,0 +1,156 @@
+// Reads a resume (.pdf or .docx) in the browser only. Nothing is uploaded. Only the text lines are kept.
+
+export const MAX_BYTES = 5 * 1024 * 1024;
+export const ERRORS = {
+  type: "That file type isn’t supported. Save as .docx or PDF and try again.",
+  size: "That file is over 5 MB. Choose a smaller PDF or .docx.",
+  unreadable: "Couldn’t open that file. It may be damaged or password-protected. Type your details instead.",
+  noText: "Couldn’t read text from this file. Type your details instead.",
+};
+const fail = (k) => Object.assign(new Error(ERRORS[k]), { code: k });
+const MAX_XML = 20e6;
+
+const clean = (s) => s.replace(/\s+/g, " ").trim();
+const tidy = (lines) => lines.map(clean).filter(Boolean);
+
+/* ---------- DOCX ---------- */
+const ENTITIES = { lt: "<", gt: ">", amp: "&", quot: '"', apos: "'" };
+const decode = (s) => s.replace(/&(?:#x([0-9a-f]+)|#(\d+)|(lt|gt|amp|quot|apos));/gi, (m, hex, dec, name) => {
+  if (name) return ENTITIES[name.toLowerCase()];
+  const cp = hex ? parseInt(hex, 16) : +dec;
+  return cp > 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : "";
+});
+
+export function docxXmlLines(xml) {
+  const lines = []; let cur = "";
+  const flush = () => { lines.push(cur); cur = ""; };
+  for (const m of String(xml).matchAll(/<w:p[\s>]|<\/w:p>|<w:tab\s*\/>|<w:(?:br|cr)\b[^>]*\/>|<w:t(?:\s[^>]*)?>([^<]*)<\/w:t>/g)) {
+    const t = m[0];
+    if (m[1] !== undefined) cur += decode(m[1]);
+    else if (t.startsWith("<w:tab")) cur += " ";
+    else if (t.startsWith("<w:br") || t.startsWith("<w:cr") || t.startsWith("<w:p") || t === "</w:p>") flush();
+  }
+  flush();
+  return tidy(lines);
+}
+
+async function inflateRaw(bytes) {
+  const out = []; let total = 0;
+  const reader = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate-raw")).getReader();
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.length;
+    if (total > MAX_XML) { reader.cancel(); throw fail("unreadable"); }
+    out.push(value);
+  }
+  return new Blob(out).arrayBuffer().then((b) => new Uint8Array(b));
+}
+
+// Finds one entry through the zip's central directory. Handles stored (0) and deflated (8) entries.
+export async function zipEntry(bytes, wanted) {
+  const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let end = -1;
+  for (let i = bytes.length - 22; i >= Math.max(0, bytes.length - 22 - 65535); i--) if (v.getUint32(i, true) === 0x06054b50) { end = i; break; }
+  if (end < 0) throw fail("unreadable");
+  let p = v.getUint32(end + 16, true);
+  for (let n = v.getUint16(end + 10, true); n > 0 && p + 46 <= bytes.length && v.getUint32(p, true) === 0x02014b50; n--) {
+    const method = v.getUint16(p + 10, true), size = v.getUint32(p + 20, true), nameLen = v.getUint16(p + 28, true), extra = v.getUint16(p + 30, true), note = v.getUint16(p + 32, true), local = v.getUint32(p + 42, true);
+    const name = new TextDecoder().decode(bytes.subarray(p + 46, p + 46 + nameLen));
+    if (name === wanted) {
+      if (local + 30 > bytes.length || v.getUint32(local, true) !== 0x04034b50) throw fail("unreadable");
+      const start = local + 30 + v.getUint16(local + 26, true) + v.getUint16(local + 28, true);
+      const data = bytes.subarray(start, start + size);
+      if (data.length !== size) throw fail("unreadable");
+      if (method === 0) return data;
+      if (method === 8) return inflateRaw(data);
+      throw fail("unreadable");
+    }
+    p += 46 + nameLen + extra + note;
+  }
+  return null;
+}
+
+async function docxLines(bytes) {
+  const xml = await zipEntry(bytes, "word/document.xml");
+  if (!xml) throw fail("unreadable");
+  return docxXmlLines(new TextDecoder().decode(xml));
+}
+
+/* ---------- PDF ---------- */
+// Text items carry their position in transform[4] (x) and transform[5] (y). Items on the same baseline make one line.
+export function pdfItemLines(items) {
+  const rows = [];
+  for (const it of items) {
+    if (typeof it.str !== "string" || !it.str.trim() || !it.transform) continue;
+    const x = it.transform[4], y = it.transform[5], h = it.height || Math.abs(it.transform[3]) || 10;
+    const row = rows.find((r) => Math.abs(r.y - y) <= Math.max(2, h * 0.4));
+    if (row) row.items.push({ x, w: it.width || 0, h, s: it.str }); else rows.push({ y, items: [{ x, w: it.width || 0, h, s: it.str }] });
+  }
+  return tidy(rows.sort((a, b) => b.y - a.y).map((r) => {
+    let text = "", end = null;
+    for (const i of r.items.sort((a, b) => a.x - b.x)) {
+      if (end !== null && i.x - end > i.h * 0.15 && !/\s$/.test(text) && !/^\s/.test(i.s)) text += " ";
+      text += i.s; end = i.x + i.w;
+    }
+    return text;
+  }));
+}
+
+async function pdfLines(bytes) {
+  const pdfjs = await import("./vendor/pdfjs/pdf.min.mjs");
+  pdfjs.GlobalWorkerOptions.workerSrc = new URL("./vendor/pdfjs/pdf.worker.min.mjs", import.meta.url).href;
+  const task = pdfjs.getDocument({ data: bytes, isEvalSupported: false }), doc = await task.promise;
+  const lines = [];
+  try {
+    for (let n = 1; n <= Math.min(doc.numPages, 10); n++) lines.push(...pdfItemLines((await (await doc.getPage(n)).getTextContent()).items));
+  } finally { task.destroy(); }
+  return lines;
+}
+
+/* ---------- entry point ---------- */
+// Accepts anything with name, size and arrayBuffer() (a File, or a stand-in in tests).
+export async function extractText(file) {
+  const ext = /\.(pdf|docx)$/i.exec(file?.name || "")?.[1].toLowerCase();
+  if (!ext) throw fail("type");
+  if (file.size > MAX_BYTES) throw fail("size");
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  if (bytes.length > MAX_BYTES) throw fail("size");
+  const isPdf = new TextDecoder("latin1").decode(bytes.subarray(0, 1024)).includes("%PDF-");
+  const isZip = bytes[0] === 0x50 && bytes[1] === 0x4b && bytes[2] === 3 && bytes[3] === 4;
+  if (ext === "pdf" ? !isPdf : !isZip) throw fail("unreadable");
+  let lines;
+  try { lines = ext === "pdf" ? await pdfLines(bytes) : await docxLines(bytes); } catch (e) { throw e.code ? e : fail("unreadable"); }
+  if (lines.join("").length < 20) throw fail("noText");
+  return { lines };
+}
+
+/* ---------- guessing the profile ---------- */
+const TITLE_WORDS = /\b(designer|engineer|developer|manager|director|researcher|lead|analyst|scientist|architect|consultant|strategist|specialist|founder|producer|writer|head of|vp|intern|product|ux|ui)\b/i;
+const TLD = "com|org|net|io|dev|design|co|me|app|ai|site|page|pages|work|studio|tech|info|online|xyz|us|uk|ca|in";
+const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+export function guessProfile(lines, knownSkills = []) {
+  const top = lines.slice(0, 12), text = lines.join("\n");
+  const out = { name: "", title: "", loc: "", years: "", site: "", email: "", skills: [] };
+  out.email = text.match(/[A-Z0-9._%+-]+@[A-Z0-9-]+(?:\.[A-Z0-9-]+)*\.[A-Z]{2,}/i)?.[0] || "";
+  const noMail = text.replace(/[^\s]*@[^\s]*/g, " ");
+  const urlRe = new RegExp(`(?<![\\w@.-])(?:https?:\\/\\/)?(?:[a-z0-9-]+\\.)+(?:${TLD})(?![\\w-])(?:\\/[^\\s,;|)]*)?`, "gi");
+  const url = (noMail.match(urlRe) || []).find((u) => !/linkedin\./i.test(u));
+  out.site = url ? url.replace(/^https?:\/\//i, "").replace(/[.\/]+$/, "") : "";
+
+  const segs = (l) => l.replace(/\S*[\d@]\S*/g, "|").split(/\s*[|·•–—;]\s*|\s{2,}/).map(clean).filter(Boolean);
+  const nameAt = top.findIndex((l) => /^[A-Za-zÀ-ÿ][A-Za-zÀ-ÿ.'’-]*(?: [A-Za-zÀ-ÿ][A-Za-zÀ-ÿ.'’-]*){1,3}$/.test(l) && !TITLE_WORDS.test(l) && !/^(resume|curriculum vitae|cv|summary|profile|experience|education|skills)\b/i.test(l));
+  if (nameAt >= 0) out.name = top[nameAt];
+  const titleLine = (l) => segs(l).find((s) => TITLE_WORDS.test(s) && s.length <= 60 && !/[@\d]/.test(s) && !urlRe.test(s));
+  const after = nameAt >= 0 ? top.slice(nameAt + 1, nameAt + 3) : [];
+  out.title = after.map(titleLine).find(Boolean) || top.map(titleLine).find(Boolean) || "";
+  const place = /^[A-Z][A-Za-z.'’ -]+,\s*(?:[A-Z]{2}|[A-Z][A-Za-z.'’ -]+)$/;
+  out.loc = top.flatMap(segs).find((s) => s.length <= 40 && place.test(s) && !TITLE_WORDS.test(s)) || "";
+
+  const yr = text.match(/\b(\d{1,2})(\+?)\s*years?(?:['’]s?)?(?: of)?(?: [\w-]+){0,3} experience\b|\bexperience[^.\n]{0,20}?\b(\d{1,2})(\+?)\s*years?\b/i);
+  if (yr) out.years = `${yr[1] || yr[3]}${yr[2] || yr[4] || ""} years`;
+
+  out.skills = [...new Set(knownSkills)].filter((s) => new RegExp(`(?<![\\w])${esc(s)}(?![\\w])`, "i").test(text));
+  return out;
+}
