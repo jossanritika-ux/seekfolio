@@ -1,19 +1,12 @@
 # Job content and takedown policy
 
-**Effective date:** 2026-12-26 **Contact:** privacy@seekfolio.org
+**Effective date:** 2026-12-27 **Contact:** privacy@seekfolio.org
 
 ## What is shown on this site
 
-**The job postings on SeekFolio are fictional.** The companies, roles, locations, pay and descriptions are
-invented for demonstration, and any resemblance to a real posting is unintended. Nothing on the live site is
-copied from an employer or from a job board.
-
-## If real listings are ever shown
-
-SeekFolio's code can read job postings that employers publish on the public application systems they use
-(Greenhouse, Ashby, Lever, Workday and similar). That capability is used only for development and testing, not
-on this site. If real listings are ever published here, this policy applies to them and these rules are
-followed:
+SeekFolio shows job postings that employers publish on the public application systems they use (Greenhouse,
+Ashby, Lever, Workday and similar). Some postings in the hosted demo are fictional samples, with invented
+companies, roles and descriptions and links that do not work. The rules below apply to real postings:
 
 - read only what the employer's board makes public, through its public job-board interface;
 - identify honestly, honour each site's `robots.txt`, limit request rates, back off when a site is slow, and
@@ -24,8 +17,8 @@ followed:
 
 ## Requests about content
 
-If you hold rights to anything shown here, or believe a fictional company or posting is too close to something
-real, write to **privacy@seekfolio.org** with:
+If you hold rights to anything shown here, or believe a fictional sample company or posting is too close to
+something real, write to **privacy@seekfolio.org** with:
 
 1. your name, role and how to reach you;
 2. the links concerned, or the company name;
@@ -36,9 +29,9 @@ I aim to act within **2 business days** and will confirm by reply. A company ask
 
 ## Accuracy
 
-Because the listings are fictional, nothing here should be treated as a real opportunity. If real listings are
-ever shown, they are copied automatically and may be wrong or out of date — always confirm on the employer's
-own site.
+Real listings are copied automatically and may be wrong, out of date or already closed, and the fictional sample
+postings are not real opportunities at all. Always confirm on the employer's own site, and apply there:
+SeekFolio does not apply for you and has no relationship with employers.
 
 ## Personal data inside listings
 

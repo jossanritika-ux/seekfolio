@@ -34,10 +34,21 @@ Render and Cloudflare settings (not kept in the repository):
 - **Render** needs `SPRING_PROFILES_ACTIVE=prod`, `SEEKFOLIO_BIND_ADDRESS=0.0.0.0`,
   `SPRING_DATASOURCE_URL` / `SPRING_DATASOURCE_USERNAME` / `SPRING_DATASOURCE_PASSWORD`
   (the `seekfolio_api` role), `SEEKFOLIO_API_CORS_ORIGIN`, `SEEKFOLIO_PUBLIC_BASE_URL`,
-  `SEEKFOLIO_UNSUBSCRIBE_SECRET` (32+ characters) and the `SEEKFOLIO_MAIL_*` settings.
+  `SEEKFOLIO_UNSUBSCRIBE_SECRET` (32+ characters), `SEEKFOLIO_DATA_KEY` and the
+  `SEEKFOLIO_MAIL_*` settings. Production sends mail through Brevo's SMTP service (any SMTP provider
+  works; the settings are the `SEEKFOLIO_MAIL_*` variables).
   The prod profile refuses to start when a required one is missing. `PORT` is set by Render.
   Because the proxy sits in front, `SEEKFOLIO_API_CLIENT_ADDRESS_SECRET` must equal the
   Pages `PROXY_SECRET` (see the comments in `application.yml` and `application-prod.yml`).
+- **`SEEKFOLIO_DATA_KEY`** encrypts the stored profile and resume text (AES-256-GCM, in the application, before
+  they reach the database). Generate it once with `openssl rand -base64 32` and paste it into Render. **Losing it
+  makes every stored resume and profile unreadable**: keep a copy in a password manager, and never commit it or
+  paste it into chat. The prod profile refuses to start without a valid one (base64 of 32 bytes, and not the
+  development key). An older plaintext row is still read, and is encrypted by its next save.
+  *Rotation:* generate a new key, set it as `SEEKFOLIO_DATA_KEY`, and move the old value to
+  `SEEKFOLIO_DATA_KEY_PREVIOUS` (decrypt-only; each stored document names the key that sealed it). Rows are
+  rewritten with the new key lazily, when they are next saved; keep the previous key until you are sure none
+  remain that you still need, because a row sealed with a key that is no longer set cannot be read.
 - **Cloudflare Pages** needs `API_ORIGIN` (the Render service URL) and `PROXY_SECRET`
   as project bindings. Deploy from the repository root so `functions/` is included:
   `sh tools/prepare-pages.sh && npx wrangler pages deploy dist --project-name <name>`.
@@ -54,6 +65,13 @@ Render and Cloudflare settings (not kept in the repository):
   role may create tables or run the migration as the owner) and add the table to the grants in
   `tools/neon-setup.sh`. That script lists writable tables by name, so a table missing
   from it fails at runtime.
+- On a Neon database that `tools/neon-setup.sh` set up **before** the `resumes` table (migration V14) and the
+  `consents` table (V15) existed, run these once as the **owner**, after the API has applied the migrations:
+
+  ```sql
+  grant select, insert, update, delete on resumes to seekfolio_api;
+  grant select, insert, update, delete on consents to seekfolio_api;
+  ```
 
 ## Where things live
 
@@ -726,6 +744,7 @@ Variables that belong in `.env` (never in `application.yml`, never in a commit):
 | --- | --- |
 | `HUNTER_API_KEY` | Hunter.io verified-email lookup. Ships **disabled by configuration** — no credit is spent by the current slice. |
 | `SEEKFOLIO_DB_PASSWORD` | local database password |
+| `SEEKFOLIO_DATA_KEY` | key for the stored profile and resume text; optional locally (a development key is used), required in production. See [Hosting overview](#hosting-overview) |
 
 ### Single-quote every value
 

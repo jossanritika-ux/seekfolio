@@ -1,6 +1,6 @@
 # Cookie and browser storage notice
 
-**Effective date:** 2026-12-26 **Contact:** privacy@seekfolio.org
+**Effective date:** 2026-12-27 **Contact:** privacy@seekfolio.org
 
 SeekFolio uses **one strictly necessary cookie**: it keeps you signed in. There are no advertising cookies, and
 nothing here follows you to other websites. There is also **one optional set of analytics cookies**, from
@@ -49,6 +49,16 @@ On a local test computer the cookie names are `seekfolio_session` and `seekfolio
 and similar) in your browser's local storage so the pages work quickly. This stays on your device until you clear it,
 and nothing in it is read by anyone but you, except what you choose to copy to your account.
 
+**Your resume text is not kept here.** When you are signed in, the app does not keep the text lines of your resume
+in browser storage; they are stored on your account (encrypted by the application) and read from it on each visit.
+What stays in this browser is the rest of that saved state, including the profile details and skills you entered
+and the name of the resume file; signing out removes those details, skills and the file name from it.
+
+Two small entries are specific to sign-in. `seekfolio-terms-pending` is written when you tick both boxes on the
+sign-in screen and is removed as soon as it has been used to record your agreement after you sign in, or after one
+hour, or the next time you open the sign-in screen. `seekfolio-signed-in` only remembers that you have signed in
+here, so the page can send you to the right place.
+
 **Consent.** Because the sign-in cookie is strictly necessary to provide the service you asked for, laws in the
 United States and Canada do not require a consent banner for it, and it is always on.
 
@@ -59,6 +69,9 @@ set, and nothing is sent to Microsoft.
 - **"Allow"** records your choice in your browser's local storage, under the key `seekfolio-analytics-consent`,
   and loads Clarity from then on.
 - **"No thanks"** records the refusal under the same key. Nothing is loaded, and the banner does not come back.
+- **A Global Privacy Control signal** sent by your browser is treated as a refusal: the banner is not shown and
+  Clarity is not loaded, even if you chose "Allow" on an earlier visit. SeekFolio does not change the choice stored
+  in your browser, so if you turn the signal off, your stored choice applies again.
 
 **Changing or withdrawing your choice.** Clear your browser's storage for seekfolio.org (in most browsers:
 site settings, then "delete data" or "clear cookies and site data"). That removes the stored choice along with
