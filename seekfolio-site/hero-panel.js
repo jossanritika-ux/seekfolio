@@ -135,6 +135,18 @@ const SLIDE_SPEED = 150;
 // normally.
 const CLEARING_LIMIT = 6;
 
+// Phones (the login page's one-column layout, max-width 800px in login.html). There the panel sits
+// below the text, usually below the fold, so "panel bottom to the bottom of the viewport" is zero or
+// negative and the bubbles had no room at all. Instead the rise area gets a fixed band under the
+// panel that lengthens the page (login.html puts it in the flow at that width), with smaller
+// bubbles and fewer of them in the air, so a 360-400px wide band reads as intentional, not crowded.
+export const PHONE = { maxWidth: 800, rise: 180, scale: 0.7, maxAir: 5 };
+export const isPhone = (width) => width <= PHONE.maxWidth;
+// The rise area's height: the fixed phone band, or on wider screens the measured distance from the
+// panel's bottom edge to the fold (never negative).
+export const riseHeight = (width, innerHeight, panelBottom) =>
+  isPhone(width) ? PHONE.rise : Math.max(0, Math.round(innerHeight - panelBottom));
+
 // One body's absorption beat, as a pure decision so tools/hero-panel.test.mjs can drive it
 // without a DOM. Returns "wait" (still climbing), "slide" (detach and glide in behind the card)
 // or "consume" (the stall backstop only). The caller owns the detaching and the removal.
@@ -194,11 +206,11 @@ export function startHeroPanel() {
   // CSS expression for "distance from here to the bottom of the screen", so it is measured and
   // set here — and measuring it is also what keeps the element from extending past the fold and
   // adding scroll height to a page that is meant to be exactly one screenful.
+  // On a phone it is a fixed band instead (PHONE above), because there the panel is below the fold.
   function fitRise() {
-    const panelRect = panel.getBoundingClientRect();
-    const toFold = Math.round(window.innerHeight - panelRect.bottom);
-    rise.style.height = `${Math.max(0, toFold)}px`;
-    return toFold;
+    const h = riseHeight(window.innerWidth, window.innerHeight, panel.getBoundingClientRect().bottom);
+    rise.style.height = `${h}px`;
+    return h;
   }
 
   function size() {
@@ -237,9 +249,10 @@ export function startHeroPanel() {
 
   function admit() {
     const world = state.world;
-    if (world.bodies.length >= MAX_AIR) return;
+    const phone = isPhone(window.innerWidth), k = phone ? PHONE.scale : 1;
+    if (world.bodies.length >= (phone ? PHONE.maxAir : MAX_AIR)) return;
     const [company, title, count, domain] = CAST[state.cast++ % CAST.length];
-    const r = radiusFor(count, { min: BASE_R.min, max: BASE_R.max, maxCount: MAX_COUNT });
+    const r = radiusFor(count, { min: BASE_R.min * k, max: BASE_R.max * k, maxCount: MAX_COUNT });
     // Across the FULL width of the panel's bottom edge, with one radius of margin at each end
     // so nothing spawns half off the side. Deliberately not portal-lab.js:307's narrow
     // centred mouth: here the whole edge is the opening, so the whole edge should be busy.
@@ -420,23 +433,34 @@ export function startHeroPanel() {
     video.play().catch(() => {});
   }
 
-  // Nothing should run while the tab is hidden. Pause in a hidden tab, but never restart once
-  // the sequence has already finished — coming back to the held frame must not schedule
-  // another frame, and must not resume a video that has deliberately stopped.
-  document.addEventListener("visibilitychange", () => {
-    if (document.hidden) {
+  // Nothing should run while the tab is hidden or the hero is scrolled out of sight (on a phone it
+  // is often below the fold), to save battery. Pause then, but never restart once the sequence has
+  // already finished — coming back to the held frame must not schedule another frame, and must not
+  // resume a video that has deliberately stopped.
+  let onScreen = true;
+  function sync() {
+    if (document.hidden || !onScreen) {
       stop();
       if (video) video.pause();
     } else if (!isDone(narrative)) {
       start();
       if (video && !isFigureUp(narrative)) video.play().catch(() => {});
     }
-  });
+  }
+  document.addEventListener("visibilitychange", sync);
+  if (typeof IntersectionObserver === "function") {
+    new IntersectionObserver((entries) => {
+      onScreen = entries[entries.length - 1].isIntersecting;
+      sync();
+    }).observe(stage);
+  }
   let resizeTimer = 0;
-  window.addEventListener("resize", () => {
+  const relayout = () => {
     clearTimeout(resizeTimer);
     resizeTimer = setTimeout(layout, 150);
-  });
+  };
+  window.addEventListener("resize", relayout);
+  window.addEventListener("orientationchange", relayout);
   start();
   return { stop, start, narrative, state };
 }
