@@ -8,5 +8,9 @@
   Strict-Transport-Security: max-age=31536000
 /*.html
   Cache-Control: public, max-age=0, must-revalidate
+# The scripts import one another, so a browser must not mix a new one with a saved old one: it asks each time, and an
+# unchanged file comes back as a short 304.
 /*.js
-  Cache-Control: public, max-age=3600
+  Cache-Control: public, max-age=0, must-revalidate
+/*.css
+  Cache-Control: public, max-age=0, must-revalidate
