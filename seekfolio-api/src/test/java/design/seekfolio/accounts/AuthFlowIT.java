@@ -119,13 +119,13 @@ class AuthFlowIT extends AccountsIntegrationTest {
     @Test
     void aLinkThatDoesNotWorkSendsTheBrowserHomeWithNoCookie() throws Exception {
         for (String token : new String[] {TokenHasher.newToken(), "nope", "' OR '1'='1", ""}) {
-            MvcResult result = mvc.perform(from(get("/api/auth/email/verify")).param("token", token)).andReturn();
+            MvcResult result = verify(token);
 
             assertThat(result.getResponse().getStatus()).as(token).isEqualTo(302);
             assertThat(result.getResponse().getHeader("Location")).isEqualTo("/?login=expired");
             assertThat(result.getResponse().getHeaders("Set-Cookie")).isEmpty();
         }
-        mvc.perform(from(get("/api/auth/email/verify"))).andExpect(header().string("Location", "/?login=expired"));
+        mvc.perform(from(post("/api/auth/email/verify"))).andExpect(header().string("Location", "/?login=expired"));
     }
 
     @Test

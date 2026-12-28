@@ -28,6 +28,13 @@ interface UserRepository {
      */
     Optional<UserId> redeemLoginToken(byte[] tokenHash, Instant now);
 
+    /**
+     * The address a live, unspent login token was issued for, <strong>without</strong> spending it: a
+     * read only, so the token stays usable exactly once and its expiry does not move. Empty when the
+     * token is unknown, used or expired — the same answer for all three.
+     */
+    Optional<String> peekLoginToken(byte[] tokenHash, Instant now);
+
     /** The user with this address, created (verified now) if there is none; empty for a deleted account. */
     Optional<UserId> findOrCreateVerifiedUser(String email, Instant now);
 

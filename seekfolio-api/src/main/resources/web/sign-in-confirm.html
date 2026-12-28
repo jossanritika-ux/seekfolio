@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Confirm your sign-in — SeekFolio</title>
+  <link rel="icon" type="image/svg+xml" href="/assets/logo-mark.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif&family=JetBrains+Mono&family=Manrope:wght@400..800&display=swap" rel="stylesheet">
+  <!-- The site's own stylesheets, by absolute path: the API and the site are one origin behind the
+       reverse proxy, so this page is the site's components and tokens, not a copy of them. Absolute,
+       because this page's URL is /api/auth/email/verify and a relative href would miss. -->
+  <link rel="stylesheet" href="/tokens.css">
+  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/legal.css">
+</head>
+<body>
+  <header class="header">
+    <a class="logo" href="/"><img src="/assets/logo-mark.svg" alt=""><span>Seek<b>Folio</b></span></a>
+  </header>
+  <main class="legal">
+    <h1>Confirm your sign-in</h1>
+    <p>This sign-in link was sent to <strong>{{address}}</strong>. Press the button below to sign in to
+      SeekFolio in this browser.</p>
+    <!-- A plain form posted to the very address the emailed link points at. Opening the link is a GET
+         and signs nobody in, so a mail scanner that follows it spends nothing; and a page on another
+         site cannot make this browser sign in to somebody else's account, because the POST is accepted
+         only from this origin. There is no script on this page at all, so it behaves identically with
+         JavaScript switched off. -->
+    <form method="post" action="/api/auth/email/verify">
+      <input type="hidden" name="token" value="{{token}}">
+      <p><button class="btn primary" type="submit">Sign in to SeekFolio</button></p>
+    </form>
+    <p class="muted">The link works once, for {{minutes}} minutes from when it was sent. If you did not
+      ask to sign in, close this page: nothing happens until the button is pressed.</p>
+  </main>
+</body>
+</html>

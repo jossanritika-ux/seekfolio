@@ -51,6 +51,16 @@ final class FakeUserRepository implements UserRepository {
     }
 
     @Override
+    public Optional<String> peekLoginToken(byte[] tokenHash, Instant now) {
+        for (Token token : tokens) {
+            if (Arrays.equals(token.hash, tokenHash) && !token.used[0] && token.expiresAt.isAfter(now)) {
+                return Optional.of(token.email);
+            }
+        }
+        return Optional.empty();
+    }
+
+    @Override
     public Optional<UserId> findOrCreateVerifiedUser(String email, Instant now) {
         UserId user = usersByEmail.computeIfAbsent(email, e -> {
             UserId created = new UserId(UUID.randomUUID());

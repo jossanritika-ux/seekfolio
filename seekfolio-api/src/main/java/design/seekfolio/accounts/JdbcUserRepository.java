@@ -56,6 +56,16 @@ class JdbcUserRepository implements UserRepository {
             SELECT id FROM person WHERE deleted_at IS NULL
             """;
 
+    /**
+     * A read-only look at a live, unspent token: the address it was issued for, so the confirm page can
+     * name a masked form of it. A plain SELECT, so it neither marks the token used nor moves its expiry
+     * — single use and the 15-minute window are untouched by looking.
+     */
+    private static final String PEEK_TOKEN = """
+            SELECT email FROM login_tokens
+            WHERE token_hash = :tokenHash AND used_at IS NULL AND expires_at > :now
+            """;
+
     private static final String FIND_OR_CREATE_USER = """
             WITH person AS (
                 INSERT INTO users (id, email, email_verified_at, created_at)
@@ -143,6 +153,18 @@ class JdbcUserRepository implements UserRepository {
                     (rs, row) -> new UserId(rs.getObject("id", UUID.class))).stream().findFirst();
         } catch (DataAccessException e) {
             throw failure("login token redeem failed", e);
+        }
+    }
+
+    @Override
+    public Optional<String> peekLoginToken(byte[] tokenHash, Instant now) {
+        try {
+            return jdbc.query(PEEK_TOKEN, new MapSqlParameterSource()
+                            .addValue("tokenHash", tokenHash)
+                            .addValue("now", utc(now)),
+                    (rs, row) -> rs.getString("email")).stream().findFirst();
+        } catch (DataAccessException e) {
+            throw failure("login token peek failed", e);
         }
     }
 

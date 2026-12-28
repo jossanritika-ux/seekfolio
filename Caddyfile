@@ -25,6 +25,12 @@
 		Strict-Transport-Security "max-age=31536000"
 	}
 
+	# The sign-in confirm page comes from the API, so the block above would apply its form-action "none" to
+	# the one page on this origin that has to submit a form. Same exception, same value, as the deployed
+	# seekfolio-site/_headers and AuthController.page(): keep all three in step.
+	@confirm path /api/auth/email/verify
+	header @confirm Content-Security-Policy "default-src 'none'; img-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
+
 	@html path *.html /
 	header @html Cache-Control "public, max-age=0, must-revalidate"
 	@js path *.js

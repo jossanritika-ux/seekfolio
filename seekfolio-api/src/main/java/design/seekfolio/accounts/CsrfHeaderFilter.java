@@ -19,7 +19,8 @@ import org.springframework.web.filter.OncePerRequestFilter;
  *
  * <p>A request with no session has no cookie for another site to ride on, so it is not checked here:
  * it is answered 401 where a session is required. The two sign-in requests that create a session
- * ({@code /api/auth/email}, {@code /api/auth/dev}) are exempt for the same reason.
+ * ({@code /api/auth/email}, {@code /api/auth/dev}) are exempt for the same reason, and so is the
+ * emailed link's confirm {@code POST}; see {@link #VERIFY}.
  */
 final class CsrfHeaderFilter extends OncePerRequestFilter {
 
@@ -29,11 +30,19 @@ final class CsrfHeaderFilter extends OncePerRequestFilter {
     private static final Set<String> NO_SESSION_YET = Set.of("/api/auth/email", "/api/auth/dev");
     /** Opened from a mail client, which has no session: the signed token in the link is the credential. */
     private static final String UNSUBSCRIBE = "/api/alerts/unsubscribe";
+    /**
+     * Posted by the sign-in confirm page's plain {@code <form>}. That page carries no script on purpose,
+     * so it cannot set this header at all; it is guarded instead by {@link SameOrigin} in
+     * {@link AuthController}, plus the emailed token's own single use and 15-minute life. Exempt for the
+     * signed-in case too: signing in again while a session is held is an ordinary thing to do, and that
+     * request would otherwise arrive with a session and no header.
+     */
+    private static final String VERIFY = "/api/auth/email/verify";
 
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
         return !UNSAFE.contains(request.getMethod()) || NO_SESSION_YET.contains(request.getRequestURI())
-                || UNSUBSCRIBE.equals(request.getRequestURI());
+                || UNSUBSCRIBE.equals(request.getRequestURI()) || VERIFY.equals(request.getRequestURI());
     }
 
     @Override
