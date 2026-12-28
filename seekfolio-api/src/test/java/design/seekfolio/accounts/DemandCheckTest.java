@@ -77,7 +77,11 @@ class DemandCheckTest {
         check(true).afterSave(ANN, true);
 
         verify(jobs, never()).findAllOpen();
-        assertThat(asked).containsExactly(List.of("product designer", "software"));
+        // One query, for those title words and nothing else. Their order is deliberately not asserted:
+        // Demand keeps its titles in a Set.copyOf, whose iteration order a per-run salt changes, so
+        // pinning the order made this test fail on about half of all runs.
+        assertThat(asked).hasSize(1);
+        assertThat(asked.getFirst()).containsExactlyInAnyOrder("product designer", "software");
         verify(requests).enqueue(any(), any());
     }
 
