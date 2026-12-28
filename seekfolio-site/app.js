@@ -12,6 +12,7 @@ import { session } from "./session.js";
 import { isDemo, googleSignInOffered } from "./demo.js";
 import { extractText, guessProfile, ERRORS } from "./resume-parse.js";
 import { createSync, applyRules, applySaved, mergeFound, resumeCut } from "./sync.js";
+import { createAppSync, shortDate, daysSince } from "./applications.js";
 import { setPendingTerms } from "./consent.js";
 import "./scroll.js";
 import { findSkillsLine, moveUps, moveUpsBy, emptyNote } from "./tailor-lines.js";
@@ -144,6 +145,10 @@ async function readResume(file) {
 /* A real account (signed in, not the dev user) never sees the sample person, applications, messages or stats. */
 const real = () => sync.real();
 const acctInitial = () => (sync.email() || "?")[0].toUpperCase();
+// A real account's dates are the actual time (ISO, shown with shortDate); the sample account keeps its story's "Dec 4".
+const stamp = () => (real() ? new Date().toISOString() : "Dec 4");
+// A changed application: a real account's goes to the server (applications.js); the sample's stays here.
+const appChanged = (a) => { if (real()) appSync.save(a); };
 const meMail = () => (real() ? sync.email() : "ritika.jossan@example.com");
 const signoff = () => (real() ? "" : "\nRitika");
 const jobStatus = (j) => S.jobState[j.id] || j.status;
@@ -314,7 +319,7 @@ function today() {
   const n = prompts.length;
   return `<div class="wrap">${account.importBanner()}
     <div class="row between" style="align-items:flex-start"><div><h1 class="t-display-40">${real() ? "Good morning" : "Good morning, Ritika"}</h1>
-    <p class="t-body-15 muted" style="margin-top:8px">${real() ? new Date().toLocaleDateString("en-US", { weekday: "long", month: "short", day: "numeric" }) : "Thursday, Dec 4"} · ${n} thing${n === 1 ? "" : "s"} need${n === 1 ? "s" : ""} you today</p></div>
+    <p class="t-body-15 muted" style="margin-top:8px">${real() ? new Date().toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric" }) : "Thursday, Dec 4"} · ${n} thing${n === 1 ? "" : "s"} need${n === 1 ? "s" : ""} you today</p></div>
     <div class="weekpill"><span class="eyebrow">This week</span><span class="t-body-14">${S.week.replies} replies · ${S.week.interviews} ${real() ? "interviews" : "interview"}</span>${real() ? "" : `<span class="t-body-14 muted">↑ 1 vs last week</span>`}</div></div>
     ${bubbleRow()}
     <div class="today-grid"><div class="stack" style="margin:0">
@@ -485,7 +490,7 @@ function jobDetail(id) {
   const resumeBar = needsResume() ? resumePrompt("primary full") : t.state === "done"
     ? `<p class="t-body-14"><b>Your tailored resume for this job is ready.</b> Apply on the company site when you are.</p>
       <div class="eyebrow" style="margin-top:12px">Apply with</div>
-      ${[["tailored", `Tailored for ${first}`, `${t.ch.length} changes · Dec 2`], ["original", "Original", real() ? "Your resume" : "Ritika_Jossan_Resume.docx · Nov 20"]].map(([k, a, b]) => `<button class="radio-row" role="radio" aria-checked="${S.applyWith === k}" data-a="applywith" data-v="${k}"><span class="radio ${S.applyWith === k ? "on" : ""}"></span><span class="t-body-14"><b>${a}</b> <span class="muted">· ${b}</span></span></button>`).join("")}
+      ${[["tailored", `Tailored for ${first}`, `${t.ch.length} changes${real() ? "" : " · Dec 2"}`], ["original", "Original", real() ? "Your resume" : "Ritika_Jossan_Resume.docx · Nov 20"]].map(([k, a, b]) => `<button class="radio-row" role="radio" aria-checked="${S.applyWith === k}" data-a="applywith" data-v="${k}"><span class="radio ${S.applyWith === k ? "on" : ""}"></span><span class="t-body-14"><b>${a}</b> <span class="muted">· ${b}</span></span></button>`).join("")}
       <div class="foot-actions">${btn("Apply on company site", { a: "apply", cls: "primary full" })}${btn("View", { a: "viewresume", cls: "sm" })}${btn("Word", { a: "dlresume", cls: "sm" })}${btn("PDF", { a: "pdfresume", cls: "sm" })}${btn("Edit resume", { a: "nav", v: "tailor", cls: "sm span" })}${btn("Create cover letter", { a: "nav", v: "cover", cls: "sm span2" })}</div>`
     : `<p class="t-body-14">Your resume: <b>Original</b>${real() ? "" : " · Ritika_Jossan_Resume.docx · Nov 20"}</p><div class="foot-actions pair">${btn(t.state === "part" ? "Continue tailoring" : "Tailor resume", { a: "nav", v: "tailor", cls: "primary" })}${btn("Create cover letter", { a: "nav", v: "cover" })}</div>`;
   const banners = `
@@ -494,7 +499,7 @@ function jobDetail(id) {
   const strip = `<div class="strip row" style="gap:16px"><span class="eyebrow">Your way in</span>${know.length + team.length ? `<span class="row" style="gap:0">${[...know, ...team].slice(0, 3).map(ava).join("")}</span>` : ""}<span class="grow t-body-14">${esc(wayText(j)[0].toUpperCase() + wayText(j).slice(1))}${j.people || j.id === "haven" ? "" : " at " + esc(co)}</span>${btn("Reach out" + (nPeople ? " · " + nPeople : ""), { a: "people", id: j.id })}</div>`;
   const fitLine = j.miss ? `${j.rules.replace(" rules", "")} rules fit · <span class='bad'>✕</span> ${esc(j.miss)}` : esc(j.rules);
   return `<div class="wrap">
-    <div class="row between"><a class="back t-body-14" href="#/jobs">← Back</a><span class="eyebrow">Found Dec 1 · ${esc("Posted " + j.meta.split("Posted ")[1])}</span></div>
+    <div class="row between"><a class="back t-body-14" href="#/jobs">← Back</a><span class="eyebrow">${real() ? "" : "Found Dec 1 · "}${esc("Posted " + j.meta.split("Posted ")[1])}</span></div>
     <div class="two job-two" style="margin-top:8px">
       <article class="panel posting">
         <div class="row" style="gap:16px">${mono(j.mono, j.company)}<h1 class="t-heading-20 grow">${esc(j.title)}</h1>${btn(st === "saved" ? "🔖 Saved" : "Save", { a: "savejob", v: j.id })}${btn("Apply on company site ↗", { a: "apply" })}</div>
@@ -613,23 +618,25 @@ function cover() {
 
 const ICON = { Waiting: "◷", Replied: "✉", Interview: "✉", Rejected: "✕", "No reply": "○" };
 function applied() {
+  if (real()) for (const a of S.apps) if (a.appliedAt) a.day = daysSince(a.appliedAt);
   const need = S.apps.filter((a) => a.status === "Waiting" && a.day >= 6).length;
   return `<div class="wrap"><h1 class="t-heading-28">Applied</h1><p class="t-body-15 muted" style="margin-top:8px">${S.apps.length} applications · ${need} need a follow-up.</p>
     <div style="margin-top:24px">${real() && !S.apps.length ? `<p class="t-body-14 muted">No applications yet. Open a job and mark it applied to track it here.</p>` : D.STATUSES.map((s) => { const l = S.apps.filter((a) => a.status === s); return `<section class="group"><div class="row" style="gap:12px"><span class="spill ${s === "Interview" ? "good" : ""}"><span class="ico">${ICON[s]}</span>${s}</span><span class="eyebrow">${l.length} application${l.length === 1 ? "" : "s"}</span></div>${l.length ? l.map((a) => `<button class="panel app-row" data-a="openapp" data-v="${a.id}"><div class="top">${mono(a.mono, a.company, logoOf(a.id))}<div class="grow"><div class="t-heading-16">${esc(a.title)}</div><div class="t-body-14 muted">${esc(a.company)}</div></div><span class="eyebrow ${a.status === "Waiting" && a.day >= 6 ? "warn" : ""}">Day ${a.day}</span><span class="spill ${a.status === "Interview" ? "good" : ""}"><span class="ico">${ICON[a.status]}</span>${a.status}</span><span class="muted">›</span></div><div class="t-body-14 muted" style="margin-top:8px">Resume used · ${esc(a.resume)} · ${esc(a.company)}</div></button>`).join("") : `<p class="t-body-14 muted" style="margin-top:12px">No applications here yet.</p>`}</section>`; }).join("")}</div>
-    <p class="t-body-14 muted" style="margin-top:32px">Resume versions, messages, and status changes are stored in this browser only.</p></div>`;
+    <p class="t-body-14 muted" style="margin-top:32px">${real() ? "Applications, their status and timeline are saved to your account. Resume versions stay in this browser." : "Resume versions, messages, and status changes are stored in this browser only."}</p></div>`;
 }
 
 function appDetail(id) {
   const a = S.apps.find((x) => x.id === id); if (!a) return applied();
+  if (real() && a.appliedAt) a.day = daysSince(a.appliedAt);
   const msgs = [...a.messages, ...S.messages.filter((m) => m.job + "-app" === a.id).map((m) => [m.when, m.to, m.text])];
   const nudge = a.status === "Waiting" && a.day >= 6 && !S.snoozed[a.id];
   return `<div class="wrap"><a class="back t-body-14" href="#/applied">← Back to Applied</a>
-    <section class="panel row" style="gap:16px">${mono(a.mono, a.company, logoOf(a.id))}<div class="grow"><h1 class="t-heading-28">${esc(a.title)}</h1><p class="t-body-14 muted">${esc(a.company)}</p></div><div class="status-w"><div class="t-body-14 muted" style="margin-bottom:4px">Change status</div>${select(D.STATUSES, a.status, "appstatus", "Change status")}</div></section>
+    <section class="panel row" style="gap:16px">${mono(a.mono, a.company, logoOf(a.id))}<div class="grow"><h1 class="t-heading-28">${esc(a.title)}</h1><p class="t-body-14 muted">${esc(a.company)}</p></div><div class="status-w"><div class="t-body-14 muted" style="margin-bottom:4px">Change status</div>${select(D.STATUSES, a.status, "appstatus", "Change status")}${real() ? `<div style="margin-top:8px">${btn("Remove from Applied", { a: "appdelask", id: a.id, cls: "ghost u sm" })}</div>` : ""}</div></section>
     ${nudge ? `<section class="panel warn" style="margin-top:16px"><p class="eyebrow warn">Day ${a.day}</p><p class="t-body-15" style="margin-top:8px">No reply yet. This is a good time to follow up.</p><div class="row" style="margin-top:16px">${btn("Follow up →", { a: "followup", id: a.id, cls: "primary" })}${btn("Snooze 3 days", { a: "snooze", id: a.id })}${btn("Let it go", { a: "letgo", id: a.id, cls: "ghost" })}</div></section>` : ""}
     <div class="appdet-grid">
-      <section class="panel"><h2 class="t-heading-20">Timeline</h2>${a.timeline.map(([d, t]) => `<div class="row" style="padding:12px 0;border-top:1px solid var(--border-default);margin-top:12px;gap:24px"><span class="eyebrow" style="width:56px">${d}</span><span class="t-body-14">${esc(t)}</span></div>`).join("")}</section>
+      <section class="panel"><h2 class="t-heading-20">Timeline</h2>${a.timeline.map(([d, t]) => `<div class="row" style="padding:12px 0;border-top:1px solid var(--border-default);margin-top:12px;gap:24px"><span class="eyebrow" style="width:56px">${esc(shortDate(d))}</span><span class="t-body-14">${esc(t)}</span></div>`).join("")}</section>
       <div class="stack" style="margin:0"><section class="panel"><h2 class="t-heading-20">Resume sent: ${esc(a.resume)}</h2><p class="t-body-14 muted" style="margin-top:8px">Original · ${esc(a.company)}</p><div style="margin-top:16px">${btn("Open saved version →", { a: "dlresume" })}</div></section>
-        <section class="panel"><h2 class="t-heading-20">Messages sent</h2>${msgs.length ? msgs.map(([d, to, tx]) => `<div style="margin-top:16px;padding-top:16px;border-top:1px solid var(--border-default)"><div class="eyebrow">${d}</div><div class="t-body-14-s" style="margin-top:8px">${esc(to)}</div><p class="t-body-14 muted" style="margin-top:8px">${esc(tx)}</p></div>`).join("") : `<p class="t-body-14 muted" style="margin-top:12px">${real() ? "No messages yet." : "Nothing sent yet."}</p>`}</section></div></div></div>`;
+        <section class="panel"><h2 class="t-heading-20">Messages sent</h2>${msgs.length ? msgs.map(([d, to, tx]) => `<div style="margin-top:16px;padding-top:16px;border-top:1px solid var(--border-default)"><div class="eyebrow">${esc(shortDate(d))}</div><div class="t-body-14-s" style="margin-top:8px">${esc(to)}</div><p class="t-body-14 muted" style="margin-top:8px">${esc(tx)}</p></div>`).join("") : `<p class="t-body-14 muted" style="margin-top:12px">${real() ? "No messages yet." : "Nothing sent yet."}</p>`}</section></div></div></div>`;
 }
 
 function followupModal() {
@@ -690,7 +697,7 @@ function profile(tab) {
       `<div style="max-width:520px"><div class="t-heading-16">Your data</div><p class="t-body-14 muted" style="margin-top:4px">${real() ? "What this browser holds. Your account’s data is in Settings." : "Everything stays in this browser."}</p></div><div class="row">${btn("Download my data", { a: "dldata" })}${btn("Delete my data", { a: "delask", cls: "ghost u" })}</div>`].filter(Boolean).map((r, i) => row(i, r)).join("")}
       </div><p class="t-body-14 muted" style="margin-top:16px">${real() ? "SeekFolio can’t send messages or look up emails yet. Copy a message and send it from your own email or LinkedIn." : "With sample data, Gmail, LinkedIn and Hunter are simulated. Nothing is sent."}</p>`,
     settings: `<p class="t-body-14 muted">${real() ? "Your preferences in this browser." : "Your local workspace and sample-data preferences."}</p><div class="panel" style="margin-top:16px"><div class="row between" style="align-items:flex-start;gap:24px"><div><div class="t-body-15-m">Ask before applying with a resume that isn’t tailored</div><p class="t-body-14 muted" style="margin-top:4px">Shows a short reminder when you choose Apply on company site. You can turn it off from the popup too.</p></div><button class="toggle ${S.prefs.askApply ? "on" : ""}" role="switch" aria-checked="${S.prefs.askApply}" aria-label="Ask before applying" data-a="toggleask"></button></div>
-      <div class="divider" style="margin-top:24px;padding-top:24px"><div class="t-heading-16">Stored in this browser</div><p class="t-body-15" style="margin-top:8px">Saved jobs, applications, resume versions, and messages stay on this device.${real() ? "" : " Use Demo controls to show screen IDs or reset all starting data."}</p><div style="margin-top:16px">${btn(real() ? "Clear this browser’s data" : "Reset sample data", { a: "reset" })}${btn("Replay onboarding", { a: "nav", v: "welcome", cls: "ghost" })}</div></div></div>${account.settingsBlocks()}`,
+      <div class="divider" style="margin-top:24px;padding-top:24px"><div class="t-heading-16">Stored in this browser</div><p class="t-body-15" style="margin-top:8px">${real() ? "Saved jobs, resume versions and messages stay on this device. Applications are saved to your account." : "Saved jobs, applications, resume versions, and messages stay on this device."}${real() ? "" : " Use Demo controls to show screen IDs or reset all starting data."}</p><div style="margin-top:16px">${btn(real() ? "Clear this browser’s data" : "Reset sample data", { a: "reset" })}${btn("Replay onboarding", { a: "nav", v: "welcome", cls: "ghost" })}</div></div></div>${account.settingsBlocks()}`,
   }[cur[0]];
   return `<div class="wrap"><h1 class="t-heading-28">Profile</h1><p class="t-body-15 muted" style="margin-top:8px">Your preferences, original resume, and work links.</p>
     <div class="profile-grid" style="margin-top:32px"><nav class="panel" style="padding:12px" aria-label="Profile sections">${tabs.map(([k, l]) => `<a class="side-tab ${k === cur[0] ? "active" : ""}" href="#/profile/${k}"><span>${l}</span><span>›</span></a>`).join("")}</nav><section>${cur[0] === "fit" ? `<div class="row between" style="margin-bottom:8px;align-items:baseline"><h2 class="t-heading-20">${cur[1]}</h2>${ui.tour == null ? `<button class="link t-body-14" data-a="touropen">How fit rules work</button>` : ""}</div>` : `<h2 class="t-heading-20" style="margin-bottom:8px">${cur[1]}</h2>`}${body}</section></div></div>`;
@@ -730,7 +737,7 @@ function peopleSheet() {
 function resumeSheet() {
   const t = tailorInfo(), j = currentJob(), lines = resumeText(), first = j.company.split(" ")[0];
   return `<div class="scrim right" data-a="closesheet"><aside class="sheet" role="dialog" aria-modal="true" aria-label="Tailored resume preview" data-stop>
-    <div class="row between" style="align-items:flex-start"><div><h2 class="t-heading-28">Tailored for ${esc(first)}</h2><p class="t-body-14 muted" style="margin-top:4px">${t.ch.length} changes · Dec 2 · same layout as your original</p></div><button class="btn ghost sm" data-a="closesheet" aria-label="Close">✕</button></div>
+    <div class="row between" style="align-items:flex-start"><div><h2 class="t-heading-28">Tailored for ${esc(first)}</h2><p class="t-body-14 muted" style="margin-top:4px">${t.ch.length} changes${real() ? "" : " · Dec 2"} · same layout as your original</p></div><button class="btn ghost sm" data-a="closesheet" aria-label="Close">✕</button></div>
     <div style="margin-top:16px">${check(S.tailor.hl, "Highlight changes", "hlchanges", "")}</div>
     <div class="resume-paper" style="margin-top:12px">${ownLines() ? "" : `<h4 class="r-name">Ritika Jossan</h4>`}${resumeMarkup(lines, { name: !!ownLines(), attrs: (i) => { const c = changeAt(t.ch, i); return { cls: S.tailor.hl && c && ["accepted", "edited"].includes(chStatus(c)) ? "hl" : "" }; } })}</div>
     <p class="t-body-14 muted" style="margin-top:8px">Layout is SeekFolio’s; your words are unchanged.</p>
@@ -984,7 +991,7 @@ const A = {
     S.messages.push(m); S.compose = null; go("job/" + c.job);
     if (sched) { A._undo = () => { S.messages = S.messages.filter((x) => x !== m); }; toast(`Sample only: scheduled to ${p.name} for 9:00 AM ET. Nothing will be sent.`, true); } else toast(`Sample only: nothing was sent to ${p.name}.`); },
   cli: () => { if (real()) return; const c = S.compose; navigator.clipboard?.writeText(c.body.split("\n\n")[1] || c.body); c.liOpened = true; toast("Copied. The sample account doesn’t open LinkedIn. Nothing was sent."); },
-  lisent: () => { const c = S.compose, p = allPeople(c.job).find((x) => x.id === c.person); S.messages.push({ job: c.job, to: `To ${p.name} · LinkedIn`, when: "Dec 4", text: (c.body.split("\n\n")[1] || c.body).replace(/\n+/g, " "), channel: "LinkedIn" }); S.compose = null; go(jobPath(c.job)); toast("Noted: you sent it on LinkedIn."); },
+  lisent: () => { const c = S.compose, p = allPeople(c.job).find((x) => x.id === c.person); S.messages.push({ job: c.job, to: `To ${p.name} · LinkedIn`, when: stamp(), text: (c.body.split("\n\n")[1] || c.body).replace(/\n+/g, " "), channel: "LinkedIn" }); S.compose = null; go(jobPath(c.job)); toast("Noted: you sent it on LinkedIn."); },
   viewresume: () => { ui.sheet = { type: "resume" }; render(); },
   editchanges: () => { ui.sheet = null; go("tailor"); },
   applywith: (el) => { S.applyWith = el.dataset.v; render(); },
@@ -1018,17 +1025,19 @@ const A = {
   dismiss: (el) => { const id = el.dataset.v; if (id in S.prompts) S.prompts[id] = false; S.opened = S.opened.filter((o) => o.id !== id); render(); },
   lumenstatus: (el) => { const a = S.apps.find((x) => x.id === "lumen"); a.status = el.dataset.v; a.timeline.push(["Dec 4", `Marked ${el.dataset.v.toLowerCase()}`]); S.prompts.lumen = false; if (el.dataset.v !== "Rejected") S.week.replies++; if (el.dataset.v === "Interview") S.week.interviews++; render(); },
   markapplied: (el) => { const id = el.dataset.v, j = jobById(id), o0 = S.opened.find((x) => x.id === id); const co = j ? j.company : o0?.company, ti = j ? j.title : o0?.title || "Product Designer"; ui.modal = { type: "confirm", title: "Mark this job as applied?", body: `We’ll save the resume you used (${co} – ${ti} – ${tailorInfo().state === "done" && (!S.tailor.job || S.tailor.job === id) && S.applyWith === "tailored" ? "tailored" : "original"}) and start counting days. Day 0 is today.`, ok: "Mark applied", act: "confirmmark", id }; render(); },
-  confirmmark: (el) => { ui.modal = null; const id = el.dataset.id || el.dataset.v; const o = S.opened.find((x) => x.id === id); const co = o ? o.company : "Northstar Studio"; S.apps.unshift({ id: id + "-app", mono: co.slice(0, 2).toUpperCase(), title: o ? o.title : "Product Designer", company: co, day: 0, status: "Waiting", resume: tailorInfo().state === "done" && (!S.tailor.job || S.tailor.job === id) && S.applyWith === "tailored" ? `Tailored · ${tailorInfo().ch.length} changes` : "Original", timeline: [["Dec 4", "Applied"]], messages: [] }); S.jobState[id] = "applied"; if (id in S.prompts) S.prompts[id] = false; S.opened = S.opened.filter((x) => x.id !== id); toast(`${co} added to Applied.`); },
+  confirmmark: (el) => { ui.modal = null; const id = el.dataset.id || el.dataset.v; const o = S.opened.find((x) => x.id === id); const co = o ? o.company : "Northstar Studio"; S.apps.unshift({ id: id + "-app", mono: co.slice(0, 2).toUpperCase(), title: o ? o.title : "Product Designer", company: co, day: 0, status: "Waiting", resume: tailorInfo().state === "done" && (!S.tailor.job || S.tailor.job === id) && S.applyWith === "tailored" ? `Tailored · ${tailorInfo().ch.length} changes` : "Original", timeline: [[stamp(), "Applied"]], messages: [] }); if (real()) { Object.assign(S.apps[0], { appliedAt: S.apps[0].timeline[0][0], owner: meId }); appSync.save(S.apps[0]); } S.jobState[id] = "applied"; if (id in S.prompts) S.prompts[id] = false; S.opened = S.opened.filter((x) => x.id !== id); toast(`${co} added to Applied.`); },
   followup: (el) => { const a = S.apps.find((x) => x.id === el.dataset.id); ui.modal = { type: "followup", id: a.id, text: `Hi there,\n\nI applied for the ${a.title} role at ${a.company} and wanted to follow up. I’d love to hear about the team’s priorities and any next steps.\n\nThanks,${signoff()}` }; render(); },
   fudraft: (el) => { ui.modal.text = el.value; },
   fusend: () => { if (real()) return; const a = S.apps.find((x) => x.id === ui.modal.id); a.messages.push(["Dec 4", `To ${a.company} recruiter`, ui.modal.text.replace(/\n+/g, " ")]); a.timeline.push(["Dec 4", "Sample follow-up (nothing was sent)"]); S.prompts[a.id] = false; ui.modal = null; toast("Sample only: nothing was sent."); },
   // A signed-in account says it sent the follow-up itself; nothing went out from SeekFolio.
-  fusent: () => { const a = S.apps.find((x) => x.id === ui.modal.id); a.timeline.push([new Date().toLocaleDateString("en-US", { month: "short", day: "numeric" }), "You said you sent a follow-up"]); S.prompts[a.id] = false; ui.modal = null; toast("Noted: you sent a follow-up."); },
+  fusent: () => { const a = S.apps.find((x) => x.id === ui.modal.id); a.timeline.push([stamp(), "You said you sent a follow-up"]); appChanged(a); S.prompts[a.id] = false; ui.modal = null; toast("Noted: you sent a follow-up."); },
   fucopy: () => copyText(ui.modal.text, "Copied. Send it from your own email."),
   snooze: (el) => { S.snoozed[el.dataset.id] = true; toast("Snoozed for 3 days."); },
-  letgo: (el) => { const a = S.apps.find((x) => x.id === el.dataset.id); a.status = "No reply"; toast("Moved to No reply."); },
+  letgo: (el) => { const a = S.apps.find((x) => x.id === el.dataset.id); a.status = "No reply"; if (real()) { a.timeline.push([stamp(), "Status changed to No reply"]); appSync.save(a); } toast("Moved to No reply."); },
   openapp: (el) => go("app/" + el.dataset.v),
-  appstatus: (el) => { const a = S.apps.find((x) => x.id === route()[1]); a.status = el.value; a.timeline.push(["Dec 4", `Status changed to ${el.value}`]); render(); },
+  appstatus: (el) => { const a = S.apps.find((x) => x.id === route()[1]); a.status = el.value; a.timeline.push([stamp(), `Status changed to ${el.value}`]); appChanged(a); render(); },
+  appdelask: (el) => { const a = S.apps.find((x) => x.id === el.dataset.id); if (!a) return; ui.modal = { type: "confirm", title: "Remove this application?", body: `${a.company} – ${a.title} and its timeline are removed from Applied and from your account. It can’t be undone.`, ok: "Remove", act: "appdelete", id: a.id }; render(); },
+  appdelete: (el) => { ui.modal = null; const i = S.apps.findIndex((x) => x.id === el.dataset.id); if (i < 0) return render(); const [a] = S.apps.splice(i, 1); if (S.jobState[jobIdOfApp(a)] === "applied") delete S.jobState[jobIdOfApp(a)]; if (real()) appSync.remove(a, i); go("applied"); toast(`${a.company} removed from Applied.`); },
   /* tailor */
   // "Add to my original resume too": the stored resume and the profile get the skill, the same way Fit rules adds one.
   skillresume: (el) => {
@@ -1065,6 +1074,10 @@ const A = {
 };
 
 const sync = createSync({ api, session, devEmail: DEV_EMAIL });
+const jobIdOfApp = (a) => String(a.id).replace(/-app$/, "");
+// A failed removal puts the application back where it was (applications.js says why).
+const appSync = createAppSync({ api, toast: (m) => toast(m), changed: () => save(), restore: (a, i) => { if (!S.apps.some((x) => x.id === a.id)) S.apps.splice(Math.min(i, S.apps.length), 0, a); S.jobState[jobIdOfApp(a)] ||= "applied"; } });
+let meId = null; // the signed-in account's id, so an application sent from here is known to be its own
 const account = createAccount({ esc, btn, check, resumePick, sync, render: () => render(), toast, download, S: () => S, ui: () => ui, navigate: (u) => location.assign(u) });
 const live = createLive({ paged: () => sync.real(), saveSearch: () => account.saveSearchButton(), resumeBar: liveResume, way: liveWay, ava, S: () => S, ui: () => ui, render: () => render(), esc, btn, mono, select, fitFields, toast, go, visaOn, setUndo: (fn) => { A._undo = fn; } });
 Object.assign(A, live.actions, account.actions);
@@ -1140,5 +1153,10 @@ const wakingTimer = straightToSignIn ? undefined : setTimeout(() => { document.g
   // The server's profile and resume replace this browser's; they were just read, so nothing is pushed back (except, once, an
   // old resume whose line breaks tidyStoredResume() repairs).
   if (sync.real()) { applySaved(S, sync.saved()); ui.fromServer = !!S.onb.resumeLines; tidyStoredResume(); }
+  // The account's applications replace this browser's; this browser's that the account lacks are sent once.
+  if (sync.real()) {
+    meId = (await session.load().catch(() => null))?.id ?? null;
+    S.apps = appSync.load(S.apps, sync.applications(), { userId: meId, lookup: (id) => live.find(id) });
+  }
   render();
 });

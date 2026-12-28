@@ -64,8 +64,11 @@ export function createSession({ storage = globalThis.localStorage, onSignedOut =
     const states = S.jobState || {};
     const saved = Object.keys(S.liveSaved || {});
     for (const [id, v] of Object.entries(states)) if (v === "saved" && !saved.includes(id)) saved.push(id);
+    // Jobs on the page's Applied list are not copied here: applications.js keeps those on the account, with
+    // their details, so copying them again would make a second one.
+    const listed = new Set((Array.isArray(S.apps) ? S.apps : []).map((a) => String(a?.id).replace(/-app$/, "")));
     const applications = [
-      ...Object.entries(states).filter(([, v]) => typeof v === "string" && !["saved", "hidden", "new"].includes(v)).map(([jobId, status]) => ({ jobId, status })),
+      ...Object.entries(states).filter(([id, v]) => typeof v === "string" && !["saved", "hidden", "new"].includes(v) && !listed.has(id)).map(([jobId, status]) => ({ jobId, status })),
       ...(S.opened || []).filter((o) => o && o.id).map((o) => ({ jobId: o.id, status: "opened" })),
     ];
     const seen = new Set();
