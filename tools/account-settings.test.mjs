@@ -31,7 +31,7 @@ test("Settings: job alerts show the choices, the current one, and the email (esc
   const text = $("main").textContent;
   assert.match(text, /Sent to ann\+<b>x<\/b>@example\.com\. Every email has an unsubscribe link\./);
   assert.equal($("main").querySelector("b"), null, "the email is never rendered as markup");
-  assert.match($("main").textContent, /Your local workspace and demo preferences/, "the existing settings are still there");
+  assert.match($("main").textContent, /Your preferences in this browser\./, "the existing settings are still there");
 });
 
 test("Settings: choosing a frequency saves it with the CSRF header and shows the new choice", async () => {

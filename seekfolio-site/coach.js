@@ -1,9 +1,9 @@
-// A short tour of the demo's sign-in page: the page is shaded, one thing at a time is lit, and Next moves on.
+// A short tour of the hosted sign-in page: the page is shaded, one thing at a time is lit, and Next moves on.
 // It also gives the sleeping API time to wake before the visitor asks for a sign-in link.
 const SEEN = "seekfolio-coach-seen";
 
 const STEPS = [
-  [".hero-title", "Welcome to SeekFolio", "A job search demo that shows which roles fit you. Here is what you can try."],
+  [".hero-title", "Welcome to SeekFolio", "SeekFolio shows which roles fit you. Here is what you can try."],
   [".hero-panel", "Start with your fit rules", "Say what you want: job title, level, location and salary."],
   [".hero-panel", "See what fits, then track it", "Each job shows which rules it meets. Save the ones you like and keep track of your applications."],
   ["#tour-open", "Prefer to watch?", "This plays a short video tour."],

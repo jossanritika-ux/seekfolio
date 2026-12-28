@@ -142,12 +142,15 @@ export function createLive(h) {
   const { esc, btn, mono, select } = h;
   // Hunter results stay in memory only: real people's emails are never saved in the browser.
   const TEAMS = {};
-  const PROBLEMS = { no_key: "Add your Hunter API key to use this. See README, “Hunter”.", bad_key: "Hunter rejected the API key. Check it in your .env file.", quota: "Your Hunter searches for this period are used up.", rate_limit: "Hunter says too many requests. Wait a moment and try again.", no_server: "Email lookups are switched off in this public demo. The walkthrough video shows how they work." };
+  const PROBLEMS = { no_key: "Add your Hunter API key to use this. See README, “Hunter”.", bad_key: "Hunter rejected the API key. Check it in your .env file.", quota: "Your Hunter searches for this period are used up.", rate_limit: "Hunter says too many requests. Wait a moment and try again.", no_server: "Email lookups are switched off for now. The walkthrough video shows how they work." };
+  // The site has no email lookups: the API keeps Hunter off (seekfolio.contacts.enabled=false) and findTeam below
+  // never calls it. A signed-in account is not offered a button that cannot work; the sample data keeps it.
+  const CONTACTS_ON = false;
 
   async function findTeam(domain) {
     TEAMS[domain] = { status: "loading" }; h.render();
     try {
-      const r = { ok: false, json: async () => ({ error: "no_server" }) }; // public demo: email lookups are off
+      const r = { ok: false, json: async () => ({ error: "no_server" }) }; // email lookups are off (CONTACTS_ON)
       const d = await r.json().catch(() => ({ error: "no_server" }));
       TEAMS[domain] = r.ok ? { status: "ready", ...d } : { status: "error", error: d.error };
     } catch { TEAMS[domain] = { status: "error", error: "no_server" }; }
@@ -155,6 +158,7 @@ export function createLive(h) {
   }
 
   function teamBlock(j) {
+    if (!CONTACTS_ON && h.paged?.()) return "";
     const domain = plainHostname(j.logoDomain) || DOMAINS[j.company]; if (!domain) return "";
     const t = TEAMS[domain];
     let body;
@@ -375,6 +379,7 @@ export function createLive(h) {
         <article class="panel posting">
           <div class="row wrap-row" style="gap:16px">${mono(initials(j.company), j.company, j.logoDomain)}<h1 class="t-heading-20 grow">${esc(j.title)}</h1>${btn(S.liveSaved[j.id] ? "Saved ✓" : "Save", { a: "livesave", v: j.id })}${btn("Apply on company site ↗", { a: "liveapply", v: j.id })}</div>
           <p class="t-body-14 muted" style="margin-top:16px">${esc([j.company, j.location || "Location not stated", j.workplace, pay(j)].filter(Boolean).join(" · "))}</p>
+          <p class="t-body-14 muted" style="margin-top:4px">Confirm this posting on the company’s own site before you apply.</p>
           ${isApplied ? `<div class="banner"><span class="t-body-14-m">Marked as applied. It’s in Applied.</span></div>` : asking ? `<div class="banner"><div class="grow"><div class="t-body-14-m">Did you apply to ${esc(j.company)}?</div><div class="t-body-14 muted">You opened the company site.</div></div>${btn("Yes, mark applied", { a: "markapplied", v: j.id, cls: "primary" })}${btn("Not yet", { a: "dismiss", v: j.id })}</div>` : ""}
           ${knowBlock(j)}
           <div class="strip"><div class="eyebrow">Search LinkedIn in your own account</div><div class="row wrap-row" style="margin-top:8px"><a class="btn" style="text-decoration:none" target="_blank" rel="noopener noreferrer" href="${li(j.company + (isDesign(j.title) ? " design" : " " + j.title.split(/[,(\-–]/)[0].trim()))}">${isDesign(j.title) ? "Design team" : "People in similar roles"} ↗</a><a class="btn" style="text-decoration:none" target="_blank" rel="noopener noreferrer" href="${li(j.company + " recruiter")}">Recruiters ↗</a></div></div>
@@ -382,7 +387,7 @@ export function createLive(h) {
           <div class="divider" style="margin:16px -24px 0"></div>
           ${postingText(j)}</article>
         <aside class="panel side-fit">
-          <div class="side-scroll skill-groups"><h2 class="t-heading-20">Does this job fit you?</h2><p class="t-body-14-m" style="margin-top:8px">${summary(f)}</p>
+          <div class="side-scroll skill-groups" tabindex="0" role="region" aria-label="Does this job fit you?"><h2 class="t-heading-20">Does this job fit you?</h2><p class="t-body-14-m" style="margin-top:8px">${summary(f)}</p>
             <div style="margin-top:16px">${f.rules.map((r) => `<div class="rule-row"><span class="${r.state === "fit" ? "ok" : r.state === "miss" ? "bad" : "muted"}" aria-label="${r.state === "fit" ? "Fits" : r.state === "miss" ? "Does not fit" : "Not stated"}">${r.state === "fit" ? "✓" : r.state === "miss" ? "✕" : "?"}</span><div><div class="t-body-14-m">${r.name}</div><div class="t-body-14 muted">${esc(r.detail)}</div></div></div>`).join("")}</div>
             <h2 class="t-heading-20" style="margin-top:24px">Skills the posting names</h2><p class="t-body-14 muted" style="margin-top:4px">Found by keyword, so some wording may be missed. Check the posting.</p>
             <div class="grp"><span class="eyebrow">In your profile skills</span>${tiles(has, "✓")}</div>

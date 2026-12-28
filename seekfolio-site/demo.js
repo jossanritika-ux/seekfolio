@@ -1,19 +1,10 @@
-// The hosted demo has features that only simulate what they would do, and says so.
-// Decided by the address, so a local copy that reads real job boards keeps its own wording.
+// The hosted site (seekfolio.org and its pages.dev previews). Its server sleeps when unused and it reads no Workday
+// boards, so a few waits and words differ there. Decided by the address, so a local copy keeps its own wording.
 export const isDemo = (loc = globalThis.location) => /(^|\.)seekfolio\.(org|pages\.dev)$/.test(loc?.hostname ?? "");
 
-const NOTES = {
-  jobs: "these are real postings; some features only simulate what they would do.",
-  job: "confirm this posting on the company's own site.",
-  live: "confirm this posting on the company's own site.",
-  message: "nothing is sent from here. No email or LinkedIn message goes out.",
-  tailor: "suggestions are sample text, not written by AI from your resume.",
-  cover: "letters are built from sample text, not written by AI from your resume.",
-  applied: "follow-ups are not really sent.",
-  app: "follow-ups are not really sent.",
-  "profile/accounts": "Gmail and LinkedIn are not really connected.",
-  "profile/resume": "a resume you add is read in this browser and its text is stored on your account. The file itself is not uploaded.",
-};
-
-export const demoNote = (route, part) =>
-  `Demo: ${NOTES[`${route}/${part}`] ?? NOTES[route] ?? "this is a portfolio demo. Some features only simulate what they would do."}`;
+// Google sign-in on the hosted site. The API turns it on only when both SEEKFOLIO_GOOGLE_CLIENT_ID and
+// SEEKFOLIO_GOOGLE_CLIENT_SECRET are set, and no public endpoint reports whether they are: GET /api/auth/google
+// answers 404 when off and starts the OAuth redirect when on, so the page cannot ask without starting a sign-in.
+// Set this to true once Google sign-in is configured for the hosted site.
+export const HOSTED_GOOGLE_SIGN_IN = false;
+export const googleSignInOffered = (loc = globalThis.location) => HOSTED_GOOGLE_SIGN_IN || !isDemo(loc);

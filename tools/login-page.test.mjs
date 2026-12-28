@@ -115,6 +115,17 @@ test("login.html has no Apple button, stand-in or prototype wording", () => {
   assert.match(LOGIN_HTML, /Continuing with Google or email creates your account/);
 });
 
+test("on the hosted site the sign-in page keeps its own headline and says nothing about a demo", async () => {
+  const html = new JSDOM(LOGIN_HTML).window.document;
+  const p = await openPage({ hostname: "seekfolio.org", search: "?preview=1" });
+  for (const sel of [".eyebrow.brand", ".hero-title", ".hero-sub"]) {
+    assert.equal(p.doc.querySelector(sel).textContent, html.querySelector(sel).textContent, sel);
+  }
+  assert.doesNotMatch(p.doc.body.textContent, /demo|simulate/i);
+  // Google sign-in is not configured there yet (demo.js HOSTED_GOOGLE_SIGN_IN), so only email is offered.
+  assert.equal(p.doc.getElementById("google-btn").style.display, "none");
+});
+
 test("the email field has a label, the status is a live region, and the form is submitted by script only", () => {
   const doc = new JSDOM(LOGIN_HTML).window.document;
   assert.equal(doc.querySelector('label[for="email"]')?.textContent.trim(), "Email address");

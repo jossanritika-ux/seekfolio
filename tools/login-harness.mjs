@@ -15,14 +15,14 @@ export const json = (status, body, headers = {}) =>
 let n = 0;
 // Opens the login page. `server(path, init)` answers every fetch; returns the page handles. The visitor has ticked
 // both consent boxes unless `ticked: false` (sign-in does nothing until they are ticked: tools/consent-ui.test.mjs).
-export async function openPage({ search = "", ticked = true, server = () => json(401, { error: "unauthenticated" }) } = {}) {
+export async function openPage({ search = "", hostname = "localhost", ticked = true, server = () => json(401, { error: "unauthenticated" }) } = {}) {
   const dom = new JSDOM(LOGIN_HTML, { url: "http://localhost:8080/login.html" + search });
   const calls = [], nav = [];
   globalThis.document = dom.window.document;
   globalThis.window = dom.window;
   globalThis.matchMedia = () => ({ matches: true, addEventListener() {} }); // reduced motion: no animation
   globalThis.location = {
-    search, pathname: "/login.html",
+    search, hostname, pathname: "/login.html",
     replace: (u) => nav.push(["replace", u]), assign: (u) => nav.push(["assign", u]),
   };
   globalThis.fetch = async (path, init = {}) => { calls.push({ path, init }); return server(path, init); };
