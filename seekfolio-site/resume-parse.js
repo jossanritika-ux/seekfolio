@@ -12,6 +12,8 @@ const MAX_XML = 20e6;
 
 const clean = (s) => s.replace(/\s+/g, " ").trim();
 const tidy = (lines) => lines.map(clean).filter(Boolean);
+const BULLET = /^(?:[•◦▪▫●○■□‣⁃∙·–—-]|\d{1,2}[.)])\s/;
+const ENDS_SENTENCE = /[.:;!?]["'”’)]*$/;
 
 /* ---------- DOCX ---------- */
 const ENTITIES = { lt: "<", gt: ">", amp: "&", quot: '"', apos: "'" };
@@ -21,18 +23,31 @@ const decode = (s) => s.replace(/&(?:#x([0-9a-f]+)|#(\d+)|(lt|gt|amp|quot|apos))
   return cp > 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : "";
 });
 
+// A paragraph is one line. A soft break (<w:br/>) inside a paragraph only splits it when the text looks like a list or a
+// short label; a long run of prose that was wrapped by hand stays together.
 export function docxXmlLines(xml) {
-  const lines = []; let cur = "";
-  const flush = () => { lines.push(cur); cur = ""; };
+  const lines = []; let segs = [], cur = "";
+  const soft = () => { segs.push(cur); cur = ""; };
+  const flush = () => {
+    soft();
+    let out = "";
+    segs.forEach((seg, i) => {
+      if (i && !softJoin(out, seg)) { lines.push(out); out = ""; }
+      out += (out ? " " : "") + seg;
+    });
+    lines.push(out); segs = [];
+  };
   for (const m of String(xml).matchAll(/<w:p[\s>]|<\/w:p>|<w:tab\s*\/>|<w:(?:br|cr)\b[^>]*\/>|<w:t(?:\s[^>]*)?>([^<]*)<\/w:t>/g)) {
     const t = m[0];
     if (m[1] !== undefined) cur += decode(m[1]);
     else if (t.startsWith("<w:tab")) cur += " ";
-    else if (t.startsWith("<w:br") || t.startsWith("<w:cr") || t.startsWith("<w:p") || t === "</w:p>") flush();
+    else if (t.startsWith("<w:br") || t.startsWith("<w:cr")) soft();
+    else if (t.startsWith("<w:p") || t === "</w:p>") { if (cur || segs.length) flush(); cur = ""; segs = []; }
   }
-  flush();
+  if (cur || segs.length) flush();
   return tidy(lines);
 }
+const softJoin = (prev, next) => { const a = clean(prev), b = clean(next); return a.length >= 50 && !ENDS_SENTENCE.test(a) && !BULLET.test(b) && !BULLET.test(a); };
 
 async function inflateRaw(bytes) {
   const out = []; let total = 0;
@@ -78,7 +93,26 @@ async function docxLines(bytes) {
 }
 
 /* ---------- PDF ---------- */
-// Text items carry their position in transform[4] (x) and transform[5] (y). Items on the same baseline make one line.
+// Text items carry their position in transform[4] (x) and transform[5] (y). Items on the same baseline make one row.
+// A row is then joined to the one above it when the two are a wrapped paragraph (see wraps), so one paragraph is one line.
+const DATE = /\b(?:19|20)\d\d\b|\b(?:present|current|now)\b/i;
+const titleCase = (t) => t.split(" ").every((w) => /^[A-Z0-9&]/.test(w) || /^(?:and|of|the|for|&)$/.test(w));
+const looksHeading = (t) => (/[A-Z]/.test(t) && t === t.toUpperCase()) || (t.length <= 30 && !ENDS_SENTENCE.test(t) && !/,/.test(t) && t.split(" ").length <= 4 && titleCase(t));
+const looksStandalone = (t) => /\||@|https?:|www\./.test(t) || DATE.test(t.slice(-30));
+
+// Rule: row `r` continues row `p` only if all hold:
+//  (a) the gap between baselines is at most 1.6 line heights (a paragraph gap is larger) and the font height is about equal;
+//  (b) p does not end with . : ; ! ?, is not a heading (ALL CAPS, or short with no punctuation), and is not a contact or dated line;
+//  (c) p ran to the right margin: its right edge is >= 85% of the widest row's right edge on the page;
+//  (d) r does not start with a bullet marker, is not an ALL CAPS or short Title Case heading, and is not a contact or dated line.
+function wraps(p, r, margin) {
+  const gap = p.y - r.y, h = Math.max(p.h, r.h);
+  return gap > 0 && gap <= h * 1.6 && Math.abs(p.h - r.h) <= h * 0.15
+    && !ENDS_SENTENCE.test(p.text) && !looksHeading(p.text) && !looksStandalone(p.text)
+    && p.right >= margin * 0.85
+    && !BULLET.test(r.text) && !looksHeading(r.text) && !looksStandalone(r.text);
+}
+
 export function pdfItemLines(items) {
   const rows = [];
   for (const it of items) {
@@ -87,14 +121,22 @@ export function pdfItemLines(items) {
     const row = rows.find((r) => Math.abs(r.y - y) <= Math.max(2, h * 0.4));
     if (row) row.items.push({ x, w: it.width || 0, h, s: it.str }); else rows.push({ y, items: [{ x, w: it.width || 0, h, s: it.str }] });
   }
-  return tidy(rows.sort((a, b) => b.y - a.y).map((r) => {
+  const built = rows.sort((a, b) => b.y - a.y).map((r) => {
     let text = "", end = null;
     for (const i of r.items.sort((a, b) => a.x - b.x)) {
       if (end !== null && i.x - end > i.h * 0.15 && !/\s$/.test(text) && !/^\s/.test(i.s)) text += " ";
       text += i.s; end = i.x + i.w;
     }
-    return text;
-  }));
+    return { y: r.y, text: clean(text), h: Math.max(...r.items.map((i) => i.h)), right: Math.max(...r.items.map((i) => i.x + i.w)) };
+  }).filter((r) => r.text);
+  const margin = Math.max(0, ...built.map((r) => r.right));
+  const lines = [];
+  let prev = null;
+  for (const r of built) {
+    if (prev && wraps(prev, r, margin)) { lines[lines.length - 1] += " " + r.text; prev = { ...r, text: lines[lines.length - 1], y: r.y, h: r.h, right: r.right }; }
+    else { lines.push(r.text); prev = r; }
+  }
+  return tidy(lines);
 }
 
 async function pdfLines(bytes) {
