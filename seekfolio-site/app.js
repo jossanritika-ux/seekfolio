@@ -1,5 +1,6 @@
 import * as D from "./data.js";
 import { createLive, matchesTitle, skillsOf, skillsIn, BOARDS } from "./live.js";
+import { passesDealBreakers } from "./deal-breakers.js";
 import { logoImg } from "./logos.js";
 import { countryName, filterCountries } from "./job-fields.js";
 import { bubbles, togglePause, restoreRails } from "./bubbles.js";
@@ -265,9 +266,11 @@ const ruleInfo = (j) => {
 };
 const visaNote = (j) => !visaOn() || !j.sponsor ? "" : { says: "Sponsors H-1B · says so in the posting", past: "Past H-1B filings · public records", no: "Posting says no sponsorship", unknown: "Posting doesn’t mention sponsorship" }[j.sponsor];
 const visaHidden = (j) => visaOn() && j.sponsor && !(j.sponsor === "says" || (j.sponsor === "past" && S.h1b));
+// A sample job in the shape the deal-breakers read: its pay and work setup are in `meta`.
+const sampleShape = (j) => ({ company: j.company, location: j.meta, salary: /\$\d+k/.test(j.meta) ? {} : null });
 const jobsFor = (tab) => {
   const map = { New: "new", Saved: "saved", "In progress": "progress" };
-  let l = D.JOBS.filter((j) => jobStatus(j) === map[tab] && titleOk(j));
+  let l = D.JOBS.filter((j) => jobStatus(j) === map[tab] && titleOk(j) && passesDealBreakers(sampleShape(j), S.moreRules));
   if (tab === "New") l = l.filter((j) => salUpper(j) >= salFloor());
   return l;
 };
@@ -411,7 +414,8 @@ const fitFields = () => {
   ${S.auth !== D.AUTH[0] ? `<div style="margin-top:8px">${check(S.h1b, "Also show companies with past H-1B filings (public records)", "h1b", "")}</div>` : ""}
   ${skillsBlock()}
   <div class="divider" style="margin-top:24px;padding-top:16px"><button class="row between brand-text t-body-14-m" style="width:100%;min-height:44px" data-a="more"><span>More rules: deal-breakers</span><span>${S.more ? "⌃" : "⌄"}</span></button>
-  ${S.more ? `<div>${check(S.moreRules.onsite, "Hide jobs that need 5 days on-site", "moreRule", "onsite")}${check(S.moreRules.nosalary, "Hide jobs with no salary listed", "moreRule", "nosalary")}${check(S.moreRules.agency, "Hide staffing agencies", "moreRule", "agency")}</div>` : ""}</div>
+  <p class="t-body-14 muted">Deal-breakers hide postings entirely.</p>
+  ${S.more ? `<div>${check(S.moreRules.onsite, "Hide on-site-only jobs", "moreRule", "onsite")}${check(S.moreRules.nosalary, "Hide jobs with no salary listed", "moreRule", "nosalary")}${check(S.moreRules.agency, "Hide staffing agencies", "moreRule", "agency")}</div>` : ""}</div>
   <div class="divider t-body-14 muted" style="margin-top:24px;padding-top:16px">Changes apply right away.</div>`;
 };
 
@@ -639,7 +643,7 @@ const TOUR = [
   ["Job titles decide what you see", "Job titles decide which postings you see. Pick the titles you want, or none to see every posting."],
   ["Each rule marks a posting", "Each rule (level, experience, location, salary floor, must-have skills and work authorisation) marks a posting ✓ fits, ✗ doesn’t, or ? not stated. The Jobs list sorts by how many fit when you choose “Most rules fit”."],
   ["Must-have skills", "A posting must mention every skill you tick, so tick up to 5 that matter most. You can add your own skills too."],
-  ["Deal-breakers", "Deal-breakers, under More rules, are not applied to live postings yet."],
+  ["Deal-breakers", "Deal-breakers, under More rules, hide postings entirely."],
   ["Nothing showing?", "If no postings show, use Widen filters on the Jobs page. Each button relaxes one filter, and Undo puts it back."],
 ];
 function tourPanel() {

@@ -7,6 +7,7 @@ import { age } from "./bubbles.js";
 import { api } from "./api.js";
 import { SKILL_PATTERNS, builtInSkill, customSkillRe } from "./skill-patterns.js";
 import { placeOk, countryOptions, regionOptions, cityOptions, plainHostname } from "./job-fields.js";
+import { passesDealBreakers, dealBreakersOn, dealBreakerLine } from "./deal-breakers.js";
 
 export const BOARDS = [
   ["greenhouse", "figma", "Figma"], ["greenhouse", "airbnb", "Airbnb"], ["greenhouse", "duolingo", "Duolingo"],
@@ -225,7 +226,8 @@ export function createLive(h) {
     titles: chosen(S.titles), q: S.query.trim(), country: S.country, region: S.region, city: S.city,
     sort: S.liveSort === "Most rules fit" ? "fit" : "newest", page: L.page, pageSize: PER_PAGE,
     hidden: Object.keys(S.jobState).filter((id) => S.jobState[id] === "hidden"),
-    rules: { level: S.level, years: number(S.exp), location: S.loc, salaryFloor: number(S.salary.replace(/\D/g, "")), skills: chosen(S.skills), sponsorNeeded: !!h.visaOn() },
+    rules: { level: S.level, years: number(S.exp), location: S.loc, salaryFloor: number(S.salary.replace(/\D/g, "")), skills: chosen(S.skills), sponsorNeeded: !!h.visaOn(),
+      hideOnsite: !!S.moreRules?.onsite, hideNoSalary: !!S.moreRules?.nosalary, hideAgencies: !!S.moreRules?.agency },
   });
 
   // Asks for the page when what is asked for has changed. Typing in the search box waits for a pause.
@@ -276,7 +278,7 @@ export function createLive(h) {
 
   function filtered(S = h.S()) {
     let list = S.liveTab === "saved" ? Object.values(S.liveSaved) : L.jobs.filter((j) => matchesTitle(j.title, S.titles));
-    list = list.filter((j) => placeOk(j, S) && S.jobState[j.id] !== "hidden");
+    list = list.filter((j) => placeOk(j, S) && S.jobState[j.id] !== "hidden" && (S.liveTab === "saved" || passesDealBreakers(j, S.moreRules)));
     const q = S.query.trim().toLowerCase();
     if (q) list = list.filter((j) => `${j.title} ${j.company} ${j.location}`.toLowerCase().includes(q));
     const rows = list.map((j) => ({ j, f: fitFor(j, S, h.visaOn()) }));
@@ -301,13 +303,14 @@ export function createLive(h) {
   }
 
   // "Widen filters": what empties the list is what the list filters on (here, in `filtered`, and on the server, JobSearch):
-  // job titles, the place and the search box. Fit rules only sort, so they are not offered. Each button may show how
+  // job titles, the place, the search box and the deal-breakers. The other fit rules only sort, so they are not offered. Each button may show how
   // many postings it would bring back: worked out here from the loaded list, or with one search of one posting per
   // button, sent only while the list is empty, after a pause.
   const RELAX = [
     ["titles", "Show all job titles", (S) => Object.values(S.titles).some(Boolean), (S) => ({ titles: Object.fromEntries(Object.keys(S.titles).map((t) => [t, false])) }), "Showing all job titles."],
     ["place", "Any location", (S) => !!(S.country || S.region || S.city), () => ({ country: "", region: "", city: "" }), "Showing every location."],
     ["query", "Clear the search", (S) => !!S.query.trim(), () => ({ query: "" }), "Search cleared."],
+    ["deal", "Turn off deal-breakers", (S) => dealBreakersOn(S.moreRules) > 0, (S) => ({ moreRules: Object.fromEntries(Object.keys(S.moreRules).map((k) => [k, false])) }), "Deal-breakers turned off."],
   ];
   const W = { counts: {}, timer: 0 };
   const relaxed = (S, change) => ({ ...S, ...change(S) });
@@ -332,13 +335,13 @@ export function createLive(h) {
   function widenPanel(S, paged) {
     const counts = widenCounts(S, paged), active = RELAX.filter(([, , on]) => on(S));
     const buttons = active.map(([k, label]) => btn(counts[k] == null ? label : `${label} · ${counts[k]} posting${counts[k] === 1 ? "" : "s"}`, { a: "widen", v: k, cls: "sm" })).join("");
-    return `<div class="panel widen"><h3 class="t-heading-16">No jobs match all your rules</h3><p class="t-body-14 muted" style="margin-top:8px">${active.length ? "Widen one filter to see more postings. Your fit rules only sort the list, so they are not the cause." : "No open postings right now. Try again later."}</p>${buttons ? `<div class="row wrap-row" style="margin-top:16px;gap:8px">${buttons}</div>` : ""}</div>`;
+    return `<div class="panel widen"><h3 class="t-heading-16">No jobs match all your rules</h3><p class="t-body-14 muted" style="margin-top:8px">${active.length ? `Widen one filter to see more postings. ${dealBreakersOn(S.moreRules) ? `${dealBreakerLine(dealBreakersOn(S.moreRules))}: they hide postings entirely. The other fit rules only sort the list.` : "Your fit rules only sort the list, so they are not the cause."}` : "No open postings right now. Try again later."}</p>${buttons ? `<div class="row wrap-row" style="margin-top:16px;gap:8px">${buttons}</div>` : ""}</div>`;
   }
 
   function jobsView() {
     const S = h.S(), paged = serverSide() && S.liveTab !== "saved";
     if (!serverSide()) ensure();
-    const filters = JSON.stringify([S.query, S.liveTab, S.liveSort, S.titles, S.level, S.exp, S.loc, S.salary, S.skills, S.auth, S.country, S.region, S.city]);
+    const filters = JSON.stringify([S.query, S.liveTab, S.liveSort, S.titles, S.level, S.exp, S.loc, S.salary, S.skills, S.auth, S.country, S.region, S.city, S.moreRules]);
     if (filters !== L.filters) { L.filters = filters; L.page = 1; }
     if (paged) wantPage(S);
     const rows = paged ? R.jobs.map((j) => ({ j, f: fitFor(j, S, h.visaOn()) })) : L.status === "ready" || S.liveTab === "saved" ? filtered() : [];
@@ -359,7 +362,7 @@ export function createLive(h) {
         <button class="btn rules-toggle" data-a="rulestoggle" aria-expanded="${!!h.ui().rulesOpen}">${h.ui().rulesOpen ? "Hide fit rules" : "Edit fit rules"}</button>
         <aside class="panel rules-panel ${h.ui().rulesOpen ? "open" : ""}"><h2 class="t-heading-16" style="margin-bottom:24px">Your fit rules</h2>${h.fitFields()}</aside>
         <section><div class="segmented">${[["all", "All"], ["saved", `Saved · ${Object.keys(S.liveSaved).length}`]].map(([k, l]) => `<button class="tab ${S.liveTab === k ? "active" : ""}" data-a="livetab" data-v="${k}">${l}</button>`).join("")}</div>
-          <p class="t-body-14 muted" style="padding-top:12px">${status === "ready" || S.liveTab === "saved" ? `${total} posting${total === 1 ? "" : "s"}. Anything a posting doesn’t say shows as “not stated”.` : ""}</p>
+          <p class="t-body-14 muted" style="padding-top:12px">${status === "ready" || S.liveTab === "saved" ? `${total} posting${total === 1 ? "" : "s"}${S.liveTab !== "saved" && dealBreakersOn(S.moreRules) ? ` · ${dealBreakerLine(dealBreakersOn(S.moreRules))}` : ""}. Anything a posting doesn’t say shows as “not stated”.` : ""}</p>
           <div class="stack" style="margin-top:16px">${list}</div>
           ${pager(total, pages)}</section>
       </div></div>`;
@@ -426,7 +429,7 @@ export function createLive(h) {
   function top(n) {
     ensure();
     const S = h.S();
-    const rows = L.jobs.filter((j) => matchesTitle(j.title, S.titles) && placeOk(j, S) && S.jobState[j.id] !== "hidden").map((j) => ({ j, f: fitFor(j, S, h.visaOn()) }))
+    const rows = L.jobs.filter((j) => matchesTitle(j.title, S.titles) && placeOk(j, S) && S.jobState[j.id] !== "hidden" && passesDealBreakers(j, S.moreRules)).map((j) => ({ j, f: fitFor(j, S, h.visaOn()) }))
       .sort((a, b) => b.f.fit - a.f.fit || a.f.miss - b.f.miss || new Date(b.j.posted) - new Date(a.j.posted)).slice(0, n)
       .map(({ j, f }) => ({ j, summary: summary(f) }));
     return { rows, status: L.status, at: L.at?.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) };
@@ -435,10 +438,11 @@ export function createLive(h) {
   // Newest postings for your titles.
   function newest(n) {
     const S = h.S();
-    return L.jobs.filter((j) => matchesTitle(j.title, S.titles) && placeOk(j, S) && S.jobState[j.id] !== "hidden")
+    return L.jobs.filter((j) => matchesTitle(j.title, S.titles) && placeOk(j, S) && S.jobState[j.id] !== "hidden" && passesDealBreakers(j, S.moreRules))
       .sort((a, b) => new Date(b.posted) - new Date(a.posted)).slice(0, n);
   }
-  // Posted within the last `hours`, newest first. Hidden jobs never show.
+  // Posted within the last `hours`, newest first. Hidden jobs, and jobs a deal-breaker hides, never show: the steps of
+  // the "Popping up now" row widen the titles and the place, never the deal-breakers.
   // A date with no time only counts in windows of days, and not when it's dated today (no hour to show).
   // `place`: "full" is your country, state and city; "country" drops the state and city; "any" is anywhere.
   // `titles: false` drops your job titles.
@@ -448,7 +452,7 @@ export function createLive(h) {
     return L.jobs.filter((j) => {
       const dateOnly = /^\d{4}-\d{2}-\d{2}$/.test(String(j.posted));
       if (dateOnly && (hours <= 24 || age(j.posted) === "Today")) return false;
-      return Date.now() - new Date(j.posted) <= hours * 36e5 && (!titles || matchesTitle(j.title, S.titles)) && where(j) && S.jobState[j.id] !== "hidden";
+      return Date.now() - new Date(j.posted) <= hours * 36e5 && (!titles || matchesTitle(j.title, S.titles)) && where(j) && S.jobState[j.id] !== "hidden" && passesDealBreakers(j, S.moreRules);
     }).sort((a, b) => new Date(b.posted) - new Date(a.posted));
   }
   const loadState = () => L.status;
