@@ -54,7 +54,8 @@ test("Profile: resume versions are empty, with no sample file, links or people",
   assert.match(text(), /My work links · 0 of 3/);
   noSamples("profile resume");
   await visit("#/profile/accounts");
-  assert.match(text(), /Gmail · zed@example\.com/);
+  assert.doesNotMatch(text(), /Connect Gmail|Email lookups \(Hunter\)/, "no Gmail or Hunter controls that cannot work");
+  assert.match(text(), /SeekFolio can’t send messages or look up emails yet\./);
   assert.match(text(), /LinkedIn searches/);
   assert.doesNotMatch(text(), /Connections\.csv|Add file|Choose Connections/);
   noSamples("profile accounts");
@@ -67,10 +68,10 @@ test("Jobs and settings show no sample data", async () => {
   noSamples("settings");
 });
 
-test("Demo controls show no sample note, and Reset keeps the account empty", async () => {
-  await click($('[data-a="demo"]'));
-  assert.match(text(), /Demo controls/);
-  assert.doesNotMatch(text(), /sample data/);
+test("no Demo controls for the account, and clearing this browser keeps the account empty", async () => {
+  assert.equal($('[data-a="demo"]'), null);
+  await visit("#/profile/settings");
+  assert.doesNotMatch(text(), /Demo controls|demo data/i);
   await click($('[data-a="reset"]'));
   await visit("#/today");
   assert.equal($("h1").textContent, "Good morning");

@@ -67,7 +67,10 @@ export function findSkillsLine(lines, mentions) {
 // lines that name the most of the posting's skills should come first. Each suggestion swaps two lines' text (a line cannot be
 // moved by replacing one line), and no line is in more than one suggestion, so each can be accepted or skipped on its own.
 export function moveUps(lines, named, mentions, skip = -1) {
-  const score = (l) => mentions(l).filter((s) => named.includes(s)).length;
+  return moveUpsBy(lines, (l) => mentions(l).filter((s) => named.includes(s)).length, skip);
+}
+// The same swaps for any worth of a line, such as the summed scores of the posting's keywords it has (tailor-keywords.js).
+export function moveUpsBy(lines, score, skip = -1) {
   const blocks = []; let cur = null;
   lines.forEach((l, i) => {
     if (isHeading(l) || DATE_RANGE.test(l)) { cur = []; blocks.push(cur); }

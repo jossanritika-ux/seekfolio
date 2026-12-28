@@ -84,6 +84,19 @@ seekfolio:
     rate-limit:
       burst: 30
       requests-per-minute: 60
+  # GET /api/jobs/{id}/keywords (jobs.KeywordService). Free keyword extraction from the posting's own text, ranked
+  # by TF-IDF against the open postings with one database scan per request for the phrases not yet cached.
+  keywords:
+    # Candidate phrases of one posting whose document frequency is looked up, at most (capped at 200).
+    max-candidates: 60
+    # Keywords returned.
+    top: 20
+    # How long a phrase's document frequency, the open-posting count and a posting's answer are reused.
+    ttl: PT6H
+    # Phrases whose document frequency is kept in memory (a few dozen bytes each), at most.
+    df-cache-size: 20000
+    # Postings whose answer is kept in memory (about 2 KB each), at most.
+    result-cache-size: 500
   accounts:
     # The site's own address: the start of every link we email. Development default; prod requires https.
     public-base-url: http://localhost:8080

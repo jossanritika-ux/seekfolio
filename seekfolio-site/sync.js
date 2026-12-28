@@ -121,21 +121,27 @@ export function createSync({ api, session, devEmail, delay = 1000, timers = { se
   // runs when the pause ends and returns the body to PUT, or null to DELETE; a burst sends once, the last one.
   function writer(path) {
     let timer = null, tries = 0, request = null;
-    async function go() {
+    async function go(retry = true) {
       timer = null;
       const body = request();
       try {
         if (body === null) await api.send("DELETE", path); else await api.send("PUT", path, body);
         tries = 0;
+        return null;
       } catch (e) {
-        if (!(e.status >= 400 && e.status < 500) && ++tries < MAX_TRIES) timer = timers.set(go, RETRY_MS);
+        if (retry && !(e.status >= 400 && e.status < 500) && ++tries < MAX_TRIES) timer = timers.set(go, RETRY_MS);
+        return e;
       }
     }
-    return (next, now = false) => {
-      if (status === "exempt" || status === "unknown") return;
+    // `now`: sent at once; resolves to null when the server kept it, or to the error (e.status, e.code). `once`: the
+    // caller shows the failure, so it is not tried again.
+    return (next, now = false, once = false) => {
+      if (status === "exempt" || status === "unknown") return Promise.resolve(null);
       request = next; tries = 0;
       if (timer) timers.clear(timer);
-      if (now) go(); else timer = timers.set(go, delay);
+      if (now) return go(!once);
+      timer = timers.set(go, delay);
+      return undefined;
     };
   }
   const writeProfile = writer("/api/me/state/profile"), writeResume = writer("/api/me/state/resume");
@@ -143,7 +149,8 @@ export function createSync({ api, session, devEmail, delay = 1000, timers = { se
   // The details on the page changed (or were read from a resume): keep them on the account.
   const pushProfile = (S) => writeProfile(() => profilePayload(S));
   // A resume was read in this browser: keep its text lines on the account. Without lines there is nothing to send.
-  const pushResume = (S) => { if (resumePayload(S)) writeResume(() => resumePayload(S)); };
+  // With `now` it is sent at once and resolves to null, or to the error (a 403 consent_required: nothing was kept).
+  const pushResume = (S, now = false) => (resumePayload(S) ? writeResume(() => resumePayload(S), now, now) : Promise.resolve(null));
   // Sent at once, not after the pause, so signing out right after Delete cannot lose it.
   // The server records the withdrawal of the resume consent with the delete; this page shows the same at once.
   const deleteResume = () => {

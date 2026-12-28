@@ -38,6 +38,9 @@ test("the Tailor page suggests changes for a resume the first code found nothing
   assert.ok(titles.some((t) => /Skills order/.test(t)), titles.join("|"));
   assert.ok(titles.some((t) => /Line order/.test(t)), titles.join("|"));
   assert.match($("article.chg .eyebrow").textContent, /Change 01/);
+  // This server has no keyword endpoint (404): the page asked once and fell back silently to the skill patterns.
+  assert.deepEqual(calls.filter((c) => c.path.endsWith("/keywords")).map((c) => `${c.method} ${c.path}`), ["GET /api/jobs/g1/keywords"]);
+  assert.doesNotMatch(text(), /Keywords from this posting/);
 });
 
 test("the header counts agree with the posting, the resume and the lists", async () => {

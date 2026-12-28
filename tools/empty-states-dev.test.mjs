@@ -36,3 +36,8 @@ test("dev user still sees the sample person, applications and stats", () => {
   assert.match(seen["#/applied"], /6 applications/);
   assert.match(seen.demo, /People, resume and history are sample data\./);
 });
+test("the sample data says so in one line, with a link to sign in", () => {
+  for (const h of SCREENS) assert.match(seen[h], /^You’re looking at sample data\. Sign in to use your own resume and real matches\./, h);
+  assert.equal($('#app > p[role="note"] a').getAttribute("href"), "/login.html");
+  assert.doesNotMatch(Object.values(seen).join(" "), /Demo:/);
+});
