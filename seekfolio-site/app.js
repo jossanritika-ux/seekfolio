@@ -19,6 +19,8 @@ import { TAILOR_PATTERNS, tailorSkillsIn } from "./skill-patterns.js";
 import { schoolsOf, employersOf, searchLinks } from "./linkedin-search.js";
 import { footerHtml } from "./site-footer.js";
 import { renderSlide } from "./onboarding-slides.js";
+import { resumeMarkup, resumeDocHtml, repairLines, RESUME_DOC_CSS } from "./resume-layout.js";
+import { FIT_CLEAR, fitPinned } from "./fit-layout.js";
 import "./analytics.js";
 
 /* ---------------- state ---------------- */
@@ -153,14 +155,15 @@ const download = (name, text, type = "application/msword") => {
   const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; a.click();
 };
 
-const printDoc = (title, body) => {
+const printDoc = (title, body, css = "body{font:14px/1.6 Arial,sans-serif;margin:48px}h1{font-size:20px}p{margin:6px 0}") => {
   const f = document.createElement("iframe"); f.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0";
   document.body.appendChild(f); const d = f.contentWindow.document;
-  d.open(); d.write(`<html><head><title>${esc(title)}</title><style>body{font:14px/1.6 Arial,sans-serif;margin:48px}h1{font-size:20px}p{margin:6px 0}</style></head><body>${body}</body></html>`); d.close();
+  d.open(); d.write(`<html><head><title>${esc(title)}</title><style>${css}</style></head><body>${body}</body></html>`); d.close();
   setTimeout(() => { f.contentWindow.focus(); f.contentWindow.print(); setTimeout(() => f.remove(), 1500); }, 200);
 };
 const resumeName = () => { const j = currentJob(), who = real() ? "Resume" : "Ritika Jossan – Resume"; return tailorInfo().state === "done" && (!S.tailor.job || S.tailor.job === j.id) ? `${who} – ${j.company}` : who; };
-const resumeHtml = () => `<h1>${esc(real() ? "" : "Ritika Jossan")}</h1>${resumeText().map((l) => `<p>${esc(l)}</p>`).join("")}`;
+// The downloads use the preview's structure (resume-layout.js): name, headline, contact, headings, bold roles, bullet lists.
+const resumeHtml = () => resumeDocHtml(resumeText(), ownLines() ? {} : { name: "Ritika Jossan", named: false });
 const letterHtml = () => Object.values(coverText()).map((l) => `<p>${esc(l)}</p>`).join("");
 
 /* ---------------- tailoring logic ---------------- */
@@ -240,7 +243,7 @@ function liveResume(j) {
   S.current = j.id; useJob(j.id); S.target = { id: j.id, company: j.company, title: j.title, location: j.location, signals: j.signals, text: live.textFor(j) };
   const t = tailorInfo(), apply = (cls) => btn("Apply on company site ↗", { a: "liveapply", v: j.id, cls });
   if (needsResume()) return resumePrompt("primary full");
-  if (t.state !== "done") return `<p class="t-body-14">Your resume: <b>Original</b>${real() ? "" : " · Ritika_Jossan_Resume.docx"}</p><div class="foot-actions">${btn(t.state === "part" ? "Continue tailoring" : "Tailor resume", { a: "nav", v: "tailor", cls: "primary full" })}${btn("Create cover letter", { a: "nav", v: "cover", cls: "full" })}</div>`;
+  if (t.state !== "done") return `<p class="t-body-14">Your resume: <b>Original</b>${real() ? "" : " · Ritika_Jossan_Resume.docx"}</p><div class="foot-actions pair">${btn(t.state === "part" ? "Continue tailoring" : "Tailor resume", { a: "nav", v: "tailor", cls: "primary" })}${btn("Create cover letter", { a: "nav", v: "cover" })}</div>`;
   return `<p class="t-body-14"><b>Your tailored resume for this job is ready.</b> You apply on ${esc(j.company)}’s site.</p><div class="foot-actions">${apply("primary full")}${btn("View", { a: "viewresume", cls: "sm" })}${btn("Word", { a: "dlresume", cls: "sm" })}${btn("PDF", { a: "pdfresume", cls: "sm" })}${btn("Edit resume", { a: "nav", v: "tailor", cls: "sm span" })}${btn("Create cover letter", { a: "nav", v: "cover", cls: "sm span2" })}</div>`;
 }
 
@@ -381,6 +384,19 @@ function skillsBlock() {
 }
 // Asks for resume storage when adding a skill to the resume met a 403 consent_required (Fit rules and Tailor).
 const skillConsentPanel = () => (ui.skillConsent ? `<div class="panel" style="margin-top:8px;padding:12px" role="status"><p class="t-body-14">To add “${esc(ui.skillConsent)}” to your resume, SeekFolio needs to store your resume.</p><div style="margin-top:8px">${check(!!ui.resumeTick, RESUME_CONSENT, "resumetick", "")}</div><div class="row" style="gap:8px;margin-top:8px">${btn("Add to my resume", { a: "fitskillconsent", cls: "primary sm", dis: !ui.resumeTick })}${btn("Not now", { a: "fitskillnoconsent", cls: "ghost sm" })}</div></div>` : "");
+// A resume stored before the PDF line-merge fix keeps the PDF's wrapped rows. On load they are joined once (repairLines) and
+// saved back; the account already agreed to store its resume. Tailoring kept in this browser points at lines by index, so it
+// is cleared for the old lines, and the page says so once.
+const TIDIED = "We tidied your resume’s line breaks. Re-check any edits you made.";
+function tidyStoredResume() {
+  const old = S.onb.resumeLines; if (!Array.isArray(old) || !old.length) return;
+  const lines = repairLines(old); if (lines.length === old.length && lines.every((l, i) => l === old[i])) return;
+  S.onb.resumeLines = lines; sync.pushResume(S, true);
+  const reset = (t) => ({ ...t, lineEdits: {}, edits: {}, status: {}, editing: null });
+  S.tailor = reset(S.tailor);
+  for (const k of Object.keys(S.stash || {})) if (S.stash[k]?.t) S.stash[k] = { ...S.stash[k], t: reset(S.stash[k].t) };
+  ui.tidied = true; ui.note = TIDIED;
+}
 // Adds one skill to the stored resume's skills line (its own label and separator), or a last line "Skills: <skill>".
 // The page's lines change only once the server has kept them. Used by Fit rules ("Also add to my resume") and Tailor
 // ("Add to my original resume too"); ui.resumeAdded remembers which skills went in, for the Tailor row's note.
@@ -484,7 +500,7 @@ function jobDetail(id) {
       <div class="eyebrow" style="margin-top:12px">Apply with</div>
       ${[["tailored", `Tailored for ${first}`, `${t.ch.length} changes · Dec 2`], ["original", "Original", real() ? "Your resume" : "Ritika_Jossan_Resume.docx · Nov 20"]].map(([k, a, b]) => `<button class="radio-row" role="radio" aria-checked="${S.applyWith === k}" data-a="applywith" data-v="${k}"><span class="radio ${S.applyWith === k ? "on" : ""}"></span><span class="t-body-14"><b>${a}</b> <span class="muted">· ${b}</span></span></button>`).join("")}
       <div class="foot-actions">${btn("Apply on company site", { a: "apply", cls: "primary full" })}${btn("View", { a: "viewresume", cls: "sm" })}${btn("Word", { a: "dlresume", cls: "sm" })}${btn("PDF", { a: "pdfresume", cls: "sm" })}${btn("Edit resume", { a: "nav", v: "tailor", cls: "sm span" })}${btn("Create cover letter", { a: "nav", v: "cover", cls: "sm span2" })}</div>`
-    : `<p class="t-body-14">Your resume: <b>Original</b>${real() ? "" : " · Ritika_Jossan_Resume.docx · Nov 20"}</p><div class="foot-actions">${btn(t.state === "part" ? "Continue tailoring" : "Tailor resume", { a: "nav", v: "tailor", cls: "primary full" })}${btn("Create cover letter", { a: "nav", v: "cover", cls: "full" })}</div>`;
+    : `<p class="t-body-14">Your resume: <b>Original</b>${real() ? "" : " · Ritika_Jossan_Resume.docx · Nov 20"}</p><div class="foot-actions pair">${btn(t.state === "part" ? "Continue tailoring" : "Tailor resume", { a: "nav", v: "tailor", cls: "primary" })}${btn("Create cover letter", { a: "nav", v: "cover" })}</div>`;
   const banners = `
     ${j.closed && !S.closedDismissed[j.id] ? `<div class="banner warn"><span class="t-body-14-m grow">This posting may be closed.</span>${btn("Open company site ↗", { a: "toast", v: "Opens the company site in a new tab (simulated)." })}${btn("Hide job", { a: "hidejob", v: j.id, cls: "ghost u" })}<button class="btn ghost sm" data-a="closedx" data-v="${j.id}" aria-label="Dismiss">✕</button></div>` : ""}
     ${asking ? `<div class="banner"><div class="grow"><div class="t-body-14-m">Did you apply to ${esc(co)}?</div><div class="t-body-14 muted">You opened the company site 4 minutes ago.</div></div>${btn("Yes, mark applied", { a: "markapplied", v: j.id, cls: "primary" })}${btn("Not yet", { a: "dismiss", v: j.id })}${btn("Not interested", { a: "dismiss", v: j.id, cls: "ghost u" })}</div><p class="t-body-14 muted" style="margin-top:8px">Skip it and this waits in Today. Nothing is marked without your answer.</p>` : ""}`;
@@ -564,8 +580,9 @@ function tailor() {
       <div class="stack" style="margin:0">
         <section class="panel"><div class="row between"><h2 class="t-heading-20">Resume preview</h2>${check(S.tailor.hl, "Highlight changes", "hlchanges", "").replace('class="check-row"', 'class="check-row" style="width:auto"')}</div>
           <p class="t-body-14 muted" style="margin-top:8px">Click any line to edit it yourself. Dashed lines are waiting. Highlighted lines are accepted or edited.</p>
-          <div class="resume-paper" style="margin-top:16px"><h4>${esc(real() ? "" : "Ritika Jossan")}</h4>${lines.map((l, i) => { const c = changeAt(t.ch, i); const waiting = c && chStatus(c) === "waiting"; const hl = S.tailor.hl && (S.tailor.lineEdits[i] != null || (c && ["accepted", "edited"].includes(chStatus(c)))); return `<div class="ln ${waiting ? "waiting" : ""} ${hl ? "hl" : ""}" contenteditable="true" spellcheck="false" data-a="lineedit" data-i="${i}" data-input>${esc(l)}</div>`; }).join("")}</div>
-          <p class="t-body-14 muted" style="margin-top:12px">Only your words change. Your layout, fonts and spacing stay as you uploaded them.</p></section>
+          ${ui.tidied ? `<p class="t-body-14" role="status" style="margin-top:8px">${esc(TIDIED)}</p>` : ""}
+          <div class="resume-paper" style="margin-top:16px">${ownLines() ? "" : `<h4 class="r-name">Ritika Jossan</h4>`}${resumeMarkup(lines, { name: !!ownLines(), attrs: (i) => { const c = changeAt(t.ch, i); const waiting = c && chStatus(c) === "waiting"; const hl = S.tailor.hl && (S.tailor.lineEdits[i] != null || (c && ["accepted", "edited"].includes(chStatus(c)))); return { cls: `${waiting ? "waiting" : ""} ${hl ? "hl" : ""}`.trim(), attrs: `contenteditable="true" spellcheck="false" data-a="lineedit" data-input` }; } })}</div>
+          <p class="t-body-14 muted" style="margin-top:12px">Layout is SeekFolio’s; your words are unchanged.</p></section>
         <section class="panel row" style="gap:16px">${btn("Download PDF", { a: "pdfresume", cls: t.state === "done" ? "primary" : "", dis: t.state !== "done" })}${btn("Download Word", { a: "dlresume", dis: t.state !== "done" })}<span class="t-body-14 muted">${t.state === "done" ? "Every change is decided. Your tailored resume is saved for this job." : `${t.left} change${t.left === 1 ? "" : "s"} left to review. Download unlocks when each one is accepted, edited or rejected.`}</span></section>
       </div></div></div>`;
 }
@@ -728,7 +745,8 @@ function resumeSheet() {
   return `<div class="scrim right" data-a="closesheet"><aside class="sheet" role="dialog" aria-modal="true" aria-label="Tailored resume preview" data-stop>
     <div class="row between" style="align-items:flex-start"><div><h2 class="t-heading-28">Tailored for ${esc(first)}</h2><p class="t-body-14 muted" style="margin-top:4px">${t.ch.length} changes · Dec 2 · same layout as your original</p></div><button class="btn ghost sm" data-a="closesheet" aria-label="Close">✕</button></div>
     <div style="margin-top:16px">${check(S.tailor.hl, "Highlight changes", "hlchanges", "")}</div>
-    <div class="resume-paper" style="margin-top:12px"><h4>${esc(real() ? "" : "Ritika Jossan")}</h4>${lines.map((l, i) => { const c = changeAt(t.ch, i); const hl = S.tailor.hl && c && ["accepted", "edited"].includes(chStatus(c)); return `<div class="ln ${hl ? "hl" : ""}">${esc(l)}</div>`; }).join("")}</div>
+    <div class="resume-paper" style="margin-top:12px">${ownLines() ? "" : `<h4 class="r-name">Ritika Jossan</h4>`}${resumeMarkup(lines, { name: !!ownLines(), attrs: (i) => { const c = changeAt(t.ch, i); return { cls: S.tailor.hl && c && ["accepted", "edited"].includes(chStatus(c)) ? "hl" : "" }; } })}</div>
+    <p class="t-body-14 muted" style="margin-top:8px">Layout is SeekFolio’s; your words are unchanged.</p>
     <div class="row" style="margin-top:16px">${btn("Download PDF", { a: "pdfresume", cls: "primary" })}${btn("Download Word", { a: "dlresume" })}${btn("Edit changes", { a: "editchanges" })}</div>
     <p class="t-body-14 muted" style="margin-top:12px">Saves as “${real() ? "Resume" : "Ritika Jossan – Resume"} – ${esc(j.company)}” in PDF or Word. Upload this file on the company site.</p></aside></div>`;
 }
@@ -849,14 +867,16 @@ function confirmModal() {
   return `<div class="scrim" data-a="closemodal"><div class="modal" role="dialog" aria-modal="true" aria-label="${esc(m.title)}" data-stop><h2 class="t-heading-20">${esc(m.title)}</h2><p class="t-body-15 muted" style="margin-top:12px">${esc(m.body)}</p><div class="row" style="margin-top:24px">${btn(m.ok, { a: m.act, id: m.id, v: m.id, cls: "primary" })}${btn("Cancel", { a: "closemodal", cls: "ghost" })}</div></div></div>`;
 }
 
-const FIT_CLEAR = 92; // the assistant button's 56px + its 20px offset + 16px of air
 function fitSide() {
   const el = document.querySelector(".job-two .side-fit"); if (!el) return;
-  // Above 1100px the card ends clear of the assistant button (FIT_CLEAR, the same 92px as styles.css); a screen too short for that
-  // leaves it at its natural height (the CSS fallback), so the footer is never cut off.
-  if (window.innerWidth <= 1100 || window.innerHeight <= 560) { el.style.height = ""; return; }
-  const top = Math.max(16, el.getBoundingClientRect().top);
-  el.style.height = Math.max(360, window.innerHeight - top - FIT_CLEAR) + "px";
+  // Above 1100px the card ends clear of the assistant button (FIT_CLEAR, the same 92px as styles.css) with its footer pinned,
+  // but only while the rules above the footer keep at least FIT_RULES_MIN of room (fit-layout.js). Otherwise the card takes
+  // its natural height with the footer after the rules (.fit-natural), so the footer never covers them.
+  // The sticky top (16px, or 80px under the header) is read from the CSS, so a natural card scrolled up is judged as it would stick.
+  const foot = el.querySelector(".side-foot")?.offsetHeight || 0, top = Math.max(parseFloat(window.getComputedStyle(el).top) || 16, el.getBoundingClientRect().top);
+  const pin = window.innerWidth > 1100 && fitPinned(window.innerHeight, top, foot);
+  el.classList.toggle("fit-natural", window.innerWidth > 1100 && !pin);
+  el.style.height = pin ? window.innerHeight - top - FIT_CLEAR + "px" : "";
 }
 window.addEventListener("scroll", fitSide, { passive: true }); window.addEventListener("resize", fitSide);
 
@@ -1038,9 +1058,9 @@ const A = {
   saveedit: (el) => { S.tailor.status[el.dataset.id] = "edited"; S.tailor.editing = null; render(); },
   askai: () => toast("AI edits aren’t available yet. Edit the text yourself: your own wording always wins."),
   hlchanges: () => { S.tailor.hl = !S.tailor.hl; render(); },
-  lineedit: (el) => { S.tailor.lineEdits[el.dataset.i] = el.textContent; save(); },
-  dlresume: () => download(resumeName() + ".doc", `<html><body>${resumeHtml()}</body></html>`),
-  pdfresume: () => printDoc(resumeName(), resumeHtml()),
+  lineedit: (el) => { S.tailor.lineEdits[el.dataset.i] = (el.dataset.pre || "") + el.textContent; save(); }, // a bullet keeps its marker
+  dlresume: () => download(resumeName() + ".doc", `<html><head><meta charset="utf-8"><style>${RESUME_DOC_CSS}</style></head><body>${resumeHtml()}</body></html>`),
+  pdfresume: () => printDoc(resumeName(), resumeHtml(), RESUME_DOC_CSS),
   /* cover */
   cover: (el) => { const [k, v] = el.dataset.v.split("|"); S.cover[k] = v; S.cover.edits = {}; S.cover.approved = false; render(); },
   coverhl: (el) => { S.cover.hl[el.dataset.v] = !S.cover.hl[el.dataset.v]; S.cover.edits = {}; S.cover.approved = false; render(); },
@@ -1130,7 +1150,8 @@ const wakingTimer = straightToSignIn ? undefined : setTimeout(() => { document.g
   if (location.search === "?app") history.replaceState(null, "", location.pathname + location.hash);
   if (sync.real()) blankSamples(); else restoreSamples();
   if (saved) { applyRules(S, saved); sync.adopt(S); }
-  // The server's profile and resume replace this browser's; they were just read, so nothing is pushed back.
-  if (sync.real()) { applySaved(S, sync.saved()); ui.fromServer = !!S.onb.resumeLines; }
+  // The server's profile and resume replace this browser's; they were just read, so nothing is pushed back (except, once, an
+  // old resume whose line breaks tidyStoredResume() repairs).
+  if (sync.real()) { applySaved(S, sync.saved()); ui.fromServer = !!S.onb.resumeLines; tidyStoredResume(); }
   render();
 });

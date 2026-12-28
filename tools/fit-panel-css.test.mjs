@@ -38,7 +38,19 @@ test("the rules scroll inside the card with a visible focus ring, and the footer
 });
 
 test("a short screen falls back to the natural height", () => {
-  assert.match(rule(blocks("(min-width: 1101px) and (max-height: 560px)"), ".job-two .side-fit"), /height:\s*auto/);
+  assert.match(rule(blocks("(min-width: 1101px) and (max-height: 560px)"), ".job-two .side-fit"), /position:\s*static;\s*height:\s*auto !important/);
+});
+
+test("when the rules would get under 260px, .fit-natural drops the pinned footer: natural height, not sticky, footer after the rules", () => {
+  assert.match(rule(wide, ".job-two .side-fit.fit-natural"), /position:\s*static;\s*height:\s*auto !important/);
+  assert.match(rule(wide, ".job-two .side-fit.fit-natural .side-scroll"), /overflow-y:\s*visible/);
+  assert.match(rule(wide, ".job-two .side-fit.fit-natural .side-foot"), /margin-top:\s*0/);
+});
+
+test("the footer is compact: two buttons side by side when they fit", () => {
+  assert.match(rule(CSS, ".foot-actions.pair"), /grid-template-columns:\s*repeat\(auto-fit, minmax\(128px, 1fr\)\)/);
+  const last = [...CSS.matchAll(/^\.side-foot \{([^}]*)\}/gm)].pop()[1]; // the later rule wins
+  assert.match(last, /padding:\s*8px 20px 12px/);
 });
 
 test("the one-column layout has none of it", () => {
