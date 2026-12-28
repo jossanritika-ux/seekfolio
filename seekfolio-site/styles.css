@@ -200,11 +200,23 @@ h1, h2, h3, p { margin: 0; }
 .modal { width: 560px; max-width: calc(100vw - 32px); background: var(--surface-card); border-radius: var(--radius-md); padding: 24px; border: 1px solid var(--border-default); }
 
 /* Tailor */
-.resume-paper { background: #fff; border: 1px solid var(--border-default); padding: 48px 56px; font: 400 14.67px/34px Arial, sans-serif; max-height: 640px; overflow: auto; }
-.resume-paper .ln { padding: 0 2px; cursor: text; border-radius: 2px; outline: 0; }
-.resume-paper .ln.waiting { border: 1px dashed var(--color-gray-500); }
+/* The resume preview: SeekFolio's own clean layout (resume-layout.js classifies each line), not the uploaded file's design.
+   Each line is one element (.ln, data-i). The downloads use the same layout (RESUME_DOC_CSS in resume-layout.js). */
+.resume-paper { background: #fff; color: var(--text-primary); border: 1px solid var(--border-default); padding: 32px 40px; font: 400 14.5px/1.35 var(--font-sans); max-height: 640px; overflow: auto; }
+.resume-paper .ln { padding: 0 2px; margin: 2px 0; cursor: text; border-radius: 2px; outline: 0; }
+.resume-paper .ln.waiting { outline: 1px dashed var(--color-gray-500); outline-offset: -1px; }
 .resume-paper .ln.hl { background: var(--brand-soft); }
-.resume-paper h4 { margin: 0; font: 400 24px/34px Arial, sans-serif; }
+.resume-paper .r-name { margin: 0; text-align: center; font: 700 24px/1.2 var(--font-sans); color: var(--brand-deep); }
+.resume-paper .r-headline { margin-top: 4px; text-align: center; font-weight: 700; text-transform: uppercase; letter-spacing: .5px; font-size: 13px; }
+.resume-paper .r-contact { text-align: center; font-size: 12.5px; color: var(--text-secondary); }
+.resume-paper .r-heading { margin: 14px 0 6px; padding-bottom: 2px; font: 700 13.5px/1.35 var(--font-sans); font-variant: small-caps; letter-spacing: .6px; color: var(--brand-deep); border-bottom: 1px solid var(--brand-tint); }
+.resume-paper .ln.r-role { display: flex; gap: 12px; align-items: baseline; margin-top: 8px; }
+.resume-paper .r-role .r-what { font-weight: 700; flex: 1 1 auto; }
+.resume-paper .r-role .r-sep { display: none; }
+.resume-paper .r-role .r-dates { font-style: italic; flex: none; white-space: nowrap; color: var(--text-secondary); }
+.resume-paper .r-list { margin: 2px 0 4px; padding-left: 18px; list-style: disc; }
+.resume-paper .r-list .ln { padding-left: 2px; }
+.resume-paper .r-list .ln::marker { color: var(--text-secondary); }
 .chg .before { color: var(--text-secondary); }
 .chg .before.struck { text-decoration: line-through; }
 .chg-actions { display: flex; gap: 8px; margin-top: 16px; flex-wrap: wrap; }
@@ -414,7 +426,7 @@ b, strong { font-weight: 700; }
 /* Fit card: scroll area on top, actions pinned and visually raised above it */
 .side-fit { overflow: hidden; }
 .side-scroll { min-height: 0; }
-.side-foot { position: relative; z-index: 1; flex: none; padding: 12px 24px 16px; background: var(--surface-card); border-top: 1px solid var(--border-default); box-shadow: 0 -12px 24px -8px rgba(25,25,25,.12); border-radius: 0 0 var(--radius-md) var(--radius-md); }
+.side-foot { position: relative; z-index: 1; flex: none; padding: 8px 20px 12px; background: var(--surface-card); border-top: 1px solid var(--border-default); box-shadow: 0 -12px 24px -8px rgba(25,25,25,.12); border-radius: 0 0 var(--radius-md) var(--radius-md); }
 .side-foot .coll { min-height: 36px; }
 .side-foot .radio-row { min-height: 32px; padding: 4px 0; }
 .foot-actions { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 8px; }
@@ -422,6 +434,8 @@ b, strong { font-weight: 700; }
 .foot-actions .full { grid-column: 1 / -1; }
 .foot-actions .span { grid-column: span 1; }
 .foot-actions .span2 { grid-column: span 2; }
+.foot-actions.pair { grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); }
+.foot-actions.pair .btn { white-space: nowrap; }
 
 /* Two-column job pages: the fit card fills the screen below its sticky top and ends clear of the assistant
    button (.asst-fab: 56px tall, 20px from the bottom, plus 16px of air = 92px). The rules scroll inside it and
@@ -434,9 +448,17 @@ b, strong { font-weight: 700; }
   .job-two .side-fit .side-scroll:focus-visible { outline: 2px solid var(--brand-default); outline-offset: -2px; }
   .job-two .side-fit .side-foot { flex: none; margin-top: auto; }
 }
+/* The footer is pinned only while the rules keep at least 260px above it: app.js fitSide() measures the footer and adds
+   .fit-natural otherwise (fit-layout.js). Natural means no fixed height, not sticky, and the footer after the rules, so
+   it never covers them. A screen 560px tall or less is natural even before the script measures. */
 @media (min-width: 1101px) and (max-height: 560px) {
-  .job-two .side-fit { height: auto; }
+  .job-two .side-fit { position: static; height: auto !important; }
   .job-two .side-fit .side-scroll { overflow-y: visible; }
+}
+@media (min-width: 1101px) {
+  .job-two .side-fit.fit-natural { position: static; height: auto !important; }
+  .job-two .side-fit.fit-natural .side-scroll { overflow-y: visible; }
+  .job-two .side-fit.fit-natural .side-foot { margin-top: 0; box-shadow: none; }
 }
 
 /* =====================================================================
@@ -491,7 +513,7 @@ img, svg { max-width: 100%; }
   .t-heading-28 { font-size: 24px; line-height: 30px; }
   .sheet { width: 100vw; padding: 16px; }
   .modal { padding: 16px; max-height: calc(100vh - 32px); overflow: auto; }
-  .resume-paper { padding: 24px 16px; font-size: 13px; line-height: 28px; max-height: 520px; }
+  .resume-paper { padding: 24px 16px; font-size: 13.5px; line-height: 1.35; max-height: 520px; }
   .onb-head { padding: 16px; } .onb-body { padding: 8px 16px 64px; } .onb-card { padding: 20px; }
   .fieldrow { grid-template-columns: 1fr; gap: 4px; }
   .sort-w { width: 140px; }

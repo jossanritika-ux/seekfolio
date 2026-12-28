@@ -23,26 +23,28 @@ const decode = (s) => s.replace(/&(?:#x([0-9a-f]+)|#(\d+)|(lt|gt|amp|quot|apos))
   return cp > 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : "";
 });
 
-// A paragraph is one line. A soft break (<w:br/>) inside a paragraph only splits it when the text looks like a list or a
-// short label; a long run of prose that was wrapped by hand stays together.
+// A paragraph is one line; a list paragraph (one with <w:numPr>, a Word bullet or number) starts with "• ". A soft break
+// (<w:br/>) inside a paragraph only splits it when the text looks like a list or a short label; a long run of prose that was wrapped by hand stays together.
 export function docxXmlLines(xml) {
-  const lines = []; let segs = [], cur = "";
+  const lines = []; let segs = [], cur = "", list = false;
   const soft = () => { segs.push(cur); cur = ""; };
   const flush = () => {
-    soft();
+    soft(); const at = lines.length;
     let out = "";
     segs.forEach((seg, i) => {
       if (i && !softJoin(out, seg)) { lines.push(out); out = ""; }
       out += (out ? " " : "") + seg;
     });
     lines.push(out); segs = [];
+    if (list && clean(lines[at]) && !BULLET.test(clean(lines[at]))) lines[at] = "• " + lines[at];
   };
-  for (const m of String(xml).matchAll(/<w:p[\s>]|<\/w:p>|<w:tab\s*\/>|<w:(?:br|cr)\b[^>]*\/>|<w:t(?:\s[^>]*)?>([^<]*)<\/w:t>/g)) {
+  for (const m of String(xml).matchAll(/<w:p[\s>]|<\/w:p>|<w:numPr\b|<w:tab\s*\/>|<w:(?:br|cr)\b[^>]*\/>|<w:t(?:\s[^>]*)?>([^<]*)<\/w:t>/g)) {
     const t = m[0];
     if (m[1] !== undefined) cur += decode(m[1]);
     else if (t.startsWith("<w:tab")) cur += " ";
     else if (t.startsWith("<w:br") || t.startsWith("<w:cr")) soft();
-    else if (t.startsWith("<w:p") || t === "</w:p>") { if (cur || segs.length) flush(); cur = ""; segs = []; }
+    else if (t.startsWith("<w:numPr")) list = true;
+    else if (t.startsWith("<w:p") || t === "</w:p>") { if (cur || segs.length) flush(); cur = ""; segs = []; list = false; }
   }
   if (cur || segs.length) flush();
   return tidy(lines);
@@ -113,10 +115,16 @@ function wraps(p, r, margin) {
     && !BULLET.test(r.text) && !looksHeading(r.text) && !looksStandalone(r.text);
 }
 
+// Bullet glyphs: the Unicode ones, and the private-use code points a Symbol or Wingdings font gives (U+F0B7, U+F0A7 ...).
+const GLYPHS = /[\u2022\u2023\u2043\u25AA\u25AB\u25A0\u25CF\uF0B7\uF0A7\uF0A8\uF076\uF0D8\uF0FC\uF06E]/g;
+const LONE_BULLET = /^•$/;
+
 export function pdfItemLines(items) {
   const rows = [];
-  for (const it of items) {
-    if (typeof it.str !== "string" || !it.str.trim() || !it.transform) continue;
+  for (const raw of items) {
+    if (typeof raw?.str !== "string" || !raw.transform) continue;
+    const it = { ...raw, str: raw.str.replace(GLYPHS, "•") };
+    if (!it.str.trim()) continue;
     const x = it.transform[4], y = it.transform[5], h = it.height || Math.abs(it.transform[3]) || 10;
     const row = rows.find((r) => Math.abs(r.y - y) <= Math.max(2, h * 0.4));
     if (row) row.items.push({ x, w: it.width || 0, h, s: it.str }); else rows.push({ y, items: [{ x, w: it.width || 0, h, s: it.str }] });
@@ -128,7 +136,14 @@ export function pdfItemLines(items) {
       text += i.s; end = i.x + i.w;
     }
     return { y: r.y, text: clean(text), h: Math.max(...r.items.map((i) => i.h)), right: Math.max(...r.items.map((i) => i.x + i.w)) };
-  }).filter((r) => r.text);
+  }).filter((r) => r.text).map((r) => ({ ...r, text: r.text.replace(/^•\s*/, "• ") }));
+  // A bullet glyph drawn a little above or below its text makes a row of its own: it goes in front of the nearest row.
+  for (const b of built.filter((r) => LONE_BULLET.test(r.text.trim()))) {
+    const near = built.filter((r) => r !== b && !LONE_BULLET.test(r.text.trim()) && Math.abs(r.y - b.y) <= Math.max(r.h, b.h) * 1.2)
+      .sort((p, q) => Math.abs(p.y - b.y) - Math.abs(q.y - b.y))[0];
+    if (near) { near.text = near.text.startsWith("• ") ? near.text : "• " + near.text; b.text = ""; }
+  }
+  for (let i = built.length - 1; i >= 0; i--) if (!built[i].text) built.splice(i, 1);
   const margin = Math.max(0, ...built.map((r) => r.right));
   const lines = [];
   let prev = null;
