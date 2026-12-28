@@ -327,6 +327,9 @@
          content-driven here: a viewport-tall hero on a phone would just stretch
          into empty space. */
       .landing { min-height: auto; display: block; }
+      /* No room above the card in one column, so the scene would land on the form. */
+      .hero-figure,
+      .hero-stage.up .hero-figure { display: none; }
       .hero {
         grid-template-columns: minmax(0, 1fr);
         gap: var(--space-32);
