@@ -2,7 +2,7 @@
 // import being gone. The dev sign-in user is not a "real" account, so it sees the demo. Run with: node --test tools/tailor-demo.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { openApp, server, standardServer, json, $, $$, click, tick, settle } from "./account-harness.mjs";
+import { openApp, server, standardServer, json, $, $$, click, tick, settle, calls } from "./account-harness.mjs";
 
 const JOB = { id: "d1", title: "Product Designer", company: "Acme Labs", location: "Remote", workplace: "Remote", country: "US", posted: "2026-12-19", url: "https://example.com/d1", salary: null, signals: { yearsRequired: null, skills: ["Prototyping", "Usability testing", "SQL"], sponsorship: null } };
 
@@ -25,6 +25,9 @@ test("the sample resume gets its canned rewordings and the same header, whatever
   assert.deepEqual($$("article.chg .eyebrow:first-child").map((e) => e.textContent), ["Change 01 · Prototyping", "Change 02 · Usability testing", "Change 03 · Skills order"]);
   assert.deepEqual($$('[data-a="skillhave"]').map((b) => b.dataset.v), ["SQL"]);
   assert.doesNotMatch(text(), /Line order/);
+  // The posting keywords are for an uploaded resume only: the sample never asks for them.
+  assert.equal(calls.filter((c) => c.path.endsWith("/keywords")).length, 0);
+  assert.doesNotMatch(text(), /Keywords from this posting/);
 });
 
 test("the demo's People page keeps its sample school and employer searches, and has no file import", async () => {

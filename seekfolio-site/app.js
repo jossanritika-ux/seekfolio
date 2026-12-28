@@ -12,7 +12,8 @@ import { extractText, guessProfile, ERRORS } from "./resume-parse.js";
 import { createSync, applyRules, applySaved, mergeFound, resumeCut } from "./sync.js";
 import { setPendingTerms } from "./consent.js";
 import "./scroll.js";
-import { findSkillsLine, moveUps, emptyNote } from "./tailor-lines.js";
+import { findSkillsLine, moveUps, moveUpsBy, emptyNote } from "./tailor-lines.js";
+import { createKeywords, groupKeywords, keywordAsks, keywordScore, keywordCountLine } from "./tailor-keywords.js";
 import { TAILOR_PATTERNS, tailorSkillsIn } from "./skill-patterns.js";
 import { schoolsOf, employersOf, searchLinks } from "./linkedin-search.js";
 import { footerHtml } from "./site-footer.js";
@@ -141,6 +142,8 @@ const signoff = () => (real() ? "" : "\nRitika");
 const jobStatus = (j) => S.jobState[j.id] || j.status;
 const route = () => (location.hash.replace(/^#\/?/, "") || "today").split("/");
 const go = (h) => { location.hash = "#/" + h; };
+// The Tailor page's posting keywords, fetched once per job and kept for the session (tailor-keywords.js).
+const keywords = createKeywords({ get: (path, opts) => api.get(path, opts), onReady: () => { if (route()[0] === "tailor") render(); } });
 const toast = (msg, undo) => { ui.toast = { msg, undo }; render(); clearTimeout(toast.t); toast.t = setTimeout(() => { ui.toast = null; render(); }, 3500); };
 const download = (name, text, type = "application/msword") => {
   const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; a.click();
@@ -181,13 +184,16 @@ function kit() {
   // An uploaded resume is matched on the wider tailoring list, on the posting's text when it is loaded (else the list's signals) and on the resume's lines.
   const text = live.textFor(j), mentions = own ? tailorSkillsIn : skillsIn;
   const named = own ? TAILOR_PATTERNS.map(([n]) => n).filter((n) => skillsOf(j).includes(n) || (text && tailorSkillsIn(text).includes(n))) : skillsOf(j);
-  const inResume = own ? tailorSkillsIn(own.join("\n")) : IN_RESUME, ask = named.filter((n) => !inResume.includes(n)).map((n) => [n, "Named in the posting"]);
+  const inResume = own ? tailorSkillsIn(own.join("\n")) : IN_RESUME, skillAsk = named.filter((n) => !inResume.includes(n)).map((n) => [n, "Named in the posting"]);
+  // The posting's keywords (an uploaded resume only, once they have loaded): the ones the resume lacks join the questions.
+  const kws = keywords.peek(j, own), kw = kws && groupKeywords(kws, own);
+  const ask = kw ? [...skillAsk, ...keywordAsks(kw.missing, named, tailorSkillsIn)] : skillAsk;
   const sl = own ? findSkillsLine(own, mentions) : { at: SKILL_LINE, head: "", sep: " · ", items: D.RESUME_LINES[SKILL_LINE].split(" · ") };
-  // An uploaded resume has no canned rewordings. Its lines that name the posting's skills are offered earlier in their own section.
+  // An uploaded resume has no canned rewordings. Its lines that name the posting's keywords (else its skills) are offered earlier in their own section.
   const changes = own
-    ? moveUps(own, named, mentions, sl ? sl.at : -1).map(({ line, with: to }) => ({ id: `lvmove${line}-${to}`, skill: "Line order", line, with: to, after: own[to], note: `Swaps two lines of the same section so this one, which names skills the posting asks for, comes first (it trades places with “${lineHint(own[line])}”). No line is added, deleted or reworded.` }))
+    ? (kws ? moveUpsBy(own, keywordScore(kws), sl ? sl.at : -1) : moveUps(own, named, mentions, sl ? sl.at : -1)).map(({ line, with: to }) => ({ id: `lvmove${line}-${to}`, skill: "Line order", line, with: to, after: own[to], note: `Swaps two lines of the same section so this one, which names ${kws ? "keywords" : "skills"} the posting asks for, comes first (it trades places with “${lineHint(own[line])}”). No line is added, deleted or reworded.` }))
     : REWORDS.filter(([skill]) => named.includes(skill)).map(([skill, line, after]) => ({ id: "lv" + line, skill, line, after, note: "The posting names this. Uses experience already in your resume." }));
-  const done = { changes, ask, named, shown: named.length - ask.length, skillsLine: !!sl, live: true };
+  const done = { changes, ask, named, shown: named.length - skillAsk.length, skillsLine: !!sl, live: true, kw };
   if (!sl) return done;
   const have = sl.items, first = have.filter((s) => mentions(s).some((n) => named.includes(n))), added = ask.map(([s]) => s).filter((s) => S.tailor.skills[s] === "have");
   const after = sl.head + [...first, ...have.filter((s) => !first.includes(s)), ...added].join(sl.sep);
@@ -456,8 +462,13 @@ function applyModal() {
 function tailor() {
   useJob(S.current); S.tailor.job = S.current;
   if (needsResume()) return `<div class="wrap"><a class="back t-body-14" href="#/${jobPath(S.current)}">← Back to job</a><section class="panel" style="margin-top:24px">${resumePrompt("primary")}</section></div>`;
+  keywords.load(currentJob(), ownLines());
   const t = tailorInfo(), j = currentJob(), k = kit();
   const lines = resumeText();
+  const chips = (list) => `<ul class="chip-stack" style="list-style:none;padding:0;margin-top:8px">${list.map((x) => `<li class="skill">${esc(x.phrase)}</li>`).join("")}</ul>`;
+  const kwBlock = k.kw ? `<section class="panel"><h2 class="t-heading-20">Keywords from this posting</h2><p class="t-body-14" style="margin-top:8px">${esc(keywordCountLine(k.kw))}</p>
+          ${k.kw.found.length ? `<h3 class="t-body-14-m" style="margin-top:16px">In your resume (${k.kw.found.length})</h3>${chips(k.kw.found)}` : ""}
+          ${k.kw.missing.length ? `<h3 class="t-body-14-m" style="margin-top:16px">Not in your resume (${k.kw.missing.length})</h3>${chips(k.kw.missing)}` : ""}</section>` : "";
   const changeCard = (c, i) => {
     const s = chStatus(c), before = baseLines()[c.line];
     const body = S.tailor.editing === c.id
@@ -473,8 +484,9 @@ function tailor() {
     <p class="t-body-15 muted" style="margin-top:8px">${t.ch.length} suggested change${t.ch.length === 1 ? "" : "s"} · ${t.pendingSkills} skill${t.pendingSkills === 1 ? "" : "s"} to confirm. ${k.live ? `The posting names ${k.named.length} skill${k.named.length === 1 ? "" : "s"} SeekFolio checks for; your resume shows ${k.shown}.` : `Required skills <b style="color:var(--text-primary)">6 of 9 → ${t.req} of 9</b> as you approve changes.`}</p>
     <div class="two" style="margin-top:24px">
       <div>
+        ${kwBlock}
         ${k.ask.length ? `<section class="panel"><h2 class="t-heading-20">Not in your resume. Which of these are true?</h2><p class="t-body-14 muted" style="margin-top:8px">Nothing is added until you approve the change. These questions are optional and never block download.</p>
-          ${k.ask.map(([s, kind], i) => { const a = S.tailor.skills[s]; return `<div class="row between" style="padding:${i ? "2px" : "0"} 0;${i ? "border-top:1px solid var(--border-default);" : ""}margin-top:${i ? "2px" : "16px"}"><span class="t-body-15">${s} <span class="t-body-14 muted">${kind}</span></span>${a ? `<span class="t-body-14">${a === "have" ? "✓ You have this" : "Not added"} · <button class="link" data-a="undoskill" data-v="${esc(s)}">Undo</button></span>` : `<span class="row" style="gap:8px">${btn("I have this", { a: "skillhave", v: s, cls: "sm" })}${btn("I don’t", { a: "skillno", v: s, cls: "sm" })}</span>`}</div>`; }).join("")}</section>` : ""}
+          ${k.ask.map(([s, kind], i) => { const a = S.tailor.skills[s]; return `<div class="row between" style="padding:${i ? "2px" : "0"} 0;${i ? "border-top:1px solid var(--border-default);" : ""}margin-top:${i ? "2px" : "16px"}"><span class="t-body-15">${esc(s)} <span class="t-body-14 muted">${kind}</span></span>${a ? `<span class="t-body-14">${a === "have" ? "✓ You have this" : "Not added"} · <button class="link" data-a="undoskill" data-v="${esc(s)}">Undo</button></span>` : `<span class="row" style="gap:8px">${btn("I have this", { a: "skillhave", v: s, cls: "sm" })}${btn("I don’t", { a: "skillno", v: s, cls: "sm" })}</span>`}</div>`; }).join("")}</section>` : ""}
         ${t.ch.length ? "" : `<section class="panel"><p class="t-body-14">${esc(emptyNote(k))}</p></section>`}
         <p class="t-body-14-m" style="margin:24px 0 16px">${t.done} of ${t.ch.length} reviewed</p>
         <div class="stack" style="margin:0">${t.ch.map(changeCard).join("")}</div>
