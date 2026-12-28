@@ -130,6 +130,43 @@ class JobKeywordsContractTest {
                 .andExpect(status().isTooManyRequests());
     }
 
+    @Test
+    void aScanThatCannotRunIsStillA200WithTheShapeTheBrowserExpects() throws Exception {
+        MockMvc degraded = withStore(new PostingKeywordStore() {
+            @Override
+            public Optional<Posting> findOpen(String id) {
+                return Optional.of(new Posting("Northwind", "Seattle, WA", PostingKeywordsTest.POSTING));
+            }
+
+            @Override
+            public Frequencies documentFrequencies(List<String> terms) {
+                throw new ScanUnavailableException("scan rejected: what=keyword-frequencies rejectedSoFar=1");
+            }
+        });
+
+        MvcResult result = degraded.perform(get("/api/jobs/gh-northwind-1/keywords").with(from("10.0.2.1")))
+                .andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.CONTENT_TYPE, "application/json"))
+                .andReturn();
+
+        JsonNode body = JSON.readTree(result.getResponse().getContentAsByteArray());
+        assertThat(fields(body)).as("the same field set, so tailor-keywords.js parses it")
+                .containsExactlyInAnyOrder("keywords", "openPostings");
+        assertThat(body.get("keywords")).isEmpty();
+        assertThat(body.get("openPostings").asInt()).isZero();
+    }
+
+    /** The same controller wiring as {@link #setUp}, over a store the test supplies. */
+    private static MockMvc withStore(PostingKeywordStore store) {
+        Clock clock = Clock.fixed(Instant.parse("2026-12-20T10:00:00Z"), ZoneOffset.UTC);
+        ApiProperties properties = new ApiProperties(ORIGIN, false, "", "", Duration.ofMinutes(1), new RateLimit(3, 1));
+        JobKeywordsController controller = new JobKeywordsController(
+                new KeywordService(store, new KeywordProperties(60, 20, Duration.ofHours(6), 1000, 10), clock),
+                properties, clock);
+        return MockMvcBuilders.standaloneSetup(controller)
+                .addPlaceholderValue("seekfolio.api.cors-origin", ORIGIN).build();
+    }
+
     private static Set<String> fields(JsonNode node) {
         Set<String> out = new java.util.HashSet<>();
         node.fieldNames().forEachRemaining(out::add);

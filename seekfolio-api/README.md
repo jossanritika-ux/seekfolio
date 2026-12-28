@@ -36,6 +36,7 @@ the wrong way. `contacts` may depend on exactly `ingest.PoliteHttpClient` and
 | Topic | Behavior |
 | --- | --- |
 | Sign-in | Email link (token valid 15 minutes, single use, stored only as a hash) or Google. No passwords |
+| Sign-in confirm step | The emailed link is a plain `https` URL that opens a page, not a credential a `GET` spends. `GET /api/auth/email/verify?token=…` looks the token up read-only and renders a confirm page whose only control is a plain `<form method="post">` — no script at all, so it behaves the same with JavaScript off — and `POST /api/auth/email/verify` is what spends the token and starts the session. That closes login CSRF (a `SameSite=Lax` cookie rides a top-level `GET`, so an attacker's link used to sign a victim into the attacker's account) and stops corporate mail scanners, which follow every link and used to spend the one-time token before the person clicked. A link that no longer works renders one neutral page for every reason, so holding a link reveals nothing. The confirm page names the address masked (`a•••@example.com`), never in full. `CsrfHeaderFilter` cannot guard a plain form post (its header needs script), so that one path is exempt there and guarded by an `Origin` / `Sec-Fetch-Site` same-origin check (`accounts.SameOrigin`) instead, on top of the token's single use and 15-minute life |
 | Session | Random id, stored only as a SHA-256 hash; 30 days, sliding. Cookie `__Host-session` (`Secure`, `HttpOnly`, `SameSite=Lax`, path `/`) when `secure-cookie` is true, otherwise `seekfolio_session` for plain-HTTP development (`prod` refuses the second) |
 | CSRF | Every state-changing request needs header `X-SeekFolio-CSRF`; its value comes from `GET /api/me` |
 | Dev sign-in | `POST /api/auth/dev` exists only when `SEEKFOLIO_ACCOUNTS_DEV_SIGN_IN_ENABLED=true` (local `.env`); `prod` refuses to start with it on |
@@ -290,6 +291,36 @@ An empty database answers `200` with `"jobs": []` and `"fetchedAt": null`
 - **Sign-in required.** `/api/jobs`, `/api/jobs/{id}` and `/api/hunter` need a
   session (401 `unauthenticated` otherwise, before any id is validated); the
   jobs endpoints are rationed per client address and per user.
+- **Database scans are capped.** Two reads walk every open posting: the
+  keyword document-frequency scan (`jobs.JdbcPostingKeywordStore`) and the
+  per-skill `ILIKE`-plus-regex read (`jobs.JdbcCustomSkillIndex`). Both can be
+  set off again and again by signed-in users with input nothing has cached yet,
+  which is how Neon's free compute and the connection pool get used up.
+  `jobs.ScanLimiter` allows `seekfolio.scans.permits` of them at once **across
+  both together** (default 2); a caller that finds none free waits
+  `seekfolio.scans.max-wait` (3 s) and then degrades — keywords answer 200 with
+  no keywords, which the Tailor page reads as "not available yet" and falls
+  back to its skill patterns from, and a custom must-have skill becomes "not
+  stated", exactly as a failed lookup has always done. It also sets
+  `statement_timeout` (`seekfolio.scans.statement-timeout`, 5 s) on the
+  connection for the duration of those two statements and resets it afterwards,
+  so PostgreSQL cancels a pathological one itself and every other statement in
+  the application keeps whatever default its role has. A rejection or a
+  cancellation is never a 500, and the log carries counts and class names only.
+  **A per-role default is the owner's call and is deliberately not applied
+  here.** If you want one as a backstop for every statement, not just these two,
+  run it yourself against the database and restart the application:
+
+  ```sql
+  -- Deliberately NOT applied by this repository. It changes every statement the
+  -- role runs, including the crawl's long upserts, so check those first: a crawl
+  -- batch that takes longer than the ceiling would start failing.
+  ALTER ROLE seekfolio_api SET statement_timeout = '15s';
+  -- To see what is set now, and to undo it:
+  --   SELECT rolname, rolconfig FROM pg_roles WHERE rolname = 'seekfolio_api';
+  --   ALTER ROLE seekfolio_api RESET statement_timeout;
+  ```
+
 - **CORS.** `/api/jobs` allows exactly one configured origin, GET only.
 - **Response size.** `DefaultPoliteHttpClient` holds every response to one of
   two caps, chosen by the caller: `seekfolio.ingest.http.max-list-response-size`

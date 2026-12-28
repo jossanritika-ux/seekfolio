@@ -28,7 +28,12 @@ class AccountsLogHygieneIT extends AccountsIntegrationTest {
                 "com.zaxxer.hikari", "org.flywaydb")) {
             askForLink(EMAIL);
             String token = lastToken();
-            MvcResult verified = mvc.perform(from(get("/api/auth/email/verify?token={token}", token))
+            // Both halves of the emailed link: opening it (the token in the query string, which is what a
+            // logger could print) and the confirm page's POST, which is what spends it.
+            confirmPage(token);
+            MvcResult verified = mvc.perform(from(post("/api/auth/email/verify"))
+                    .contentType(org.springframework.http.MediaType.APPLICATION_FORM_URLENCODED)
+                    .param("token", token)
                     .header("User-Agent", AGENT)).andReturn();
             String session = sessionCookieOf(verified);
             MvcResult me = mvc.perform(from(get("/api/me")).cookie(cookie(session))).andReturn();

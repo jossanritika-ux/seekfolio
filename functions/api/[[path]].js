@@ -6,13 +6,21 @@
 //   PROXY_SECRET  a SECRET binding, equal to SEEKFOLIO_API_CLIENT_ADDRESS_SECRET on Render
 
 // Only these are copied from the visitor. Everything else, including any address or secret header they send,
-// is left behind. Origin is left out on purpose: to the API every request here is a server-to-server one.
+// is left behind. Origin is left out on purpose: to the API every request here is a server-to-server one, and
+// forwarding it would put the jobs endpoints' CORS rules in play for every ordinary same-origin request.
+//
+// Sec-Fetch-Site IS forwarded, and has to be. The sign-in confirm page posts a plain form and carries no
+// script, so it cannot send X-SeekFolio-CSRF; accounts/SameOrigin is what stops an auto-submitting form on
+// an attacker's site from signing this browser into the attacker's account, and with Origin withheld,
+// Sec-Fetch-Site is the only thing left that tells a cross-site POST from a same-origin one. The browser
+// sets it itself and a page cannot forge it, and Spring's CORS handling ignores it, so nothing else changes.
 const FORWARDED = [
   "accept",
   "accept-language",
   "content-type",
   "cookie",
   "if-none-match",
+  "sec-fetch-site",
   "user-agent",
   "x-seekfolio",
   "x-seekfolio-csrf",

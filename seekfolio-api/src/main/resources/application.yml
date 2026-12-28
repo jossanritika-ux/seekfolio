@@ -104,6 +104,21 @@ seekfolio:
     df-cache-size: 20000
     # Postings whose answer is kept in memory (about 2 KB each), at most.
     result-cache-size: 500
+  # The ceiling on the two reads that walk every open posting (jobs.ScanLimiter): the keyword
+  # document-frequency scan and JdbcCustomSkillIndex's per-skill ILIKE-plus-regex read. Both can be set
+  # off repeatedly by signed-in users with input nothing has cached yet, which is how Neon's free compute
+  # and the connection pool get used up. A scan turned away or cancelled degrades the answer (keywords
+  # "not available yet", a custom must-have skill "not stated"); it is never an error to the user, and a
+  # cached answer never asks for a permit at all.
+  scans:
+    # Scans running at once across BOTH lookups together.
+    permits: 2
+    # How long a caller waits for a free permit before it gives up and degrades.
+    max-wait: PT3S
+    # statement_timeout, set on the connection for these two statements only and reset afterwards, so
+    # every other statement in the application keeps whatever default its role has. A per-role default is
+    # the owner's call, not this file's; seekfolio-api/README.md carries the SQL for it.
+    statement-timeout: PT5S
   accounts:
     # The site's own address: the start of every link we email. Development default; prod requires https.
     public-base-url: http://localhost:8080

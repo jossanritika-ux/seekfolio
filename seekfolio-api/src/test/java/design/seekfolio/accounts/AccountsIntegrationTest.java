@@ -16,6 +16,7 @@ import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
+import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -166,13 +167,29 @@ abstract class AccountsIntegrationTest {
         return matcher.group(1);
     }
 
+    /**
+     * Spends a link the way the confirm page does: the {@code POST} its plain form makes, with the token
+     * in the body. Opening the link ({@link #confirmPage}) is a {@code GET} and spends nothing.
+     */
     protected MvcResult verify(String token, Cookie... cookies) throws Exception {
-        // As a browser sends it: the token is in the query string of the URL, which is what a logger could print.
-        MockHttpServletRequestBuilder request = from(get("/api/auth/email/verify?token={token}", token));
+        MockHttpServletRequestBuilder request = from(post("/api/auth/email/verify"))
+                .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                .param("token", token);
         if (cookies.length > 0) {
             request.cookie(cookies);
         }
         return mvc.perform(request).andReturn();
+    }
+
+    /** Opening the emailed link, as a browser or a mail scanner does: the token is in the query string. */
+    protected MvcResult confirmPage(String token) throws Exception {
+        return mvc.perform(from(get("/api/auth/email/verify?token={token}", token))).andReturn();
+    }
+
+    /** Whether the one live, unspent token in the table has been marked used. */
+    protected boolean tokenSpent() {
+        return jdbc.getJdbcTemplate().queryForObject(
+                "SELECT count(*) FROM login_tokens WHERE used_at IS NOT NULL", Long.class) > 0;
     }
 
     /** The value of the session cookie a response sets, or {@code null} when it sets none. */

@@ -43,6 +43,25 @@ test("path, query, method, body and session headers reach the API", async () => 
   assert.equal(sent.redirect, "manual");
 });
 
+// The sign-in confirm page posts a plain form and has no script, so it cannot send X-SeekFolio-CSRF, and the
+// API's accounts/SameOrigin check has only Sec-Fetch-Site to go on once Origin is withheld. Drop it here and
+// every cross-site post of an emailed token would look same-origin to the API.
+test("Sec-Fetch-Site reaches the API, so a cross-site form post can still be told apart", async () => {
+  for (const site of ["same-origin", "cross-site", "none"]) {
+    const { sent } = await forward(new Request("https://site.test/api/auth/email/verify", {
+      method: "POST",
+      headers: {
+        "content-type": "application/x-www-form-urlencoded",
+        "sec-fetch-site": site,
+        origin: "https://evil.test",
+      },
+      body: "token=abc",
+    }));
+    assert.equal(sent.headers.get("sec-fetch-site"), site);
+    assert.equal(sent.headers.get("origin"), null, "Origin is still withheld, as the jobs CORS rules need");
+  }
+});
+
 test("refuses to forward when a binding is missing", async () => {
   const { sent, response } = await forward(new Request("https://site.test/api/me"), { API_ORIGIN: env.API_ORIGIN });
   assert.equal(sent, undefined);

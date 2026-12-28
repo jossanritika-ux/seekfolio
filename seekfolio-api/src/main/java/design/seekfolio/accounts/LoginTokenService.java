@@ -55,7 +55,8 @@ class LoginTokenService {
             return;
         }
         String link = properties.publicBaseUrl() + "/api/auth/email/verify?token=" + token;
-        String body = "Use this link to sign in to SeekFolio. It works once, for "
+        String body = "Open this link to sign in to SeekFolio. It shows you a page with one button;"
+                + " nothing is signed in until you press it. The link works once, for "
                 + lifetime.toMinutes() + " minutes:\n\n" + link + "\n\n"
                 + "If you did not ask for it, ignore this message; nothing happens.\n";
         try {
@@ -65,6 +66,24 @@ class LoginTokenService {
             // Not an answer to the caller: it would tell them which addresses mail can reach.
             LOG.warn("sign-in link not sent: mailer failed ({})", e.getClass().getSimpleName());
         }
+    }
+
+    /**
+     * The masked address a live token was issued for ({@code a•••@example.com}), for the confirm page to
+     * name. A read, not a spend: the token stays good for its one use and its expiry does not move. Empty
+     * when the token is malformed, unknown, used or expired — one answer for all four, so a confirm page
+     * cannot be used to tell them apart. The whole address never leaves this method.
+     */
+    Optional<String> maskedAddressFor(String token) {
+        if (!TokenHasher.looksLikeToken(token)) {
+            return Optional.empty();
+        }
+        return users.peekLoginToken(TokenHasher.hash(token), clock.instant()).map(SignInConfirmPage::mask);
+    }
+
+    /** How long an emailed link lasts, for the confirm page to say. */
+    Duration lifetime() {
+        return properties.links().lifetime();
     }
 
     /**
