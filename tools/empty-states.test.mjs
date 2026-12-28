@@ -14,7 +14,7 @@ server.handle = standardServer({
 await import("../seekfolio-site/app.js");
 await settle();
 
-const SAMPLES = /Ritika|Jossan|Lumen Health|Fernway|Juniper|Marlow|Orbit Labs|Pinewood|Dana Cole|Sam Ortiz|Northstar|ritika|ritikajossan|Outline Systems|Brightline|Heard back from|Imported Nov 30|412 connections|2 replies from 4 jobs|4 of 6 applications|Thursday, Dec 4|vs last week|sample data/;
+const SAMPLES = /Ritika|Jossan|Lumen Health|Fernway|Juniper|Marlow|Orbit Labs|Pinewood|Dana Cole|Sam Ortiz|Northstar|ritika|ritikajossan|Outline Systems|Brightline|Heard back from|2 replies from 4 jobs|4 of 6 applications|Thursday, Dec 4|vs last week|sample data/;
 const text = () => $("body").textContent.replace(/\s+/g, " ");
 const visit = async (h) => { location.hash = h; await settle(); };
 const noSamples = (where) => assert.doesNotMatch(text(), SAMPLES, where);
@@ -55,7 +55,8 @@ test("Profile: resume versions are empty, with no sample file, links or people",
   noSamples("profile resume");
   await visit("#/profile/accounts");
   assert.match(text(), /Gmail · zed@example\.com/);
-  assert.match(text(), /Not added/);
+  assert.match(text(), /LinkedIn searches/);
+  assert.doesNotMatch(text(), /Connections\.csv|Add file|Choose Connections/);
   noSamples("profile accounts");
 });
 

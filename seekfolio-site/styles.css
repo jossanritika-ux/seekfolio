@@ -112,7 +112,7 @@ h1, h2, h3, p { margin: 0; }
   position: relative; width: 20px; height: 20px; flex: none; background: var(--surface-card); border: 1px solid #767676; border-radius: var(--radius-xs);
 }
 .check.on { background: var(--brand-default); border-color: var(--border-brand); }
-.check.on::after { content: ""; position: absolute; inset: 0; background: url(assets/check.svg) center/17px no-repeat; filter: invert(1) brightness(2); }
+.check.on::after { content: ""; position: absolute; inset: 0; background: url(assets/check.svg) center/17px no-repeat; }
 
 /* ---------- Component: Evidence tag ---------- */
 .evidence { display: inline; font: 400 15px/22.5px var(--font-sans); padding: 0 var(--space-4); border-radius: var(--radius-sm); white-space: normal; }

@@ -5,6 +5,7 @@
 import { age } from "./bubbles.js";
 
 import { api } from "./api.js";
+import { SKILL_PATTERNS } from "./skill-patterns.js";
 import { placeOk, countryOptions, regionOptions, cityOptions, plainHostname } from "./job-fields.js";
 
 export const BOARDS = [
@@ -17,12 +18,6 @@ export const BOARDS = [
 
 export const DOMAINS = { Figma: "figma.com", Airbnb: "airbnb.com", Duolingo: "duolingo.com", Asana: "asana.com", Pinterest: "pinterest.com", Reddit: "reddit.com", Linear: "linear.app", Ramp: "ramp.com", Notion: "notion.so", Spotify: "spotify.com", Salesforce: "salesforce.com", Stripe: "stripe.com", Databricks: "databricks.com", Cloudflare: "cloudflare.com", Discord: "discord.com", Instacart: "instacart.com", Lyft: "lyft.com", Dropbox: "dropbox.com", GitLab: "gitlab.com", Coinbase: "coinbase.com", Anthropic: "anthropic.com", Datadog: "datadoghq.com", MongoDB: "mongodb.com", Expedia: "expediagroup.com" };
 
-const SKILL_PATTERNS = [
-  ["Figma", /\bfigma\b/i], ["Interaction design", /interaction design/i], ["Prototyping", /prototyp/i], ["Design systems", /design systems?\b/i],
-  ["Accessibility (WCAG)", /accessibility|\bwcag\b/i], ["Usability testing", /usability (test|stud|research)/i], ["User research", /(user|customer) research/i],
-  ["Wireframing", /wirefram/i], ["Visual design", /visual design/i], ["Cross-functional collaboration", /cross[- ]functional/i],
-  ["A/B testing", /a\/b test|experimentation/i], ["SQL", /\bsql\b/i], ["B2B SaaS", /\bb2b\b|\bsaas\b/i],
-];
 const isDesign = (t) => /design/i.test(t) && !/engineer|instructional|learning design|recruiter|program manager|chip|silicon|asic|physical|mechanical|electrical/i.test(t);
 
 // Engineering and manager roles are loaded from the Workday sites only.
@@ -167,10 +162,11 @@ export function createLive(h) {
     else body = `${t.test ? `<div class="banner warn" style="margin-top:8px"><span class="t-body-14">Hunter test key: these are dummy results.</span></div>` : ""}${t.people.map((p) => `<div class="person">${`${h.ava({ ini: (p.name || p.email).slice(0, 2).toUpperCase() })}`}<div class="grow"><div class="t-heading-16">${esc(p.name || "Name not listed")}</div><div class="t-body-14 muted">${esc(p.position || "Title not listed")}</div><div class="t-body-14" style="overflow-wrap:anywhere">${esc(p.email)}</div><div class="eyebrow verified" style="margin-top:4px">✓ Verified · Hunter ${Number(p.confidence) || 0}%${p.checked ? ` · checked ${esc(p.checked)}` : ""}</div>${p.sources.map((u, i) => `<a class="link t-body-14" style="margin-right:12px" target="_blank" rel="noopener noreferrer" href="${esc(u)}">Source ${i + 1} ↗</a>`).join("")}</div>${btn("Copy email", { a: "livecopy", v: p.email })}</div>`).join("")}<p class="t-body-14 muted" style="margin-top:8px">From Hunter, company-wide: they may not be hiring for this role. Nothing is sent from here.</p>`;
     return `<div class="strip"><div class="eyebrow">Hiring contacts · Hunter</div>${body}</div>`;
   }
+  // Always offered: with nobody listed yet, the People page still has the LinkedIn searches for this company.
   function knowBlock(j) {
-    const w = h.way(j), all = [...w.know, ...w.team]; if (!all.length) return "";
-    const line = [w.know.length ? `You know ${w.know.length === 1 ? w.know[0].name : w.know.length + " people"}` : "", w.team.length ? `${w.team.length} on the hiring team` : ""].filter(Boolean).join(" · ");
-    return `<div class="strip"><div class="eyebrow">Your way in${w.know.length ? " · from your LinkedIn import" : ""}</div><div class="row wrap-row" style="gap:16px;margin-top:8px"><span class="row" style="gap:0">${all.slice(0, 3).map(h.ava).join("")}</span><span class="grow t-body-14">${esc(line)}</span>${btn(`Reach out · ${all.length}`, { a: "people", id: j.id })}</div></div>`;
+    const w = h.way(j), all = [...w.know, ...w.team];
+    const line = [w.know.length ? `You know ${w.know.length === 1 ? w.know[0].name : w.know.length + " people"}` : "", w.team.length ? `${w.team.length} on the hiring team` : ""].filter(Boolean).join(" · ") || `Search LinkedIn for people at ${j.company}`;
+    return `<div class="strip"><div class="eyebrow">Your way in</div><div class="row wrap-row" style="gap:16px;margin-top:8px">${all.length ? `<span class="row" style="gap:0">${all.slice(0, 3).map(h.ava).join("")}</span>` : ""}<span class="grow t-body-14">${esc(line)}</span>${btn(all.length ? `Reach out · ${all.length}` : "Find people", { a: "people", id: j.id })}</div></div>`;
   }
   const L = { status: "idle", jobs: [], failed: [], at: null, boardCount: null, page: 1, filters: "" };
   const PER_PAGE = 10;
@@ -285,7 +281,7 @@ export function createLive(h) {
   const card = ({ j, f }) => `<article class="panel jobcard" data-a="liveopen" data-v="${esc(j.id)}">
     <div class="row" style="align-items:flex-start;gap:16px"><button class="opener grow" data-a="liveopen" data-v="${esc(j.id)}">${mono(initials(j.company), j.company, j.logoDomain)}<span class="grow"><span class="t-heading-16" style="display:block">${esc(j.title)}</span><span class="t-body-14 muted" style="display:block;margin-top:4px">${esc(j.company)}</span></span></button>
       <div class="row">${btn(h.S().liveSaved[j.id] ? "Saved ✓" : "Save", { a: "livesave", v: j.id })}${btn("Not interested", { a: "livehide", v: j.id, cls: "ghost u" })}</div></div>
-    <p class="meta t-body-14">${esc([j.location || "Location not stated", pay(j), ago(j.posted)].join(" · "))}</p>${h.known(j.company).length ? `<p class="way t-body-14">Your way in: <b>you know ${h.known(j.company).length === 1 ? esc(h.known(j.company)[0].name) : h.known(j.company).length + " people"}</b></p>` : ""}
+    <p class="meta t-body-14">${esc([j.location || "Location not stated", pay(j), ago(j.posted)].join(" · "))}</p>
     <div class="foot"><span class="t-body-14-m">${summary(f)}</span></div></article>`;
 
   // Previous, page numbers (with gaps for long lists) and Next.
