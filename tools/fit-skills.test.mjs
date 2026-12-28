@@ -48,6 +48,7 @@ test("tutorial: Next and Back move through the five steps, Done closes it and th
   assert.match($('[data-tour]').textContent, /✓ fits, ✗ doesn’t, or \? not stated|Widen filters/);
   await click($('[data-a="tourback"]'));
   assert.equal($("#tour-h").textContent, "Deal-breakers");
+  assert.equal($("#tour-p").textContent, "Deal-breakers, under More rules, are not applied to live postings yet.");
   await click($('[data-a="tournext"]'));
   await click($('[data-tour] [data-a="tourclose"].primary'));
   assert.equal($("[data-tour]"), null);

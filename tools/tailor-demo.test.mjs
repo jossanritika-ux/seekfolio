@@ -30,6 +30,14 @@ test("the sample resume gets its canned rewordings and the same header, whatever
   assert.doesNotMatch(text(), /Keywords from this posting/);
 });
 
+test("the demo has no Add to my original resume too after I have this", async () => {
+  await click($('[data-a="skillhave"][data-v="SQL"]'));
+  assert.match(text(), /✓ You have this/);
+  assert.equal($('[data-a="skillresume"]'), null);
+  assert.doesNotMatch(text(), /Add to my original resume too/);
+  await click($('[data-a="undoskill"][data-v="SQL"]'));
+});
+
 test("the demo's People page keeps its sample school and employer searches, and has no file import", async () => {
   location.hash = "#/live/d1"; await settle();
   await click($('[data-a="people"]'));

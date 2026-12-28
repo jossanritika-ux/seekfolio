@@ -366,15 +366,18 @@ function skillsBlock() {
     <div class="row" style="gap:8px;margin-top:4px"><input id="fit-newskill" class="fieldbox grow" maxlength="${MAX_SKILL_LEN}" data-a="fitnewskill" data-input value="${esc(ui.newSkill || "")}" placeholder="For example Kotlin or Service design">${btn("Add", { a: "fitskilladd", cls: "primary sm" })}${btn("Cancel", { a: "fitskillcancel", cls: "ghost sm" })}</div>
     ${ui.skillErr ? `<p class="t-body-14" role="alert" style="margin-top:8px">${esc(ui.skillErr)}</p>` : ""}
     ${ownLines() ? `<div style="margin-top:8px">${check(ui.alsoResume, "Also add to my resume", "fitskillresume", "")}</div>` : ""}</div>` : btn("+ Add skill", { a: "addskill", cls: "ghost" });
-  const consent = ui.skillConsent ? `<div class="panel" style="margin-top:8px;padding:12px" role="status"><p class="t-body-14">To add “${esc(ui.skillConsent)}” to your resume, SeekFolio needs to store your resume.</p><div style="margin-top:8px">${check(!!ui.resumeTick, RESUME_CONSENT, "resumetick", "")}</div><div class="row" style="gap:8px;margin-top:8px">${btn("Add to my resume", { a: "fitskillconsent", cls: "primary sm", dis: !ui.resumeTick })}${btn("Not now", { a: "fitskillnoconsent", cls: "ghost sm" })}</div></div>` : "";
+  const consent = skillConsentPanel();
   return `<div class="row between t-body-14-m" style="margin-top:24px"><span>Must-have skills</span><span class="t-body-14 muted">${n} selected</span></div>
   <p class="t-body-14 muted" style="margin-top:4px">${intro}</p>${full ? `<p class="t-body-14" style="margin-top:4px" role="status">Untick one to choose another.</p>` : ""}
   <div style="margin-top:8px">${m.list.map((k) => skillRow(k, full)).join("")}</div>
   ${adding}${consent}
   ${real() && !m.own ? `<p class="t-body-14" style="margin-top:8px"><a class="link" href="#/profile/settings">Upload your resume to list your own skills</a></p>` : `<p class="t-body-14 muted" style="margin-top:8px">Skills come from your ${real() ? "resume and profile" : "resume"} and the ones you add.</p>`}`;
 }
+// Asks for resume storage when adding a skill to the resume met a 403 consent_required (Fit rules and Tailor).
+const skillConsentPanel = () => (ui.skillConsent ? `<div class="panel" style="margin-top:8px;padding:12px" role="status"><p class="t-body-14">To add “${esc(ui.skillConsent)}” to your resume, SeekFolio needs to store your resume.</p><div style="margin-top:8px">${check(!!ui.resumeTick, RESUME_CONSENT, "resumetick", "")}</div><div class="row" style="gap:8px;margin-top:8px">${btn("Add to my resume", { a: "fitskillconsent", cls: "primary sm", dis: !ui.resumeTick })}${btn("Not now", { a: "fitskillnoconsent", cls: "ghost sm" })}</div></div>` : "");
 // Adds one skill to the stored resume's skills line (its own label and separator), or a last line "Skills: <skill>".
-// The page's lines change only once the server has kept them.
+// The page's lines change only once the server has kept them. Used by Fit rules ("Also add to my resume") and Tailor
+// ("Add to my original resume too"); ui.resumeAdded remembers which skills went in, for the Tailor row's note.
 async function addSkillToResume(v) {
   const lines = [...ownLines()], sl = findSkillsLine(lines, tailorSkillsIn);
   if (sl) lines[sl.at] = sl.head + [...sl.items, v].join(sl.sep); else lines.push(`Skills: ${v}`);
@@ -382,7 +385,7 @@ async function addSkillToResume(v) {
   const err = await sync.pushResume({ onb: { ...S.onb, resumeLines: lines } }, true);
   if (err?.status === 403) { ui.skillConsent = v; render(); return; }
   if (err) { toast(`Couldn’t add ${v} to your resume. Try again.`); return; }
-  S.onb.resumeLines = lines; ui.skillConsent = null; toast(`Added ${v} to your resume.`);
+  S.onb.resumeLines = lines; ui.skillConsent = null; ui.resumeAdded = { ...ui.resumeAdded, [v]: true }; toast(`Added ${v} to your resume.`);
 }
 
 const fitFields = () => {
@@ -523,6 +526,8 @@ function tailor() {
   keywords.load(currentJob(), ownLines());
   const t = tailorInfo(), j = currentJob(), k = kit();
   const lines = resumeText();
+  // Skills confirmed here and then added to the stored resume are in it now, so they left k.ask; their row stays with a note.
+  const addedRows = ownLines() ? Object.keys(ui.resumeAdded || {}).filter((s) => S.tailor.skills[s] === "have" && !k.ask.some(([x]) => x === s)) : [];
   const chips = (list) => `<ul class="chip-stack" style="list-style:none;padding:0;margin-top:8px">${list.map((x) => `<li class="skill">${esc(x.phrase)}</li>`).join("")}</ul>`;
   const kwBlock = k.kw ? `<section class="panel"><h2 class="t-heading-20">Keywords from this posting</h2><p class="t-body-14" style="margin-top:8px">${esc(keywordCountLine(k.kw))}</p>
           ${k.kw.found.length ? `<h3 class="t-body-14-m" style="margin-top:16px">In your resume (${k.kw.found.length})</h3>${chips(k.kw.found)}` : ""}
@@ -543,8 +548,8 @@ function tailor() {
     <div class="two" style="margin-top:24px">
       <div>
         ${kwBlock}
-        ${k.ask.length ? `<section class="panel"><h2 class="t-heading-20">Not in your resume. Which of these are true?</h2><p class="t-body-14 muted" style="margin-top:8px">Nothing is added until you approve the change. These questions are optional and never block download.</p>
-          ${k.ask.map(([s, kind], i) => { const a = S.tailor.skills[s]; return `<div class="row between" style="padding:${i ? "2px" : "0"} 0;${i ? "border-top:1px solid var(--border-default);" : ""}margin-top:${i ? "2px" : "16px"}"><span class="t-body-15">${esc(s)} <span class="t-body-14 muted">${kind}</span></span>${a ? `<span class="t-body-14">${a === "have" ? "✓ You have this" : "Not added"} · <button class="link" data-a="undoskill" data-v="${esc(s)}">Undo</button></span>` : `<span class="row" style="gap:8px">${btn("I have this", { a: "skillhave", v: s, cls: "sm" })}${btn("I don’t", { a: "skillno", v: s, cls: "sm" })}</span>`}</div>`; }).join("")}</section>` : ""}
+        ${k.ask.length || addedRows.length ? `<section class="panel"><h2 class="t-heading-20">Not in your resume. Which of these are true?</h2><p class="t-body-14 muted" style="margin-top:8px">Nothing is added until you approve the change. These questions are optional and never block download.</p>
+          ${[...k.ask, ...addedRows.map((s) => [s, ""])].map(([s, kind], i) => { const a = S.tailor.skills[s], done = !kind; return `<div class="row between" style="padding:${i ? "2px" : "0"} 0;${i ? "border-top:1px solid var(--border-default);" : ""}margin-top:${i ? "2px" : "16px"}"><span class="t-body-15">${esc(s)} <span class="t-body-14 muted">${kind}</span></span>${done ? `<span class="t-body-14" role="status">✓ Added to your resume</span>` : a ? `<span class="t-body-14">${a === "have" ? "✓ You have this" : "Not added"} · <button class="link" data-a="undoskill" data-v="${esc(s)}">Undo</button>${a === "have" && ownLines() ? ` · ${btn("Add to my original resume too", { a: "skillresume", v: s, cls: "sm" })}` : ""}</span>` : `<span class="row" style="gap:8px">${btn("I have this", { a: "skillhave", v: s, cls: "sm" })}${btn("I don’t", { a: "skillno", v: s, cls: "sm" })}</span>`}</div>`; }).join("")}${S.tailor.skills[ui.skillConsent] ? skillConsentPanel() : ""}</section>` : ""}
         ${t.ch.length ? "" : `<section class="panel"><p class="t-body-14">${esc(emptyNote(k))}</p></section>`}
         <p class="t-body-14-m" style="margin:24px 0 16px">${t.done} of ${t.ch.length} reviewed</p>
         <div class="stack" style="margin:0">${t.ch.map(changeCard).join("")}</div>
@@ -630,7 +635,7 @@ const TOUR = [
   ["Job titles decide what you see", "Job titles decide which postings you see. Pick the titles you want, or none to see every posting."],
   ["Each rule marks a posting", "Each rule (level, experience, location, salary floor, must-have skills and work authorisation) marks a posting ✓ fits, ✗ doesn’t, or ? not stated. The Jobs list sorts by how many fit when you choose “Most rules fit”."],
   ["Must-have skills", "A posting must mention every skill you tick, so tick up to 5 that matter most. You can add your own skills too."],
-  ["Deal-breakers", "Deal-breakers, under More rules, hide postings entirely."],
+  ["Deal-breakers", "Deal-breakers, under More rules, are not applied to live postings yet."],
   ["Nothing showing?", "If no postings show, use Widen filters on the Jobs page. Each button relaxes one filter, and Undo puts it back."],
 ];
 function tourPanel() {
@@ -983,6 +988,12 @@ const A = {
   openapp: (el) => go("app/" + el.dataset.v),
   appstatus: (el) => { const a = S.apps.find((x) => x.id === route()[1]); a.status = el.value; a.timeline.push(["Dec 4", `Status changed to ${el.value}`]); render(); },
   /* tailor */
+  // "Add to my original resume too": the stored resume and the profile get the skill, the same way Fit rules adds one.
+  skillresume: (el) => {
+    const v = el.dataset.v; if (!ownLines()) return;
+    if (!S.onb.skills.some((k) => k.toLowerCase() === v.toLowerCase())) { S.onb.skills.push(v); sync.pushProfile(S); }
+    addSkillToResume(v);
+  },
   skillhave: (el) => { S.tailor.skills[el.dataset.v] = "have"; render(); }, skillno: (el) => { S.tailor.skills[el.dataset.v] = "no"; render(); },
   undoskill: (el) => { delete S.tailor.skills[el.dataset.v]; D.CHANGES.filter((c) => c.requires === el.dataset.v).forEach((c) => delete S.tailor.status[c.id]); render(); },
   accept: (el) => { S.tailor.status[el.dataset.id] = "accepted"; render(); }, reject: (el) => { S.tailor.status[el.dataset.id] = "rejected"; render(); },
