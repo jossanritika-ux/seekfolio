@@ -79,6 +79,7 @@ export function createSync({ api, session, devEmail, delay = 1000, timers = { se
   let last = null;        // JSON of the rules the server holds, or was last asked to hold
   let timer = null, tries = 0, pending = null;
   let held = { profile: null, resume: null }; // what the server held when the page loaded
+  let apps = [];            // the applications the server held when the page loaded (applications.js shows them)
   let down = false;         // the sign-in check got no answer, or a server error
   let consents = null;      // the consent records the server sent; null when it sent none (an older server)
 
@@ -94,6 +95,7 @@ export function createSync({ api, session, devEmail, delay = 1000, timers = { se
     try { state = await api.get("/api/me/state", { quiet: true }); } catch { return null; }
     if (!state || typeof state !== "object" || !("fitRules" in state)) return null; // not the account endpoint's answer
     held = { profile: state.profile ?? null, resume: state.resume ?? null };
+    apps = Array.isArray(state.applications) ? state.applications : [];
     consents = state.consents && typeof state.consents === "object" ? { ...state.consents } : null;
     const rules = state.fitRules;
     if (rules && typeof rules === "object" && rules.confirmed === true) {
@@ -190,7 +192,7 @@ export function createSync({ api, session, devEmail, delay = 1000, timers = { se
     if (JSON.stringify(fitPayload(S)) !== last) pushFitRules(S);
   }
 
-  return { init, grant, recordPendingTerms, adopt, pushFitRules, pushProfile, pushResume, deleteResume, watch, saved: () => held, down: () => down, required: () => status === "needs", status: () => status,
+  return { init, grant, recordPendingTerms, adopt, pushFitRules, pushProfile, pushResume, deleteResume, watch, saved: () => held, applications: () => apps, down: () => down, required: () => status === "needs", status: () => status,
     // A signed-in account that is not the dev user: the page shows its own (empty) data, never the sample person.
     real: () => email !== null && status !== "exempt", email: () => email,
     // Consents. Everything here is false or null when the server did not send them, so an older server gates nothing.
