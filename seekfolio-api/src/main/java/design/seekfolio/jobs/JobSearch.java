@@ -50,10 +50,29 @@ public final class JobSearch {
     public record Result(int total, int page, List<Item> jobs) {
     }
 
+    /** Where custom must-have skills are looked up; the store's index once the application has started. */
+    private static volatile CustomSkills.Index index = CustomSkills.NONE;
+
     private JobSearch() {
     }
 
+    static void use(CustomSkills.Index next) {
+        index = next == null ? CustomSkills.NONE : next;
+    }
+
     public static Result run(List<Item> items, Query query, Instant now) {
+        return run(items, query, now, index);
+    }
+
+    /**
+     * As {@link #run(List, Query, Instant)}, with custom must-have skills looked up in {@code skillIndex}. A search
+     * with more than {@link CustomSkills#MAX_SKILLS} must-have skills, or one longer than
+     * {@link CustomSkills#MAX_LENGTH} characters, is refused with a 400.
+     */
+    static Result run(List<Item> items, Query query, Instant now, CustomSkills.Index skillIndex) {
+        if (query.rules() != null) {
+            CustomSkills.check(query.rules().skills());
+        }
         List<String> titles = terms(query.titles());
         String words = lower(query.q());
         String country = lower(query.country());
@@ -74,7 +93,7 @@ public final class JobSearch {
 
         Comparator<Item> newest = Comparator.comparing((Item item) -> posted(item.posted())).reversed();
         if ("fit".equals(query.sort()) && query.rules() != null) {
-            List<String> skills = terms(query.rules().skills());
+            Skills skills = Skills.of(terms(query.rules().skills()), skillIndex);
             record Scored(Item item, int fit, int miss) {
             }
             found = found.stream().map(item -> {
@@ -156,7 +175,44 @@ public final class JobSearch {
     }
 
     /** {@code {rules that fit, rules that do not}}; a rule the posting says nothing about counts as neither. */
-    private static int[] score(Item item, Rules rules, List<String> skills) {
+    /**
+     * The must-have skills of one search: the built-in ones (read from each posting's signals) and, for each custom
+     * one, the ids of the postings that name it ({@code null}: not known now).
+     */
+    private record Skills(List<String> builtIn, List<Set<String>> custom) {
+
+        static Skills of(List<String> names, CustomSkills.Index skillIndex) {
+            List<String> builtIn = new ArrayList<>();
+            List<Set<String>> custom = new ArrayList<>();
+            for (String name : names) {
+                String known = JobSignals.builtInSkill(name);
+                if (known != null) {
+                    builtIn.add(known);
+                } else {
+                    custom.add(skillIndex.idsMentioning(name.strip()));
+                }
+            }
+            return new Skills(List.copyOf(builtIn), custom);
+        }
+
+        /** Fits, misses, or {@code null} when a custom skill cannot be known and nothing else misses. */
+        Boolean fits(Item item) {
+            if (!item.signals().skills().containsAll(builtIn)) {
+                return false;
+            }
+            boolean unknown = false;
+            for (Set<String> ids : custom) {
+                if (ids == null) {
+                    unknown = true;
+                } else if (!ids.contains(item.id())) {
+                    return false;
+                }
+            }
+            return unknown ? null : true;
+        }
+    }
+
+    private static int[] score(Item item, Rules rules, Skills skills) {
         int[] score = new int[2];
         String title = item.title();
         String level = STAFF.matcher(title).find() ? "Staff" : SENIOR.matcher(title).find() ? "Senior"
@@ -199,7 +255,10 @@ public final class JobSearch {
             add(score, rules.salaryFloor() != null
                     && item.salary().max().doubleValue() >= rules.salaryFloor());
         }
-        add(score, item.signals().skills().containsAll(skills));
+        Boolean skillsFit = skills.fits(item);
+        if (skillsFit != null) {
+            add(score, skillsFit);
+        }
         String sponsorship = item.signals().sponsorship();
         if (rules.sponsorNeeded() && sponsorship != null) {
             add(score, sponsorship.equals("yes"));

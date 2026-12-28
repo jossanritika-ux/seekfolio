@@ -56,6 +56,12 @@ public record JobSignals(Integer yearsRequired, List<String> skills, String spon
             new Skill("SQL", js("\\bsql\\b"), "sql"),
             new Skill("B2B SaaS", js("\\bb2b\\b|\\bsaas\\b"), "b2b", "saas"));
 
+    /** The table's own name of a skill, matched case-insensitively, or {@code null} for a skill it does not hold. */
+    public static String builtInSkill(String name) {
+        String wanted = name == null ? "" : name.strip();
+        return SKILLS.stream().map(Skill::name).filter(n -> n.equalsIgnoreCase(wanted)).findFirst().orElse(null);
+    }
+
     private static final Pattern YEARS = js(
             "(\\d{1,2})\\s*(?:\\+|(?:-|–|to)\\s*\\d{1,2}\\+?)?\\s*years?(?:['’])?\\s*(?:of)?\\s*[^.\\n]{0,40}?(?:experience|design)");
 
