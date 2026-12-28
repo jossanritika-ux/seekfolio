@@ -37,9 +37,18 @@ public final class JobSearch {
         return Pattern.compile(regex, Pattern.CASE_INSENSITIVE);
     }
 
-    /** The visitor's fit rules, which only the "most rules fit" order needs. */
+    /**
+     * The visitor's fit rules. The "most rules fit" order reads all but the last three; those are the deal-breakers
+     * (see {@link DealBreakers}), which leave postings out whatever the order. An absent flag is off, so a page that
+     * does not send them gets every posting, as before.
+     */
     public record Rules(String level, Integer years, String location, Integer salaryFloor, List<String> skills,
-            boolean sponsorNeeded) {
+            boolean sponsorNeeded, boolean hideOnsite, boolean hideNoSalary, boolean hideAgencies) {
+
+        public Rules(String level, Integer years, String location, Integer salaryFloor, List<String> skills,
+                boolean sponsorNeeded) {
+            this(level, years, location, salaryFloor, skills, sponsorNeeded, false, false, false);
+        }
     }
 
     /** What the page asks for. Every field is optional. {@code sinceHours} keeps only recent postings. */
@@ -86,7 +95,7 @@ public final class JobSearch {
             if (!hidden.contains(item.id()) && titleMatches(item.title(), titles)
                     && placeMatches(item, country, region, city)
                     && (words.isEmpty() || lower(item.title() + " " + item.company() + " " + item.location()).contains(words))
-                    && recent(item.posted(), query.sinceHours(), now)) {
+                    && recent(item.posted(), query.sinceHours(), now) && DealBreakers.passes(item, query.rules())) {
                 found.add(item);
             }
         }

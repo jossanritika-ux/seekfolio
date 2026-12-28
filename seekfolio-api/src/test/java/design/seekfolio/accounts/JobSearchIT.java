@@ -50,4 +50,19 @@ class JobSearchIT extends AccountsIntegrationTest {
         mvc.perform(from(post("/api/jobs/search")).cookie(cookie(session)).header("X-SeekFolio-CSRF", csrf)
                 .contentType(MediaType.APPLICATION_JSON).content(five)).andExpect(status().isOk());
     }
+
+    @Test
+    void theDealBreakerFlagsAreBooleansAndOptional() throws Exception {
+        String session = signIn("cy@example.com");
+        String csrf = new ObjectMapper().readTree(mvc.perform(from(get("/api/me")).cookie(cookie(session)))
+                .andReturn().getResponse().getContentAsString()).get("csrf").asText();
+        String flags = "{\"sort\":\"fit\",\"rules\":{\"skills\":[],\"hideOnsite\":true,\"hideNoSalary\":true,\"hideAgencies\":false}}";
+        String notABoolean = "{\"sort\":\"fit\",\"rules\":{\"skills\":[],\"hideAgencies\":[true]}}";
+
+        mvc.perform(from(post("/api/jobs/search")).cookie(cookie(session)).header("X-SeekFolio-CSRF", csrf)
+                        .contentType(MediaType.APPLICATION_JSON).content(flags))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.jobs").isArray());
+        mvc.perform(from(post("/api/jobs/search")).cookie(cookie(session)).header("X-SeekFolio-CSRF", csrf)
+                .contentType(MediaType.APPLICATION_JSON).content(notABoolean)).andExpect(status().isBadRequest());
+    }
 }

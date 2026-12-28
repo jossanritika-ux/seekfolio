@@ -102,4 +102,62 @@ class JobSearchTest {
         assertThatThrownBy(() -> JobSearch.run(List.of(), query(null, null, "newest", null, rules), NOW))
                 .isInstanceOf(ResponseStatusException.class);
     }
+
+    private static Item posting(String id, String company, String location, String workplace, JobResponse.Pay pay) {
+        return new Item(id, company, "Designer", location, workplace, false, "US", List.of("US"), List.of(),
+                NOW.toString(), "INSTANT", "", new JobSignals(null, List.of(), null), null, pay, null);
+    }
+
+    private static final JobResponse.Pay PAY = new JobResponse.Pay(BigDecimal.valueOf(40), BigDecimal.valueOf(40), "EUR", "HOUR");
+
+    private static List<String> dealBreakers(List<Item> items, boolean onsite, boolean noSalary, boolean agency) {
+        Rules rules = new Rules("Senior", 5, "Remote only", null, List.of(), false, onsite, noSalary, agency);
+        return ids(JobSearch.run(items, query(null, null, "newest", null, rules), NOW));
+    }
+
+    @Test
+    void hideOnsiteLeavesOutOnlyPostingsKnownToBeOnsiteOnly() {
+        List<Item> items = List.of(posting("onsite", "A", "Seattle, WA", "On-site", PAY),
+                posting("onsiteWord", "A", "Austin, TX (Onsite)", "", PAY),
+                posting("hybrid", "A", "Seattle, WA", "Hybrid", PAY),
+                posting("both", "A", "Remote or on-site, NYC", "", PAY),
+                posting("remote", "A", "Remote", "Remote", PAY),
+                posting("unknown", "A", "Seattle, WA", "", PAY));
+
+        assertThat(dealBreakers(items, true, false, false)).containsExactlyInAnyOrder("hybrid", "both", "remote", "unknown");
+        assertThat(dealBreakers(items, false, false, false)).hasSize(6);
+    }
+
+    @Test
+    void hideNoSalaryKeepsAnyStatedPayIncludingASingleFigure() {
+        Item legacyOnly = new Item("legacy", "A", "Designer", "Remote", "", false, "US", List.of("US"), List.of(),
+                NOW.toString(), "INSTANT", "", new JobSignals(null, List.of(), null),
+                new JobResponse.LegacySalary(BigDecimal.valueOf(150_000), BigDecimal.valueOf(150_000)), null, null);
+        List<Item> items = List.of(posting("none", "A", "Remote", "", null), posting("single", "A", "Remote", "", PAY), legacyOnly);
+
+        assertThat(dealBreakers(items, false, true, false)).containsExactlyInAnyOrder("single", "legacy");
+    }
+
+    @Test
+    void hideAgenciesMatchesTheWholeCompanyNameIgnoringCase() {
+        List<Item> items = List.of(posting("hays", "HAYS", "Remote", "", PAY),
+                posting("robert", "  robert   half ", "Remote", "", PAY),
+                posting("haystack", "Haystack", "Remote", "", PAY),
+                posting("halfway", "Robert Half Ventures", "Remote", "", PAY),
+                posting("figma", "Figma", "Remote", "", PAY));
+
+        assertThat(dealBreakers(items, false, false, true)).containsExactlyInAnyOrder("haystack", "halfway", "figma");
+        assertThat(DealBreakers.AGENCIES).doesNotHaveDuplicates();
+    }
+
+    @Test
+    void withoutFlagsOrRulesNothingIsLeftOut() {
+        List<Item> items = List.of(posting("onsite", "Hays", "Seattle", "On-site", null));
+        Rules old = new Rules("Senior", 5, "Remote only", null, List.of(), false);
+
+        assertThat(ids(JobSearch.run(items, query(null, null, "newest", null, old), NOW))).containsExactly("onsite");
+        assertThat(ids(JobSearch.run(items, query(null, null, "fit", null, old), NOW))).containsExactly("onsite");
+        assertThat(ids(JobSearch.run(items, query(null, null, "newest", null, null), NOW))).containsExactly("onsite");
+        assertThat(dealBreakers(items, true, true, true)).isEmpty();
+    }
 }

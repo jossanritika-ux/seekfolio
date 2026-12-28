@@ -237,6 +237,33 @@ class JobApiContractTest {
         assertThat(failed).containsExactly("Figma", "Lyft");
     }
 
+    @Test
+    void theSearchLeavesOutWhatTheDealBreakersHideAndOldClientsGetEverything() throws Exception {
+        open(job("paid-hybrid", "greenhouse:figma", "Figma", POSTED, PostedPrecision.TIMESTAMP,
+                        Salary.of(150_000, 190_000, "USD", PayPeriod.YEAR)),
+                job("unpaid", "greenhouse:figma", "Figma", POSTED, PostedPrecision.TIMESTAMP, null),
+                job("agency", "greenhouse:hays", "Hays", POSTED, PostedPrecision.TIMESTAMP,
+                        Salary.of(150_000, 190_000, "USD", PayPeriod.YEAR)));
+        MockMvc mvc = mvc(controller(30));
+        String old = "{\"sort\":\"newest\",\"rules\":{\"level\":\"Senior\",\"skills\":[],\"sponsorNeeded\":false}}";
+        String flags = "{\"sort\":\"newest\",\"rules\":{\"level\":\"Senior\",\"skills\":[],\"sponsorNeeded\":false,"
+                + "\"hideOnsite\":true,\"hideNoSalary\":true,\"hideAgencies\":true}}";
+        String notABoolean = "{\"rules\":{\"hideAgencies\":{\"on\":true}}}";
+
+        assertThat(searchIds(mvc, old)).containsExactlyInAnyOrder("paid-hybrid", "unpaid", "agency");
+        assertThat(searchIds(mvc, flags)).containsExactly("paid-hybrid");
+        mvc.perform(post("/api/jobs/search").with(from("203.0.113.9")).contentType("application/json").content(notABoolean))
+                .andExpect(status().isBadRequest());
+    }
+
+    private static List<String> searchIds(MockMvc mvc, String body) throws Exception {
+        MvcResult result = mvc.perform(post("/api/jobs/search").with(from("203.0.113.9")).contentType("application/json")
+                .content(body)).andExpect(status().isOk()).andReturn();
+        List<String> ids = new ArrayList<>();
+        JSON.readTree(result.getResponse().getContentAsByteArray()).get("jobs").forEach(j -> ids.add(j.get("id").asText()));
+        return ids;
+    }
+
     // ---- states ------------------------------------------------------------------------------
 
     @Test
