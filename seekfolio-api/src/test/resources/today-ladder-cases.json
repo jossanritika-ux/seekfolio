@@ -1,0 +1,1259 @@
+{
+ "now": "2026-12-27T12:00:00Z",
+ "cases": [
+  {
+   "name": "the last 24 hours win over older postings; a date-only posting never counts in 24 hours",
+   "state": {
+    "titles": {
+     "Product Designer": true
+    },
+    "country": "US",
+    "region": "Washington",
+    "city": "",
+    "hidden": [],
+    "moreRules": {}
+   },
+   "jobs": [
+    {
+     "id": "old",
+     "company": "Co old",
+     "title": "Product Designer",
+     "location": "Seattle",
+     "workplace": "Remote",
+     "foreign": false,
+     "country": "US",
+     "countries": [
+      "US"
+     ],
+     "places": [
+      {
+       "country": "US",
+       "region": "Washington",
+       "city": "Seattle"
+      }
+     ],
+     "posted": "2026-12-24T12:00:00.000Z",
+     "postedPrecision": "TIMESTAMP",
+     "url": "https://example.com/old",
+     "signals": {
+      "yearsRequired": null,
+      "skills": [],
+      "sponsorship": null
+     },
+     "salary": {
+      "min": 150000,
+      "max": 180000
+     },
+     "pay": {
+      "min": 150000,
+      "max": 180000,
+      "currency": "USD",
+      "period": "YEAR"
+     },
+     "logoDomain": null
+    },
+    {
+     "id": "new",
+     "company": "Co new",
+     "title": "Product Designer",
+     "location": "Seattle",
+     "workplace": "Remote",
+     "foreign": false,
+     "country": "US",
+     "countries": [
+      "US"
+     ],
+     "places": [
+      {
+       "country": "US",
+       "region": "Washington",
+       "city": "Seattle"
+      }
+     ],
+     "posted": "2026-12-27T09:00:00.000Z",
+     "postedPrecision": "TIMESTAMP",
+     "url": "https://example.com/new",
+     "signals": {
+      "yearsRequired": null,
+      "skills": [],
+      "sponsorship": null
+     },
+     "salary": {
+      "min": 150000,
+      "max": 180000
+     },
+     "pay": {
+      "min": 150000,
+      "max": 180000,
+      "currency": "USD",
+      "period": "YEAR"
+     },
+     "logoDomain": null
+    },
+    {
+     "id": "newer",
+     "company": "Co newer",
+     "title": "UX Product Designer",
+     "location": "Seattle",
+     "workplace": "Remote",
+     "foreign": false,
+     "country": "US",
+     "countries": [
+      "US"
+     ],
+     "places": [
+      {
+       "country": "US",
+       "region": "Washington",
+       "city": "Seattle"
+      }
+     ],
+     "posted": "2026-12-27T11:00:00.000Z",
+     "postedPrecision": "TIMESTAMP",
+     "url": "https://example.com/newer",
+     "signals": {
+      "yearsRequired": null,
+      "skills": [],
+      "sponsorship": null
+     },
+     "salary": {
+      "min": 150000,
+      "max": 180000
+     },
+     "pay": {
+      "min": 150000,
+      "max": 180000,
+      "currency": "USD",
+      "period": "YEAR"
+     },
+     "logoDomain": null
+    },
+    {
+     "id": "dated",
+     "company": "Co dated",
+     "title": "Product Designer",
+     "location": "Seattle",
+     "workplace": "Remote",
+     "foreign": false,
+     "country": "US",
+     "countries": [
+      "US"
+     ],
+     "places": [
+      {
+       "country": "US",
+       "region": "Washington",
+       "city": "Seattle"
+      }
+     ],
+     "posted": "2026-12-26",
+     "postedPrecision": "DATE",
+     "url": "https://example.com/dated",
+     "signals": {
+      "yearsRequired": null,
+      "skills": [],
+      "sponsorship": null
+     },
+     "salary": {
+      "min": 150000,
+      "max": 180000
+     },
+     "pay": {
+      "min": 150000,
+      "max": 180000,
+      "currency": "USD",
+      "period": "YEAR"
+     },
+     "logoDomain": null
+    }
+   ],
+   "step": "24h",
+   "ids": [
+    "newer",
+    "new"
+   ]
+  },
+  {
+   "name": "the last 7 days for your titles and place, a date-only posting included",
+   "state": {
+    "titles": {
+     "Product Designer": true
+    },
+    "country": "US",
+    "region": "Washington",
+    "city": "",
+    "hidden": [],
+    "moreRules": {}
+   },
+   "jobs": [
+    {
+     "id": "a",
+     "company": "Co a",
+     "title": "Product Designer",
+     "location": "Seattle",
+     "workplace": "Remote",
+     "foreign": false,
+     "country": "US",
+     "countries": [
+      "US"
+     ],
+     "places": [
+      {
+       "country": "US",
+       "region": "Washington",
+       "city": "Seattle"
+      }
+     ],
+     "posted": "2026-12-26T06:00:00.000Z",
+     "postedPrecision": "TIMESTAMP",
+     "url": "https://example.com/a",
+     "signals": {
+      "yearsRequired": null,
+      "skills": [],
+      "sponsorship": null
+     },
+     "salary": {
+      "min": 150000,
+      "max": 180000
+     },
+     "pay": {
+      "min": 150000,
+      "max": 180000,
+      "currency": "USD",
+      "period": "YEAR"
+     },
+     "logoDomain": null
+    },
+    {
+     "id": "b",
+     "company": "Co b",
+     "title": "Product Designer",
+     "location": "Seattle",
+     "workplace": "Remote",
+     "foreign": false,
+     "country": "US",
+     "countries": [
+      "US"
+     ],
+     "places": [
+      {
+       "country": "US",
+       "region": "Washington",
+       "city": "Seattle"
+      }
+     ],
+     "posted": "2026-12-23T08:00:00.000Z",
+     "postedPrecision": "TIMESTAMP",
+     "url": "https://example.com/b",
+     "signals": {
+      "yearsRequired": null,
+      "skills": [],
+      "sponsorship": null
+     },
+     "salary": {
+      "min": 150000,
+      "max": 180000
+     },
+     "pay": {
+      "min": 150000,
+      "max": 180000,
+      "currency": "USD",
+      "period": "YEAR"
+     },
+     "logoDomain": null
+    },
+    {
+     "id": "dated",
+     "company": "Co dated",
+     "title": "Product Designer",
+     "location": "Seattle",
+     "workplace": "Remote",
+     "foreign": false,
+     "country": "US",
+     "countries": [
+      "US"
+     ],
+     "places": [
+      {
+       "country": "US",
+       "region": "Washington",
+       "city": "Seattle"
+      }
+     ],
+     "posted": "2026-12-24",
+     "postedPrecision": "DATE",
+     "url": "https://example.com/dated",
+     "signals": {
+      "yearsRequired": null,
+      "skills": [],
+      "sponsorship": null
+     },
+     "salary": {
+      "min": 150000,
+      "max": 180000
+     },
+     "pay": {
+      "min": 150000,
+      "max": 180000,
+      "currency": "USD",
+      "period": "YEAR"
+     },
+     "logoDomain": null
+    },
+    {
+     "id": "ny",
+     "company": "Co ny",
+     "title": "Product Designer",
+     "location": "New York",
+     "workplace": "Remote",
+     "foreign": false,
+     "country": "US",
+     "countries": [
+      "US"
+     ],
+     "places": [
+      {
+       "country": "US",
+       "region": "New York",
+       "city": "New York"
+      }
+     ],
+     "posted": "2026-12-27T07:00:00.000Z",
+     "postedPrecision": "TIMESTAMP",
+     "url": "https://example.com/ny",
+     "signals": {
+      "yearsRequired": null,
+      "skills": [],
+      "sponsorship": null
+     },
+     "salary": {
+      "min": 150000,
+      "max": 180000
+     },
+     "pay": {
+      "min": 150000,
+      "max": 180000,
+      "currency": "USD",
+      "period": "YEAR"
+     },
+     "logoDomain": null
+    },
+    {
+     "id": "ancient",
+     "company": "Co ancient",
+     "title": "Product Designer",
+     "location": "Seattle",
+     "workplace": "Remote",
+     "foreign": false,
+     "country": "US",
+     "countries": [
+      "US"
+     ],
+     "places": [
+      {
+       "country": "US",
+       "region": "Washington",
+       "city": "Seattle"
+      }
+     ],
+     "posted": "2026-12-19T04:00:00.000Z",
+     "postedPrecision": "TIMESTAMP",
+     "url": "https://example.com/ancient",
+     "signals": {
+      "yearsRequired": null,
+      "skills": [],
+      "sponsorship": null
+     },
+     "salary": {
+      "min": 150000,
+      "max": 180000
+     },
+     "pay": {
+      "min": 150000,
+      "max": 180000,
+      "currency": "USD",
+      "period": "YEAR"
+     },
+     "logoDomain": null
+    }
+   ],
+   "step": "7d",
+   "ids": [
+    "a",
+    "dated",
+    "b"
+   ]
+  },
+  {
+   "name": "none in Washington, so the country",
+   "state": {
+    "titles": {
+     "Product Designer": true
+    },
+    "country": "US",
+    "region": "Washington",
+    "city": "",
+    "hidden": [],
+    "moreRules": {}
+   },
+   "jobs": [
+    {
+     "id": "ny",
+     "company": "Co ny",
+     "title": "Product Designer",
+     "location": "New York",
+     "workplace": "Remote",
+     "foreign": false,
+     "country": "US",
+     "countries": [
+      "US"
+     ],
+     "places": [
+      {
+       "country": "US",
+       "region": "New York",
+       "city": "New York"
+      }
+     ],
+     "posted": "2026-12-25T10:00:00.000Z",
+     "postedPrecision": "TIMESTAMP",
+     "url": "https://example.com/ny",
+     "signals": {
+      "yearsRequired": null,
+      "skills": [],
+      "sponsorship": null
+     },
+     "salary": {
+      "min": 150000,
+      "max": 180000
+     },
+     "pay": {
+      "min": 150000,
+      "max": 180000,
+      "currency": "USD",
+      "period": "YEAR"
+     },
+     "logoDomain": null
+    },
+    {
+     "id": "de",
+     "company": "Co de",
+     "title": "Product Designer",
+     "location": "Berlin",
+     "workplace": "Remote",
+     "foreign": false,
+     "country": "DE",
+     "countries": [
+      "DE"
+     ],
+     "places": [
+      {
+       "country": "DE",
+       "region": "Berlin",
+       "city": "Berlin"
+      }
+     ],
+     "posted": "2026-12-27T07:00:00.000Z",
+     "postedPrecision": "TIMESTAMP",
+     "url": "https://example.com/de",
+     "signals": {
+      "yearsRequired": null,
+      "skills": [],
+      "sponsorship": null
+     },
+     "salary": {
+      "min": 150000,
+      "max": 180000
+     },
+     "pay": {
+      "min": 150000,
+      "max": 180000,
+      "currency": "USD",
+      "period": "YEAR"
+     },
+     "logoDomain": null
+    },
+    {
+     "id": "eng",
+     "company": "Co eng",
+     "title": "Software Engineer",
+     "location": "Seattle",
+     "workplace": "Remote",
+     "foreign": false,
+     "country": "US",
+     "countries": [
+      "US"
+     ],
+     "places": [
+      {
+       "country": "US",
+       "region": "Washington",
+       "city": "Seattle"
+      }
+     ],
+     "posted": "2026-12-27T10:00:00.000Z",
+     "postedPrecision": "TIMESTAMP",
+     "url": "https://example.com/eng",
+     "signals": {
+      "yearsRequired": null,
+      "skills": [],
+      "sponsorship": null
+     },
+     "salary": {
+      "min": 150000,
+      "max": 180000
+     },
+     "pay": {
+      "min": 150000,
+      "max": 180000,
+      "currency": "USD",
+      "period": "YEAR"
+     },
+     "logoDomain": null
+    }
+   ],
+   "step": "7d-country",
+   "ids": [
+    "ny"
+   ]
+  },
+  {
+   "name": "none in the country, so anywhere",
+   "state": {
+    "titles": {
+     "Product Designer": true
+    },
+    "country": "US",
+    "region": "Washington",
+    "city": "",
+    "hidden": [],
+    "moreRules": {}
+   },
+   "jobs": [
+    {
+     "id": "de",
+     "company": "Co de",
+     "title": "Product Designer",
+     "location": "Berlin",
+     "workplace": "Remote",
+     "foreign": false,
+     "country": "DE",
+     "countries": [
+      "DE"
+     ],
+     "places": [
+      {
+       "country": "DE",
+       "region": "Berlin",
+       "city": "Berlin"
+      }
+     ],
+     "posted": "2026-12-27T07:00:00.000Z",
+     "postedPrecision": "TIMESTAMP",
+     "url": "https://example.com/de",
+     "signals": {
+      "yearsRequired": null,
+      "skills": [],
+      "sponsorship": null
+     },
+     "salary": {
+      "min": 150000,
+      "max": 180000
+     },
+     "pay": {
+      "min": 150000,
+      "max": 180000,
+      "currency": "USD",
+      "period": "YEAR"
+     },
+     "logoDomain": null
+    },
+    {
+     "id": "eng",
+     "company": "Co eng",
+     "title": "Software Engineer",
+     "location": "Seattle",
+     "workplace": "Remote",
+     "foreign": false,
+     "country": "US",
+     "countries": [
+      "US"
+     ],
+     "places": [
+      {
+       "country": "US",
+       "region": "Washington",
+       "city": "Seattle"
+      }
+     ],
+     "posted": "2026-12-27T10:00:00.000Z",
+     "postedPrecision": "TIMESTAMP",
+     "url": "https://example.com/eng",
+     "signals": {
+      "yearsRequired": null,
+      "skills": [],
+      "sponsorship": null
+     },
+     "salary": {
+      "min": 150000,
+      "max": 180000
+     },
+     "pay": {
+      "min": 150000,
+      "max": 180000,
+      "currency": "USD",
+      "period": "YEAR"
+     },
+     "logoDomain": null
+    }
+   ],
+   "step": "7d-anywhere",
+   "ids": [
+    "de"
+   ]
+  },
+  {
+   "name": "no title matches, so any title in your place",
+   "state": {
+    "titles": {
+     "Product Designer": true
+    },
+    "country": "US",
+    "region": "Washington",
+    "city": "",
+    "hidden": [],
+    "moreRules": {}
+   },
+   "jobs": [
+    {
+     "id": "eng",
+     "company": "Co eng",
+     "title": "Software Engineer",
+     "location": "Seattle",
+     "workplace": "Remote",
+     "foreign": false,
+     "country": "US",
+     "countries": [
+      "US"
+     ],
+     "places": [
+      {
+       "country": "US",
+       "region": "Washington",
+       "city": "Seattle"
+      }
+     ],
+     "posted": "2026-12-25T20:00:00.000Z",
+     "postedPrecision": "TIMESTAMP",
+     "url": "https://example.com/eng",
+     "signals": {
+      "yearsRequired": null,
+      "skills": [],
+      "sponsorship": null
+     },
+     "salary": {
+      "min": 150000,
+      "max": 180000
+     },
+     "pay": {
+      "min": 150000,
+      "max": 180000,
+      "currency": "USD",
+      "period": "YEAR"
+     },
+     "logoDomain": null
+    },
+    {
+     "id": "pm",
+     "company": "Co pm",
+     "title": "Product Manager",
+     "location": "Berlin",
+     "workplace": "Remote",
+     "foreign": false,
+     "country": "DE",
+     "countries": [
+      "DE"
+     ],
+     "places": [
+      {
+       "country": "DE",
+       "region": "Berlin",
+       "city": "Berlin"
+      }
+     ],
+     "posted": "2026-12-27T10:00:00.000Z",
+     "postedPrecision": "TIMESTAMP",
+     "url": "https://example.com/pm",
+     "signals": {
+      "yearsRequired": null,
+      "skills": [],
+      "sponsorship": null
+     },
+     "salary": {
+      "min": 150000,
+      "max": 180000
+     },
+     "pay": {
+      "min": 150000,
+      "max": 180000,
+      "currency": "USD",
+      "period": "YEAR"
+     },
+     "logoDomain": null
+    }
+   ],
+   "step": "7d-all-titles",
+   "ids": [
+    "eng"
+   ]
+  },
+  {
+   "name": "no title matches anywhere near, so any title anywhere",
+   "state": {
+    "titles": {
+     "Product Designer": true
+    },
+    "country": "US",
+    "region": "Washington",
+    "city": "",
+    "hidden": [],
+    "moreRules": {}
+   },
+   "jobs": [
+    {
+     "id": "pm",
+     "company": "Co pm",
+     "title": "Product Manager",
+     "location": "Berlin",
+     "workplace": "Remote",
+     "foreign": false,
+     "country": "DE",
+     "countries": [
+      "DE"
+     ],
+     "places": [
+      {
+       "country": "DE",
+       "region": "Berlin",
+       "city": "Berlin"
+      }
+     ],
+     "posted": "2026-12-27T10:00:00.000Z",
+     "postedPrecision": "TIMESTAMP",
+     "url": "https://example.com/pm",
+     "signals": {
+      "yearsRequired": null,
+      "skills": [],
+      "sponsorship": null
+     },
+     "salary": {
+      "min": 150000,
+      "max": 180000
+     },
+     "pay": {
+      "min": 150000,
+      "max": 180000,
+      "currency": "USD",
+      "period": "YEAR"
+     },
+     "logoDomain": null
+    },
+    {
+     "id": "eng",
+     "company": "Co eng",
+     "title": "Software Engineer",
+     "location": "New York",
+     "workplace": "Remote",
+     "foreign": false,
+     "country": "US",
+     "countries": [
+      "US"
+     ],
+     "places": [
+      {
+       "country": "US",
+       "region": "New York",
+       "city": "New York"
+      }
+     ],
+     "posted": "2026-12-27T03:00:00.000Z",
+     "postedPrecision": "TIMESTAMP",
+     "url": "https://example.com/eng",
+     "signals": {
+      "yearsRequired": null,
+      "skills": [],
+      "sponsorship": null
+     },
+     "salary": {
+      "min": 150000,
+      "max": 180000
+     },
+     "pay": {
+      "min": 150000,
+      "max": 180000,
+      "currency": "USD",
+      "period": "YEAR"
+     },
+     "logoDomain": null
+    }
+   ],
+   "step": "7d-all-titles-anywhere",
+   "ids": [
+    "pm",
+    "eng"
+   ]
+  },
+  {
+   "name": "nothing in 7 days",
+   "state": {
+    "titles": {
+     "Product Designer": true
+    },
+    "country": "US",
+    "region": "Washington",
+    "city": "",
+    "hidden": [],
+    "moreRules": {}
+   },
+   "jobs": [
+    {
+     "id": "ancient",
+     "company": "Co ancient",
+     "title": "Product Designer",
+     "location": "Seattle",
+     "workplace": "Remote",
+     "foreign": false,
+     "country": "US",
+     "countries": [
+      "US"
+     ],
+     "places": [
+      {
+       "country": "US",
+       "region": "Washington",
+       "city": "Seattle"
+      }
+     ],
+     "posted": "2026-12-19T04:00:00.000Z",
+     "postedPrecision": "TIMESTAMP",
+     "url": "https://example.com/ancient",
+     "signals": {
+      "yearsRequired": null,
+      "skills": [],
+      "sponsorship": null
+     },
+     "salary": {
+      "min": 150000,
+      "max": 180000
+     },
+     "pay": {
+      "min": 150000,
+      "max": 180000,
+      "currency": "USD",
+      "period": "YEAR"
+     },
+     "logoDomain": null
+    }
+   ],
+   "step": "7d",
+   "ids": []
+  },
+  {
+   "name": "hidden postings and deal-breakers never show at any step",
+   "state": {
+    "titles": {
+     "Product Designer": true
+    },
+    "country": "US",
+    "region": "Washington",
+    "city": "",
+    "hidden": [
+     "gone"
+    ],
+    "moreRules": {
+     "agency": true,
+     "nosalary": true,
+     "onsite": true
+    }
+   },
+   "jobs": [
+    {
+     "id": "gone",
+     "company": "Co gone",
+     "title": "Product Designer",
+     "location": "Seattle",
+     "workplace": "Remote",
+     "foreign": false,
+     "country": "US",
+     "countries": [
+      "US"
+     ],
+     "places": [
+      {
+       "country": "US",
+       "region": "Washington",
+       "city": "Seattle"
+      }
+     ],
+     "posted": "2026-12-27T11:00:00.000Z",
+     "postedPrecision": "TIMESTAMP",
+     "url": "https://example.com/gone",
+     "signals": {
+      "yearsRequired": null,
+      "skills": [],
+      "sponsorship": null
+     },
+     "salary": {
+      "min": 150000,
+      "max": 180000
+     },
+     "pay": {
+      "min": 150000,
+      "max": 180000,
+      "currency": "USD",
+      "period": "YEAR"
+     },
+     "logoDomain": null
+    },
+    {
+     "id": "agency",
+     "company": "Robert Half",
+     "title": "Product Designer",
+     "location": "Seattle",
+     "workplace": "Remote",
+     "foreign": false,
+     "country": "US",
+     "countries": [
+      "US"
+     ],
+     "places": [
+      {
+       "country": "US",
+       "region": "Washington",
+       "city": "Seattle"
+      }
+     ],
+     "posted": "2026-12-27T11:00:00.000Z",
+     "postedPrecision": "TIMESTAMP",
+     "url": "https://example.com/agency",
+     "signals": {
+      "yearsRequired": null,
+      "skills": [],
+      "sponsorship": null
+     },
+     "salary": {
+      "min": 150000,
+      "max": 180000
+     },
+     "pay": {
+      "min": 150000,
+      "max": 180000,
+      "currency": "USD",
+      "period": "YEAR"
+     },
+     "logoDomain": null
+    },
+    {
+     "id": "unpaid",
+     "company": "Co unpaid",
+     "title": "Product Designer",
+     "location": "Seattle",
+     "workplace": "Remote",
+     "foreign": false,
+     "country": "US",
+     "countries": [
+      "US"
+     ],
+     "places": [
+      {
+       "country": "US",
+       "region": "Washington",
+       "city": "Seattle"
+      }
+     ],
+     "posted": "2026-12-27T11:00:00.000Z",
+     "postedPrecision": "TIMESTAMP",
+     "url": "https://example.com/unpaid",
+     "signals": {
+      "yearsRequired": null,
+      "skills": [],
+      "sponsorship": null
+     },
+     "salary": null,
+     "pay": null,
+     "logoDomain": null
+    },
+    {
+     "id": "onsite",
+     "company": "Co onsite",
+     "title": "Product Designer",
+     "location": "Seattle",
+     "workplace": "On-site",
+     "foreign": false,
+     "country": "US",
+     "countries": [
+      "US"
+     ],
+     "places": [
+      {
+       "country": "US",
+       "region": "Washington",
+       "city": "Seattle"
+      }
+     ],
+     "posted": "2026-12-27T11:00:00.000Z",
+     "postedPrecision": "TIMESTAMP",
+     "url": "https://example.com/onsite",
+     "signals": {
+      "yearsRequired": null,
+      "skills": [],
+      "sponsorship": null
+     },
+     "salary": {
+      "min": 150000,
+      "max": 180000
+     },
+     "pay": {
+      "min": 150000,
+      "max": 180000,
+      "currency": "USD",
+      "period": "YEAR"
+     },
+     "logoDomain": null
+    },
+    {
+     "id": "ok",
+     "company": "Co ok",
+     "title": "Product Designer",
+     "location": "Seattle",
+     "workplace": "Remote",
+     "foreign": false,
+     "country": "US",
+     "countries": [
+      "US"
+     ],
+     "places": [
+      {
+       "country": "US",
+       "region": "Washington",
+       "city": "Seattle"
+      }
+     ],
+     "posted": "2026-12-27T10:00:00.000Z",
+     "postedPrecision": "TIMESTAMP",
+     "url": "https://example.com/ok",
+     "signals": {
+      "yearsRequired": null,
+      "skills": [],
+      "sponsorship": null
+     },
+     "salary": {
+      "min": 150000,
+      "max": 180000
+     },
+     "pay": {
+      "min": 150000,
+      "max": 180000,
+      "currency": "USD",
+      "period": "YEAR"
+     },
+     "logoDomain": null
+    },
+    {
+     "id": "eng",
+     "company": "Hays",
+     "title": "Software Engineer",
+     "location": "Berlin",
+     "workplace": "Remote",
+     "foreign": false,
+     "country": "DE",
+     "countries": [
+      "DE"
+     ],
+     "places": [
+      {
+       "country": "DE",
+       "region": "Berlin",
+       "city": "Berlin"
+      }
+     ],
+     "posted": "2026-12-27T11:00:00.000Z",
+     "postedPrecision": "TIMESTAMP",
+     "url": "https://example.com/eng",
+     "signals": {
+      "yearsRequired": null,
+      "skills": [],
+      "sponsorship": null
+     },
+     "salary": {
+      "min": 150000,
+      "max": 180000
+     },
+     "pay": {
+      "min": 150000,
+      "max": 180000,
+      "currency": "USD",
+      "period": "YEAR"
+     },
+     "logoDomain": null
+    }
+   ],
+   "step": "24h",
+   "ids": [
+    "ok"
+   ]
+  },
+  {
+   "name": "with no country the country and anywhere steps are skipped",
+   "state": {
+    "titles": {
+     "Product Designer": true
+    },
+    "country": "",
+    "region": "",
+    "city": "",
+    "hidden": [],
+    "moreRules": {}
+   },
+   "jobs": [
+    {
+     "id": "eng",
+     "company": "Co eng",
+     "title": "Software Engineer",
+     "location": "Berlin",
+     "workplace": "Remote",
+     "foreign": false,
+     "country": "DE",
+     "countries": [
+      "DE"
+     ],
+     "places": [
+      {
+       "country": "DE",
+       "region": "Berlin",
+       "city": "Berlin"
+      }
+     ],
+     "posted": "2026-12-27T09:00:00.000Z",
+     "postedPrecision": "TIMESTAMP",
+     "url": "https://example.com/eng",
+     "signals": {
+      "yearsRequired": null,
+      "skills": [],
+      "sponsorship": null
+     },
+     "salary": {
+      "min": 150000,
+      "max": 180000
+     },
+     "pay": {
+      "min": 150000,
+      "max": 180000,
+      "currency": "USD",
+      "period": "YEAR"
+     },
+     "logoDomain": null
+    },
+    {
+     "id": "old",
+     "company": "Co old",
+     "title": "Product Designer",
+     "location": "Seattle",
+     "workplace": "Remote",
+     "foreign": false,
+     "country": "US",
+     "countries": [
+      "US"
+     ],
+     "places": [
+      {
+       "country": "US",
+       "region": "Washington",
+       "city": "Seattle"
+      }
+     ],
+     "posted": "2026-12-15T00:00:00.000Z",
+     "postedPrecision": "TIMESTAMP",
+     "url": "https://example.com/old",
+     "signals": {
+      "yearsRequired": null,
+      "skills": [],
+      "sponsorship": null
+     },
+     "salary": {
+      "min": 150000,
+      "max": 180000
+     },
+     "pay": {
+      "min": 150000,
+      "max": 180000,
+      "currency": "USD",
+      "period": "YEAR"
+     },
+     "logoDomain": null
+    }
+   ],
+   "step": "7d-all-titles",
+   "ids": [
+    "eng"
+   ]
+  },
+  {
+   "name": "a city without a state still narrows to the country next",
+   "state": {
+    "titles": {
+     "Product Designer": true
+    },
+    "country": "US",
+    "region": "",
+    "city": "Seattle",
+    "hidden": [],
+    "moreRules": {}
+   },
+   "jobs": [
+    {
+     "id": "ny",
+     "company": "Co ny",
+     "title": "Product Designer",
+     "location": "New York",
+     "workplace": "Remote",
+     "foreign": false,
+     "country": "US",
+     "countries": [
+      "US"
+     ],
+     "places": [
+      {
+       "country": "US",
+       "region": "New York",
+       "city": "New York"
+      }
+     ],
+     "posted": "2026-12-26T16:00:00.000Z",
+     "postedPrecision": "TIMESTAMP",
+     "url": "https://example.com/ny",
+     "signals": {
+      "yearsRequired": null,
+      "skills": [],
+      "sponsorship": null
+     },
+     "salary": {
+      "min": 150000,
+      "max": 180000
+     },
+     "pay": {
+      "min": 150000,
+      "max": 180000,
+      "currency": "USD",
+      "period": "YEAR"
+     },
+     "logoDomain": null
+    }
+   ],
+   "step": "7d-country",
+   "ids": [
+    "ny"
+   ]
+  }
+ ]
+}

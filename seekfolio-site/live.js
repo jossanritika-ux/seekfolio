@@ -2,11 +2,10 @@
 // Nothing about the user is sent. Postings are treated as untrusted text and always escaped.
 // Contacts appear only when you ask, from Hunter (verified only). SeekFolio never submits applications.
 
-import { age } from "./bubbles.js";
-
 import { api } from "./api.js";
 import { SKILL_PATTERNS, builtInSkill, customSkillRe } from "./skill-patterns.js";
-import { placeOk, countryOptions, regionOptions, cityOptions, plainHostname } from "./job-fields.js";
+import { placeOk, countryOptions, regionOptions, cityOptions, plainHostname, age, isDesign, matchesTitle } from "./job-fields.js";
+import { recentIn } from "./today-ladder.js";
 import { passesDealBreakers, dealBreakersOn, dealBreakerLine } from "./deal-breakers.js";
 
 export const BOARDS = [
@@ -19,20 +18,7 @@ export const BOARDS = [
 
 export const DOMAINS = { Figma: "figma.com", Airbnb: "airbnb.com", Duolingo: "duolingo.com", Asana: "asana.com", Pinterest: "pinterest.com", Reddit: "reddit.com", Linear: "linear.app", Ramp: "ramp.com", Notion: "notion.so", Spotify: "spotify.com", Salesforce: "salesforce.com", Stripe: "stripe.com", Databricks: "databricks.com", Cloudflare: "cloudflare.com", Discord: "discord.com", Instacart: "instacart.com", Lyft: "lyft.com", Dropbox: "dropbox.com", GitLab: "gitlab.com", Coinbase: "coinbase.com", Anthropic: "anthropic.com", Datadog: "datadoghq.com", MongoDB: "mongodb.com", Expedia: "expediagroup.com" };
 
-const isDesign = (t) => /design/i.test(t) && !/engineer|instructional|learning design|recruiter|program manager|chip|silicon|asic|physical|mechanical|electrical/i.test(t);
-
-// Engineering and manager roles are loaded from the Workday sites only.
-const KIND = {
-  design: isDesign,
-  "Software Engineer": (t) => /software.*\b(engineer|developer)\b/i.test(t),
-  Manager: (t) => /\bmanager\b/i.test(t),
-};
-
-// Job titles from the fit rules decide what shows. None selected shows every job.
-export function matchesTitle(title, titles) {
-  const on = Object.keys(titles).filter((t) => titles[t]);
-  return !on.length || on.some((t) => (t !== "design" && KIND[t] ? KIND[t](title) : title.toLowerCase().includes(t.toLowerCase())));
-}
+export { matchesTitle };
 
 const money = (n) => "$" + Math.round(n / 1000) + "k";
 
@@ -441,19 +427,52 @@ export function createLive(h) {
     return L.jobs.filter((j) => matchesTitle(j.title, S.titles) && placeOk(j, S) && S.jobState[j.id] !== "hidden" && passesDealBreakers(j, S.moreRules))
       .sort((a, b) => new Date(b.posted) - new Date(a.posted)).slice(0, n);
   }
-  // Posted within the last `hours`, newest first. Hidden jobs, and jobs a deal-breaker hides, never show: the steps of
-  // the "Popping up now" row widen the titles and the place, never the deal-breakers.
-  // A date with no time only counts in windows of days, and not when it's dated today (no hour to show).
-  // `place`: "full" is your country, state and city; "country" drops the state and city; "any" is anywhere.
-  // `titles: false` drops your job titles.
-  function recent(hours, { place = "full", titles = true } = {}) {
+  // Posted within the last `hours`, newest first, from the loaded list (today-ladder.js has the rules).
+  const recent = (hours, opts) => recentIn(L.jobs, h.S(), hours, opts);
+
+  // Today asks the server for only what it shows (POST /api/jobs/today): its top matches and its "Popping up now"
+  // row. An API without that endpoint (404 or 405, or an answer in another shape) leaves `on` false, and Today
+  // works from the whole list, as it used to.
+  const T = { on: true, key: null, status: "idle", top: [], popping: null };
+  function wantToday(S) {
+    const { titles, country, region, city, hidden, rules } = searchBody(S), body = { titles, country, region, city, hidden, rules }, key = JSON.stringify(body);
+    if (key === T.key) return;
+    T.key = key; T.status = "loading";
+    setTimeout(() => fetchToday(body, key), 0);
+  }
+  async function fetchToday(body, key) {
+    try {
+      const d = await api.send("POST", "/api/jobs/today", body);
+      if (key !== T.key) return;
+      if (!Array.isArray(d?.top) || !Array.isArray(d?.popping?.items) || typeof d.popping.step !== "string") T.on = false;
+      else {
+        T.top = d.top; T.popping = d.popping; T.status = "ready";
+        for (const j of [...d.top, ...d.popping.items]) R.seen[j.id] = j;
+        L.at = d.fetchedAt ? new Date(d.fetchedAt) : null;
+      }
+    } catch (e) {
+      if (key !== T.key) return;
+      if (e.status === 404 || e.status === 405) T.on = false; else T.status = "error";
+    }
+    h.render();
+  }
+  // What was asked for stays on screen while a newer answer is on its way; a job hidden meanwhile goes at once.
+  const todayStatus = () => (T.status === "loading" && T.popping ? "ready" : T.status);
+  const shown = (list) => list.filter((j) => h.S().jobState[j.id] !== "hidden");
+  // Today's top matches: from the server when it can, else top() over the whole list.
+  function todayTop(n) {
+    if (!T.on) return top(n);
     const S = h.S();
-    const where = place === "any" ? () => true : place === "country" ? (j) => placeOk(j, { country: S.country }) : (j) => placeOk(j, S);
-    return L.jobs.filter((j) => {
-      const dateOnly = /^\d{4}-\d{2}-\d{2}$/.test(String(j.posted));
-      if (dateOnly && (hours <= 24 || age(j.posted) === "Today")) return false;
-      return Date.now() - new Date(j.posted) <= hours * 36e5 && (!titles || matchesTitle(j.title, S.titles)) && where(j) && S.jobState[j.id] !== "hidden" && passesDealBreakers(j, S.moreRules);
-    }).sort((a, b) => new Date(b.posted) - new Date(a.posted));
+    wantToday(S);
+    if (!T.on) return top(n);
+    const rows = shown(T.top).slice(0, n).map((j) => ({ j, summary: summary(fitFor(j, S, h.visaOn())) }));
+    return { rows, status: todayStatus(), at: L.at?.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) };
+  }
+  // The "Popping up now" row as the server picked it, { step, items, ready }, or null when Today uses the whole list.
+  function todayPopping() {
+    if (!T.on) return null;
+    wantToday(h.S());
+    return { step: T.popping?.step ?? "7d", items: shown(T.popping?.items ?? []), ready: todayStatus() === "ready" };
   }
   const loadState = () => L.status;
   // Countries among the loaded jobs, for the Country filter in the fit settings.
@@ -463,5 +482,5 @@ export function createLive(h) {
   const regions = (country) => regionOptions(placed(), country);
   const cities = (country, region) => cityOptions(placed(), country, region);
 
-  return { jobsView, detailView, actions, find, textFor, top, newest, recent, loadState, countries, regions, cities };
+  return { jobsView, detailView, actions, find, textFor, top, newest, recent, loadState, countries, regions, cities, todayTop, todayPopping };
 }

@@ -575,7 +575,6 @@ a.btn:hover { background: var(--surface-sunken); }
 @keyframes bubble-pop { from { opacity: 0; transform: scale(.6) translateY(12px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .bubble.pop { animation: none; } .bubble { transition: none; } }
 
-.bubble .bubble-age { flex: none; margin-left: 4px; font-size: 12px; font-weight: 500; white-space: nowrap; color: var(--text-secondary, #5c5c57); }
 
 .bubble-still { display: flex; flex-wrap: wrap; gap: 12px; padding: 8px 0; }
 .bubble-none { padding: 12px 0 0; }

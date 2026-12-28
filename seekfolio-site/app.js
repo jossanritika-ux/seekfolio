@@ -4,6 +4,7 @@ import { passesDealBreakers } from "./deal-breakers.js";
 import { logoImg } from "./logos.js";
 import { countryName, filterCountries } from "./job-fields.js";
 import { bubbles, togglePause, restoreRails } from "./bubbles.js";
+import { ladder, ladderText } from "./today-ladder.js";
 import { createAssistant } from "./assistant.js";
 import { createAccount } from "./account.js";
 import { api, DEV_EMAIL } from "./api.js";
@@ -279,24 +280,10 @@ const tone = (ini) => (ini.charCodeAt(0) * 31 + (ini.charCodeAt(1) || 0)) % 7;
 const ava = (p) => `<span class="ava tone-${tone(p.ini)}" aria-hidden="true">${esc(p.ini)}</span>`;
 
 /* ---------------- screens ---------------- */
-// The last 24 hours for your titles and place, then wider steps over the last 7 days, stopping at the first
-// that has postings. The heading says which step it is, and a note says what was dropped.
-const theCountry = (c) => { const n = countryName(c); return /^(United |Netherlands$|Philippines$|Bahamas$|Czech Republic$|Dominican Republic$|Gambia$|Maldives$)/.test(n) ? `the ${n}` : n; };
-function bubbleLadder() {
-  const W = 168, within = [S.city, S.region].filter((v) => String(v || "").trim()).join(", "), country = String(S.country || "").trim();
-  const steps = [
-    () => ({ items: live.recent(24), span: "last 24 hours" }),
-    () => ({ items: live.recent(W), span: "last 7 days" }),
-    () => country && within && { items: live.recent(W, { place: "country" }), span: `last 7 days · ${countryName(country)}`, note: `None in ${within} yet, so showing ${theCountry(country)}.` },
-    () => country && { items: live.recent(W, { place: "any" }), span: "last 7 days · all locations", note: `None in ${within ? `${within} or ` : ""}${theCountry(country)} yet, so showing all locations.` },
-    () => { const items = live.recent(W, { titles: false }); return { items: items.length ? items : live.recent(W, { titles: false, place: "any" }), span: "last 7 days · all new jobs", note: "Nothing new for your job titles, so showing all new postings." }; },
-  ];
-  for (const step of steps) { const s = step(); if (s && s.items.length) return s; }
-  return { items: [], span: "last 7 days" };
-}
+// The "Popping up now" row (today-ladder.js): the step the server picked, or the same steps over the whole list.
 function bubbleRow() {
-  const { items, span, note } = bubbleLadder();
-  return bubbles(items.slice(0, 24), { esc, mono, ready: live.loadState() === "ready", span, note });
+  const served = live.todayPopping(), { step, items } = served || ladder(live.recent, S), { span, note } = ladderText(step, S);
+  return bubbles(items.slice(0, 24), { esc, mono, ready: served ? served.ready : live.loadState() === "ready", span, note });
 }
 
 function today() {
@@ -320,7 +307,7 @@ function today() {
       <div class="t-heading-16">Did you apply to ${esc(co)}?</div><div class="t-body-14 muted">${esc(sub)}</div>
       <div class="row wrap-row" style="margin-top:16px">${btn("Yes, mark applied", { a: "markapplied", v: id, cls: "primary" })}${btn("Not yet", { a: "dismiss", v: id })}${btn("Not interested", { a: "dismiss", v: id, cls: "ghost" })}</div>
     </div></div>`); });
-  const top = live.top(5), news = top.rows;
+  const top = live.todayTop(5), news = top.rows;
   const n = prompts.length;
   return `<div class="wrap">${account.importBanner()}
     <div class="row between" style="align-items:flex-start"><div><h1 class="t-display-40">${real() ? "Good morning" : "Good morning, Ritika"}</h1>

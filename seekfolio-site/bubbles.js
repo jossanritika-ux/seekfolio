@@ -4,17 +4,8 @@ const still = matchMedia("(prefers-reduced-motion: reduce)");
 let paused = still.matches, popped = false, timer = null, last = 0, drag = null, dragged = false;
 const pos = [0, 0], set = [null, null], held = [0, 0];
 
-// Real posting time only. Some sites give a date with no time, so those show in days.
-export function age(posted, now = Date.now()) {
-  const dateOnly = /^\d{4}-\d{2}-\d{2}$/.test(String(posted));
-  const then = new Date(dateOnly ? `${posted}T00:00:00` : posted).getTime();
-  if (!posted || Number.isNaN(then)) return "";
-  const mins = Math.max(0, Math.floor((now - then) / 60000));
-  if (dateOnly) { const days = Math.floor(mins / 1440); return days ? `${days} day${days === 1 ? "" : "s"} ago` : "Today"; }
-  const say = (n, word) => `${n} ${word}${n === 1 ? "" : "s"} ago`;
-  if (mins < 60) return say(Math.max(1, mins), "minute");
-  return mins < 1440 ? say(Math.floor(mins / 60), "hour") : say(Math.floor(mins / 1440), "day");
-}
+// `age` moved to job-fields.js (no DOM there); still exported here for the code and tests that import it from this file.
+export { age } from "./job-fields.js";
 
 export function bubbles(items, { esc, mono, ready, span, note = "" }) {
   const head = (extra) => `<section class="bubbles" aria-label="Jobs from the ${esc(span)}"><div class="row between"><h2 class="t-heading-20">Popping up now <span class="t-body-14 muted">· ${esc(span)}</span></h2>${extra}</div>${note ? `<p class="bubble-note t-body-14 muted">${esc(note)}</p>` : ""}`;
@@ -24,7 +15,7 @@ export function bubbles(items, { esc, mono, ready, span, note = "" }) {
   const rows = split.map((r) => { let list = r; while (list.length < 8) list = list.concat(r); return list; });
   const pay = (s) => (s ? `$${Math.round(s.min / 1000)}k–$${Math.round(s.max / 1000)}k` : "");
   const bubble = (j, i, copy) => `<button class="bubble ${popped || copy ? "" : "pop"}" style="animation-delay:${i * 90}ms" data-a="liveopen" data-v="${esc(j.id)}" ${copy ? 'tabindex="-1" aria-hidden="true"' : ""}>
-    ${mono(j.company.slice(0, 2).toUpperCase(), j.company)}<span class="bubble-text"><b>${esc(j.title)}</b><span>${esc([j.company, pay(j.salary)].filter(Boolean).join(" · "))}</span></span>${age(j.posted) ? `<span class="bubble-age">${age(j.posted)}</span>` : ""}</button>`;
+    ${mono(j.company.slice(0, 2).toUpperCase(), j.company, j.logoDomain)}<span class="bubble-text"><b>${esc(j.title)}</b><span>${esc([j.company, pay(j.salary)].filter(Boolean).join(" · "))}</span></span></button>`;
   timer ||= setTimeout(() => { popped = true; }, 2000); // pop in once, not on every redraw
   return `${head(`<button class="btn ghost sm" data-a="bubblepause">${paused ? "Play" : "Pause"}</button>`)}
     ${rows.map((r, n) => `<div class="bubble-rail" data-rail="${n}">${r.map((j, i) => bubble(j, i * 2 + n, false)).join("")}${r.map((j, i) => bubble(j, i, true)).join("")}</div>`).join("")}</section>`;
