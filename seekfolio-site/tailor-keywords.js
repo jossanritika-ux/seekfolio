@@ -20,16 +20,41 @@ export function inLine(phrase, line) {
   return p.length > 0 && p.every((w) => l.has(w));
 }
 
-// The keywords split into the ones some line of the resume has and the ones none has, each list in score order.
+// A name that begins with a symbol (".NET") is matched on the line as written, symbol and all: words() makes a "." a space,
+// and the word left over would be an ordinary one ("net revenue" is not .NET). The boundaries are SkillVocabulary's on the
+// server, where "+ # ." count as letters, so ".NET" is not in "ASP.NET" either.
+const symbolLed = (name) => /^[^a-z0-9]/i.test(name);
+function symbolPattern(name) {
+  let re = "(?<![a-z0-9+#.])";
+  for (const ch of name) re += /[a-z0-9]/i.test(ch) ? ch : ch === " " || ch === "-" ? "[\\s-]+" : "\\" + ch;
+  return new RegExp(`${re}(?![a-z0-9+#]|\\.[a-z0-9])`, "i");
+}
+
+// A skill of the server's vocabulary (kind "skill") is in a line when its name or one of its aliases is, its words side by
+// side ("k8s" counts for Kubernetes); any other phrase as inLine says.
+export function hasKeyword(k, line) {
+  if (k.kind !== "skill") return inLine(k.phrase, line);
+  const l = words(line);
+  return [k.phrase, ...(k.aliases ?? [])].some((name) => {
+    if (symbolLed(name)) return symbolPattern(name).test(line);
+    const p = words(name);
+    return p.length > 0 && l.some((_, i) => p.every((w, j) => l[i + j] === w));
+  });
+}
+
+// Skills first, then phrases, each in score order (the server sends them so; an older answer may not).
+const skillsFirst = (keywords) => [...keywords].sort((a, b) => (a.kind === "skill" ? 0 : 1) - (b.kind === "skill" ? 0 : 1));
+
+// The keywords split into the ones some line of the resume has and the ones none has, skills first, each list in score order.
 export function groupKeywords(keywords, lines) {
   const found = [], missing = [];
-  for (const k of keywords) (lines.some((l) => inLine(k.phrase, l)) ? found : missing).push(k);
+  for (const k of skillsFirst(keywords)) (lines.some((l) => hasKeyword(k, l)) ? found : missing).push(k);
   return { found, missing, total: keywords.length };
 }
 export const keywordCountLine = (g) => `${g.found.length} of ${g.total} keyword${g.total === 1 ? "" : "s"} from this posting ${g.found.length === 1 ? "is" : "are"} in your resume.`;
 
 // What a line is worth to this posting: the sum of the scores of the keywords it has. The move-up suggestions rank on it.
-export const keywordScore = (keywords) => (line) => keywords.reduce((sum, k) => sum + (inLine(k.phrase, line) ? k.score : 0), 0);
+export const keywordScore = (keywords) => (line) => keywords.reduce((sum, k) => sum + (hasKeyword(k, line) ? k.score : 0), 0);
 
 // The missing keywords to ask about, at most `max` by score, leaving out any the skill questions already cover: the same
 // words as a skill name, or a phrase the skill patterns read as a skill the posting names.
@@ -58,7 +83,9 @@ export function createKeywords({ get, onReady = () => {} }) {
       if (!applies(job, own) || memo.has(job.id)) return;
       memo.set(job.id, { status: "loading" });
       Promise.resolve().then(() => get(`/api/jobs/${encodeURIComponent(job.id)}/keywords`, { quiet: true }))
-        .then((d) => memo.set(job.id, valid(d) ? { status: "ready", keywords: d.keywords.map(({ phrase, score, section }) => ({ phrase, score, section })) } : { status: "error" }),
+        .then((d) => memo.set(job.id, valid(d) ? { status: "ready", keywords: d.keywords.map(({ phrase, score, section, kind, aliases }) => ({
+          phrase, score, section, kind: kind === "skill" ? "skill" : "phrase",
+          aliases: Array.isArray(aliases) ? aliases.filter((a) => typeof a === "string") : [] })) } : { status: "error" }),
           () => memo.set(job.id, { status: "error" }))
         .then(() => onReady(job.id));
     },

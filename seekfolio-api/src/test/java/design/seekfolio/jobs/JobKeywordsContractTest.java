@@ -57,7 +57,7 @@ class JobKeywordsContractTest {
                 // A synthetic table: generic words are in most postings, specific phrases in few.
                 Map<String, Integer> df = new HashMap<>();
                 Map<String, Integer> known = Map.of("product analytics", 40, "sql", 900, "figma", 1500,
-                        "design system", 1100, "a b test", 600, "clear communication", 2500, "product design", 3000);
+                        "design system", 1100, "a b testing", 600, "clear communication", 2500, "product design", 3000);
                 terms.forEach(t -> df.put(t, known.getOrDefault(t, 200)));
                 return new Frequencies(8300, df);
             }
@@ -83,15 +83,17 @@ class JobKeywordsContractTest {
         assertThat(keywords.size()).isBetween(1, 20);
         double previous = 1.0;
         for (JsonNode k : keywords) {
-            assertThat(fields(k)).containsExactlyInAnyOrder("phrase", "score", "section");
+            assertThat(fields(k)).containsExactlyInAnyOrder("phrase", "score", "section", "kind", "aliases");
+            assertThat(k.get("kind").asText()).isIn("skill", "phrase");
+            assertThat(k.get("aliases").isArray()).isTrue();
             assertThat(k.get("section").asText()).isIn("required", "preferred", "other");
             assertThat(k.get("score").asDouble()).isBetween(0.0, previous);
             previous = k.get("score").asDouble();
         }
         assertThat(keywords.get(0).get("score").asDouble()).isEqualTo(1.0);
         List<String> phrases = keywords.findValuesAsText("phrase");
-        assertThat(phrases.get(0)).isEqualTo("product analytics");
-        assertThat(phrases).contains("sql", "figma", "cohort analysis")
+        assertThat(phrases.get(0)).isEqualTo("Product analytics");
+        assertThat(phrases).contains("SQL", "Figma", "Cohort analysis")
                 .noneMatch(p -> p.contains("northwind") || p.contains("insurance") || p.contains("equal"));
         System.out.println("synthetic keywords: " + result.getResponse().getContentAsString());
     }

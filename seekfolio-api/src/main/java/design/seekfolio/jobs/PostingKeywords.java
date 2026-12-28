@@ -13,7 +13,8 @@ import java.util.regex.Pattern;
 
 /**
  * The keywords of one posting, worked out from its own text without any model or outside service:
- * the sections that say what the job asks for, RAKE-style phrases of one to three words from them, and
+ * the sections that say what the job asks for, the skills and tools of a curated vocabulary
+ * ({@link SkillVocabulary}) they name, a few RAKE-style noun phrases of one to three words, and
  * a TF-IDF rank against the open postings (the document frequencies come from the caller, see
  * {@link KeywordService}). Pure: no store, no clock, so every step is tested on synthetic text.
  *
@@ -28,12 +29,27 @@ final class PostingKeywords {
     static final String OTHER = "other";
     private static final String DROP = "drop";
 
-    /** A phrase found in the kept text. {@code term} is what the document frequency is counted on. */
-    record Candidate(String phrase, String key, String term, String section, double weight, boolean skill) {
+    static final String SKILL = "skill";
+    static final String PHRASE = "phrase";
+
+    /**
+     * A skill of the vocabulary or a phrase found in the kept text. {@code term} is what the document
+     * frequency is counted on; {@code aliases} are a skill's other names.
+     */
+    record Candidate(String phrase, String key, String term, String section, double weight, boolean skill,
+            List<String> aliases) {
+
+        Candidate(String phrase, String key, String term, String section, double weight, boolean skill) {
+            this(phrase, key, term, section, weight, skill, List.of());
+        }
     }
 
-    /** One ranked keyword, as the endpoint sends it. */
-    record Keyword(String phrase, double score, String section) {
+    /**
+     * One ranked keyword, as the endpoint sends it. {@code kind} is {@code skill} (a name of the
+     * vocabulary, shown as written there) or {@code phrase}; {@code aliases} are a skill's other names,
+     * which the browser matches against the resume too (empty for a phrase).
+     */
+    record Keyword(String phrase, double score, String section, String kind, List<String> aliases) {
     }
 
     /** A line of the posting that was kept, with the kind of section it is in. */
@@ -153,7 +169,8 @@ final class PostingKeywords {
             "please", "salary", "benefit", "remote", "hybrid", "onsite", "office", "full", "part", "contract",
             "partner", "closely", "ensure", "drive", "driving", "deliver", "delivering", "support", "supporting",
             "responsible", "key", "various", "variety", "range", "wide", "multiple", "other", "etc", "well",
-            "share", "result", "effectively", "effective", "independently", "excited", "eager", "motivated", "detail", "oriented");
+            "share", "result", "effectively", "effective", "independently", "excited", "eager", "motivated", "detail", "oriented",
+            "engineer", "engineering", "background");
 
     /** Place words that are not in a posting's own location but are in many postings. */
     private static final Set<String> PLACES = Set.of(
@@ -165,31 +182,6 @@ final class PostingKeywords {
     private static final Pattern FRAGMENT_BREAK = Pattern.compile("[,;:!?()\\[\\]{}\"“”|•·–—/]|\\.(?=\\s|$)|\\s-\\s");
     private static final Pattern NOT_WORD = Pattern.compile("[^a-z0-9+#]+");
     private static final Pattern APOSTROPHE = Pattern.compile("['’]");
-
-    /**
-     * The skill table of {@link JobSignals} (the posting's {@code signals}), as keywords: the phrase the
-     * page shows and matches, and the text the document frequency is counted on. In {@link JobSignals}
-     * order; a posting that names one always gets it as a candidate.
-     */
-    private static final Map<String, String[]> SKILL_TERMS = skillTerms();
-
-    private static Map<String, String[]> skillTerms() {
-        Map<String, String[]> m = new LinkedHashMap<>();
-        m.put("Figma", new String[] {"figma", "figma"});
-        m.put("Interaction design", new String[] {"interaction design", "interaction design"});
-        m.put("Prototyping", new String[] {"prototyping", "prototyp"});
-        m.put("Design systems", new String[] {"design systems", "design system"});
-        m.put("Accessibility (WCAG)", new String[] {"accessibility", "accessibility"});
-        m.put("Usability testing", new String[] {"usability testing", "usability"});
-        m.put("User research", new String[] {"user research", "user research"});
-        m.put("Wireframing", new String[] {"wireframing", "wirefram"});
-        m.put("Visual design", new String[] {"visual design", "visual design"});
-        m.put("Cross-functional collaboration", new String[] {"cross-functional", "cross functional"});
-        m.put("A/B testing", new String[] {"a/b testing", "a b test"});
-        m.put("SQL", new String[] {"sql", "sql"});
-        m.put("B2B SaaS", new String[] {"b2b saas", "saas"});
-        return Collections.unmodifiableMap(m);
-    }
 
     /** Words of a text in the normal form (see the class comment), plurals taken off. */
     static List<String> words(String text) {
@@ -262,63 +254,102 @@ final class PostingKeywords {
         return out;
     }
 
+    /** How often a phrase or skill occurs in the kept text, and where. */
+    private static final class Tally {
+        double weight;
+        int rank;
+        int count;
+        boolean listed;
+        SkillVocabulary.Variant variant;
+
+        void add(String section, boolean bullet) {
+            weight += boost(section);
+            rank = Math.max(rank, rank(section));
+            count++;
+            listed |= bullet && !section.equals(OTHER);
+        }
+
+        String section() {
+            return rank == 3 ? REQUIRED : rank == 2 ? PREFERRED : OTHER;
+        }
+    }
+
+    /** A bulleted or numbered line. */
+    private static final Pattern BULLET = Pattern.compile("^(?:[-*•·▪◦‣]|\\d{1,2}[.)])\\s*");
+
     /**
-     * Up to {@code max} candidate phrases of the posting, the known skills it names first and then the
-     * rest by weight. A phrase's weight is how often it occurs in the kept text, each occurrence counted
-     * at its section's boost.
+     * Up to {@code max} candidates of the posting: the skills of {@link SkillVocabulary} it names, by
+     * weight, then at most {@link #PHRASE_CANDIDATES} other phrases that pass {@link #nounPhrase}, by
+     * weight. A weight is how often the skill or phrase occurs in the kept text, each occurrence counted at
+     * its section's boost. A skill's words are not part of any phrase (the skill splits the phrase), and a
+     * skill is left out when the company's name is in it.
      */
     static List<Candidate> candidates(String text, String company, String location, int max) {
         List<Line> lines = keptLines(text);
         Set<String> excluded = excludedWords(company, location);
-        Map<String, double[]> weight = new LinkedHashMap<>(); // key -> {weight, best section rank}
+        Set<String> companyWords = excludedWords(company, null);
+        companyWords.removeAll(PLACES);
+        SkillVocabulary vocabulary = SkillVocabulary.standard();
+        StringBuilder all = new StringBuilder();
+        lines.forEach(l -> all.append(l.text()).append('\n'));
+        List<SkillVocabulary.Skill> present = vocabulary.present(all.toString());
+        Map<SkillVocabulary.Skill, Tally> skillTally = new LinkedHashMap<>();
+        Map<String, Tally> phraseTally = new LinkedHashMap<>();
         for (Line line : lines) {
-            for (String fragment : FRAGMENT_BREAK.split(line.text())) {
+            boolean bullet = BULLET.matcher(line.text()).find();
+            StringBuilder masked = new StringBuilder(line.text());
+            for (SkillVocabulary.Hit hit : vocabulary.find(line.text(), present)) {
+                // A skill splits a phrase the way punctuation does.
+                for (int i = hit.start(); i < hit.end(); i++) {
+                    masked.setCharAt(i, i == hit.start() ? '|' : ' ');
+                }
+                Tally t = skillTally.computeIfAbsent(hit.skill(), s -> new Tally());
+                t.add(line.section(), bullet);
+                if (t.variant == null) {
+                    t.variant = hit.variant();
+                }
+            }
+            for (String fragment : FRAGMENT_BREAK.split(masked)) {
                 List<String> run = new ArrayList<>();
                 for (String w : words(fragment)) {
                     // The company's name and places split a phrase the way a stopword does.
                     if (breaks(w) || excluded.contains(w)) {
-                        emit(run, line.section(), weight);
+                        emit(run, line.section(), bullet, phraseTally);
                         run = new ArrayList<>();
                     } else {
                         run.add(w);
                     }
                 }
-                emit(run, line.section(), weight);
+                emit(run, line.section(), bullet, phraseTally);
             }
         }
         List<Candidate> skills = new ArrayList<>();
-        StringBuilder kept = new StringBuilder();
-        lines.forEach(l -> kept.append(l.text()).append('\n'));
-        for (String name : JobSignals.of(kept.toString()).skills()) {
-            String[] terms = SKILL_TERMS.get(name);
-            String key = normalise(terms[0]);
-            if (words(terms[0]).stream().anyMatch(excluded::contains)) {
-                continue;
+        List<List<String>> skillWords = new ArrayList<>();
+        skillTally.forEach((skill, t) -> {
+            List<String> names = new ArrayList<>(skill.aliases());
+            names.add(skill.name());
+            if (names.stream().flatMap(n -> words(n).stream()).anyMatch(companyWords::contains)) {
+                return;
             }
-            String section = OTHER;
-            int count = 0;
-            for (Line line : lines) {
-                if (JobSignals.of(line.text()).skills().contains(name)) {
-                    count++;
-                    section = rank(line.section()) > rank(section) ? line.section() : section;
-                }
-            }
-            double[] found = weight.remove(key);
-            double w = Math.max(found == null ? 0 : found[0], Math.max(1, count) * boost(section));
-            skills.add(new Candidate(terms[0], key, terms[1], section, w, true));
-        }
+            names.forEach(n -> skillWords.add(words(n)));
+            skills.add(new Candidate(skill.name(), normalise(skill.name()), t.variant.term(), t.section(), t.weight, true,
+                    skill.aliases()));
+        });
+        skills.sort(Comparator.comparingDouble((Candidate c) -> -c.weight()).thenComparing(Candidate::key));
         List<Candidate> rest = new ArrayList<>();
-        // A piece of a known skill ("testing" of "a/b testing") is that skill, already a candidate.
-        List<List<String>> skillWords = skills.stream().map(c -> List.of(c.key().split(" "))).toList();
-        weight.keySet().removeIf(key -> skillWords.stream()
-                .anyMatch(w -> Collections.indexOfSubList(w, List.of(key.split(" "))) >= 0));
-        weight.forEach((key, v) -> rest.add(new Candidate(key, key, key, v[1] == 3 ? REQUIRED : v[1] == 2 ? PREFERRED : OTHER,
-                v[0], false)));
+        phraseTally.forEach((key, t) -> {
+            List<String> w = List.of(key.split(" "));
+            // A piece of a known skill ("testing" of "a/b testing") is that skill, already a candidate.
+            boolean inSkill = skillWords.stream().anyMatch(s -> Collections.indexOfSubList(s, w) >= 0);
+            if (!inSkill && (t.count >= 2 || t.listed) && nounPhrase(w)) {
+                rest.add(new Candidate(key, key, key, t.section(), t.weight, false));
+            }
+        });
         // Longer phrases first among equals: a multi-word phrase says more than any one of its words.
         rest.sort(Comparator.comparingDouble((Candidate c) -> -c.weight() * (1 + 0.5 * (c.key().split(" ").length - 1)))
                 .thenComparing(Candidate::key));
         List<Candidate> out = new ArrayList<>(skills.subList(0, Math.min(skills.size(), max)));
-        for (Candidate c : rest) {
+        for (Candidate c : rest.subList(0, Math.min(rest.size(), PHRASE_CANDIDATES))) {
             if (out.size() >= max) {
                 break;
             }
@@ -327,26 +358,100 @@ final class PostingKeywords {
         return out;
     }
 
+    // ---- the noun-phrase filter --------------------------------------------------------------
+
+    /** Phrases outside the vocabulary whose document frequency is looked up, at most. */
+    static final int PHRASE_CANDIDATES = 15;
+
+    /** Phrases outside the vocabulary returned, at most, always after every skill. */
+    static final int MAX_PHRASES = 5;
+
+    /** Verbs a job ad starts its sentences with. A phrase may not start or end with one, in any form. */
+    private static final Set<String> VERBS = Set.of(
+            "deploy", "train", "build", "develop", "design", "drive", "lead", "work", "ensure", "deliver", "support", "create",
+            "manage", "own", "write", "run", "ship", "collaborate", "partner", "define", "implement", "maintain",
+            "improve", "scale", "solve", "apply", "translate", "communicate", "mentor", "influence", "shape",
+            "establish", "analyze", "analyse", "evaluate", "identify", "enable", "optimize", "optimise", "integrate",
+            "operate", "architect", "execute", "launch", "grow", "conduct", "contribute", "champion", "foster",
+            "leverage", "provide", "oversee", "coordinate", "review", "craft", "empower", "iterate", "investigate",
+            "explore", "understand", "learn", "tackle", "bring", "take", "play", "serve", "set", "act", "seek",
+            "thrive", "operating", "capable", "focus", "turn", "go", "keep", "find", "think", "move", "lift", "align",
+            "advocate", "prioritize", "prioritise", "spend", "join", "hire", "engage", "enjoy", "excel", "succeed",
+            "become", "stay", "achieve", "accelerate", "transform", "address", "handle", "process", "measure",
+            "monitor", "test", "debug", "fix", "troubleshoot", "automate", "streamline", "facilitate", "present",
+            "report", "document", "plan", "research");
+
+    /** Adjectives a fragment of a sentence starts or ends with ("complex tactical defense", "safe system capable"). */
+    private static final Set<String> ADJECTIVES = Set.of(
+            "complex", "safe", "critical", "large", "small", "big", "modern", "novel", "advanced", "diverse",
+            "dynamic", "rapid", "quick", "hard", "difficult", "challenging", "interesting", "meaningful", "real",
+            "actual", "early", "late", "next", "future", "current", "existing", "internal", "external", "entire",
+            "whole", "unique", "major", "significant", "top", "core", "primary", "main", "robust", "reliable",
+            "secure", "efficient", "innovative", "creative", "technical", "tactical", "strategic", "specialized",
+            "specialised", "cutting", "leading", "emerging", "growing", "scalable", "able", "capable", "important",
+            "necessary", "complete", "simple", "easy", "free", "open", "fresh", "true", "first", "last", "certain",
+            "specific", "general", "common", "daily", "weekly", "annual", "ready", "available", "possible", "likely",
+            "mission", "end", "low", "deep", "wide", "broad", "long", "short", "better", "extensive");
+
+    private static final Pattern ADJECTIVE_ENDING = Pattern.compile(".*(?:able|ible|ive|ous|ful|al|ly)$");
+
+    /**
+     * Whether a phrase outside the vocabulary reads as a noun phrase: two or three words, the first not a
+     * verb, an adjective or a past participle ("specialized"), the last not a verb, an adjective or a word
+     * ending in -able/-ible/-ive/-ous/-ful/-al/-ly.
+     *
+     * <p>One word is never enough. A single noun the vocabulary does not have is a generic one ("agent",
+     * "page", "communication"): on its own it says nothing about this posting, and the skill it came from
+     * ("LLM agents") or the phrase it came from ("pricing page") is a keyword already.
+     */
+    static boolean nounPhrase(List<String> words) {
+        if (words.size() < 2 || words.size() > 3) {
+            return false;
+        }
+        String first = words.get(0);
+        String last = words.get(words.size() - 1);
+        if (isVerb(first) || ADJECTIVES.contains(first) || (first.length() > 4 && first.endsWith("ed"))) {
+            return false;
+        }
+        return !isVerb(last) && !ADJECTIVES.contains(last) && !ADJECTIVE_ENDING.matcher(last).matches();
+    }
+
+    /** A verb of {@link #VERBS} as written or with -ing or -ed ("building", "created", "running"). */
+    private static boolean isVerb(String w) {
+        if (VERBS.contains(w)) {
+            return true;
+        }
+        for (String end : new String[] {"ing", "ed"}) {
+            if (w.endsWith(end) && w.length() > end.length() + 1) {
+                String base = w.substring(0, w.length() - end.length());
+                String undoubled = base.length() > 2 && base.charAt(base.length() - 1) == base.charAt(base.length() - 2)
+                        ? base.substring(0, base.length() - 1) : base;
+                if (VERBS.contains(base) || VERBS.contains(base + "e") || VERBS.contains(undoubled)) {
+                    return true;
+                }
+            }
+        }
+        return w.endsWith("d") && VERBS.contains(w.substring(0, w.length() - 1));
+    }
+
     /** A run of up to three words is one phrase; a longer one gives its two- and three-word pieces. */
-    private static void emit(List<String> run, String section, Map<String, double[]> weight) {
+    private static void emit(List<String> run, String section, boolean bullet, Map<String, Tally> weight) {
         if (run.isEmpty()) {
             return;
         }
         if (run.size() <= 3) {
-            add(String.join(" ", run), section, weight);
+            add(String.join(" ", run), section, bullet, weight);
             return;
         }
         for (int n = 2; n <= 3; n++) {
             for (int i = 0; i + n <= run.size(); i++) {
-                add(String.join(" ", run.subList(i, i + n)), section, weight);
+                add(String.join(" ", run.subList(i, i + n)), section, bullet, weight);
             }
         }
     }
 
-    private static void add(String key, String section, Map<String, double[]> weight) {
-        double[] v = weight.computeIfAbsent(key, k -> new double[] {0, 0});
-        v[0] += boost(section);
-        v[1] = Math.max(v[1], rank(section));
+    private static void add(String key, String section, boolean bullet, Map<String, Tally> tally) {
+        tally.computeIfAbsent(key, k -> new Tally()).add(section, bullet);
     }
 
     // ---- ranking -----------------------------------------------------------------------------
@@ -357,9 +462,11 @@ final class PostingKeywords {
     }
 
     /**
-     * The top {@code top} candidates by weight times idf, scores divided by the best one (so 1.0 is the
-     * top keyword). A phrase inside a longer kept phrase whose score is close (within 25%) or higher is
-     * dropped in favour of the longer one. A candidate with no document frequency counts as {@code df 0}.
+     * The top {@code top} candidates by weight times idf: every skill first, then at most
+     * {@link #MAX_PHRASES} phrases. Scores are divided by the best skill's (by the best phrase's when
+     * there is no skill), so 1.0 is the top keyword, and a phrase never scores above the last skill. A
+     * phrase inside a longer kept phrase whose score is close (within 25%) or higher is dropped in favour
+     * of the longer one. A candidate with no document frequency counts as {@code df 0}.
      */
     static List<Keyword> rank(List<Candidate> candidates, Map<String, Integer> df, int open, int top) {
         record Scored(Candidate c, double raw, List<String> words) {
@@ -370,18 +477,30 @@ final class PostingKeywords {
             scored.add(new Scored(c, c.weight() * idf(Math.max(open, d), d), List.of(c.key().split(" "))));
         }
         scored.sort(Comparator.comparingDouble((Scored s) -> -s.raw()).thenComparing(s -> s.c().key()));
-        List<Scored> kept = new ArrayList<>();
+        List<Scored> skills = new ArrayList<>();
+        List<Scored> phrases = new ArrayList<>();
         for (Scored s : scored) {
-            boolean inLonger = scored.stream().anyMatch(o -> o.words().size() > s.words().size()
+            if (s.c().skill()) {
+                skills.add(s);
+                continue;
+            }
+            boolean inLonger = scored.stream().anyMatch(o -> !o.c().skill() && o.words().size() > s.words().size()
                     && Collections.indexOfSubList(o.words(), s.words()) >= 0 && s.raw() <= o.raw() * 1.25);
             if (!inLonger) {
-                kept.add(s);
+                phrases.add(s);
             }
         }
         List<Keyword> out = new ArrayList<>();
-        double best = kept.isEmpty() ? 1 : kept.get(0).raw();
-        for (Scored s : kept.subList(0, Math.min(top, kept.size()))) {
-            out.add(new Keyword(s.c().phrase(), Math.round(s.raw() / best * 1000) / 1000.0, s.c().section()));
+        double best = !skills.isEmpty() ? skills.get(0).raw() : phrases.isEmpty() ? 1 : phrases.get(0).raw();
+        double ceiling = 1.0;
+        for (Scored s : skills.subList(0, Math.min(top, skills.size()))) {
+            ceiling = Math.round(s.raw() / best * 1000) / 1000.0;
+            out.add(new Keyword(s.c().phrase(), ceiling, s.c().section(), SKILL, s.c().aliases()));
+        }
+        int room = Math.min(MAX_PHRASES, top - out.size());
+        for (Scored s : phrases.subList(0, Math.max(0, Math.min(room, phrases.size())))) {
+            double score = Math.min(ceiling, Math.round(s.raw() / best * 1000) / 1000.0);
+            out.add(new Keyword(s.c().phrase(), score, s.c().section(), PHRASE, List.of()));
         }
         return out;
     }

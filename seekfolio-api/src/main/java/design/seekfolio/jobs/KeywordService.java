@@ -31,7 +31,19 @@ public class KeywordService {
     public record Result(List<PostingKeywords.Keyword> keywords, int openPostings) {
     }
 
-    private record ResultKey(String id, int textHash) {
+    /**
+     * The version of the answers in the result cache, part of its key: raised whenever {@link PostingKeywords}
+     * ranks differently, so an answer worked out by an older rule is never served. 2: skills of the
+     * vocabulary first, a few noun phrases after, {@code kind} and {@code aliases}.
+     */
+    static final int RESULT_VERSION = 2;
+
+    record ResultKey(int version, String id, int textHash) {
+    }
+
+    /** The result-cache key of one posting's answer. */
+    static ResultKey resultKey(String id, PostingKeywordStore.Posting posting) {
+        return new ResultKey(RESULT_VERSION, id, Objects.hash(posting.text(), posting.company(), posting.location()));
     }
 
     private final PostingKeywordStore store;
@@ -56,7 +68,7 @@ public class KeywordService {
             return Optional.empty();
         }
         PostingKeywordStore.Posting posting = found.get();
-        ResultKey key = new ResultKey(id, Objects.hash(posting.text(), posting.company(), posting.location()));
+        ResultKey key = resultKey(id, posting);
         Result kept = results.get(key);
         if (kept != null) {
             return Optional.of(kept);

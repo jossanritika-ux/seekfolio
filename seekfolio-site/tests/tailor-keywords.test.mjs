@@ -2,7 +2,7 @@
 // Run with: node --test seekfolio-site/tests/tailor-keywords.test.mjs
 import test from "node:test";
 import assert from "node:assert/strict";
-import { words, inLine, groupKeywords, keywordCountLine, keywordScore, keywordAsks, createKeywords } from "../tailor-keywords.js";
+import { words, inLine, hasKeyword, groupKeywords, keywordCountLine, keywordScore, keywordAsks, createKeywords } from "../tailor-keywords.js";
 import { moveUps, moveUpsBy, isHeading } from "../tailor-lines.js";
 import { tailorSkillsIn } from "../skill-patterns.js";
 import { createApi } from "../api.js";
@@ -78,6 +78,85 @@ test("move-ups rank lines by their keyword scores, within a section, disjoint, n
     assert.ok(line > 6 && to > 6 && line < 13 && to < 13 && !isHeading(RESUME[line]));
     assert.ok(keywordScore(KEYWORDS)(RESUME[to]) > keywordScore(KEYWORDS)(RESUME[line]));
   }
+});
+
+// A synthetic answer of the vocabulary-first server: skills with their aliases, then a few phrases.
+const SKILLED = [
+  { phrase: "edge hardware", score: 0.4, section: "required", kind: "phrase", aliases: [] },
+  { phrase: "Kubernetes", score: 1, section: "required", kind: "skill", aliases: ["k8s"] },
+  { phrase: "agent", score: 0.4, section: "preferred", kind: "phrase", aliases: [] },
+  { phrase: "Amazon Web Services", score: 0.8, section: "required", kind: "skill", aliases: ["AWS"] },
+  { phrase: "C++", score: 0.7, section: "required", kind: "skill", aliases: ["cpp"] },
+  { phrase: "Node.js", score: 0.6, section: "other", kind: "skill", aliases: ["NodeJS"] },
+];
+
+test("a skill matches the resume by its name or an alias, words side by side", () => {
+  const [, k8s, , aws, cpp, node] = SKILLED;
+  assert.ok(hasKeyword(k8s, "Ran 40 services on k8s"), "alias");
+  assert.ok(hasKeyword(k8s, "Kubernetes operators"));
+  assert.ok(hasKeyword(aws, "Moved billing to AWS"), "alias of a three-word name");
+  assert.ok(!hasKeyword(aws, "Amazon seller tools and web services"), "the words apart are not the name");
+  assert.ok(hasKeyword(cpp, "C++ and Rust"));
+  assert.ok(!hasKeyword(cpp, "C and Rust"));
+  assert.ok(hasKeyword(node, "APIs in Node.js"));
+  assert.ok(hasKeyword(node, "nodejs services"));
+  assert.ok(hasKeyword(SKILLED[0], "Bring-up of edge-hardware boards"), "a phrase still matches like inLine");
+  assert.ok(!hasKeyword({ phrase: "Kubernetes", kind: "phrase" }, "k8s"), "a phrase has no aliases");
+});
+
+test("a skill whose name starts with a symbol needs that symbol in the line, not the bare word", () => {
+  const dotnet = { phrase: ".NET", score: 1, kind: "skill", aliases: ["dotnet"] };
+  const aspnet = { phrase: "ASP.NET", score: 1, kind: "skill", aliases: [] };
+  const core = { phrase: ".NET Core", score: 1, kind: "skill", aliases: [] };
+  assert.ok(!hasKeyword(dotnet, "Net revenue growth"), "a bare net is not .NET");
+  assert.ok(!hasKeyword(dotnet, "Grew net revenue 30% and net margin"), "nor anywhere else in the line");
+  assert.ok(hasKeyword(dotnet, "Built services in .NET"));
+  assert.ok(hasKeyword(dotnet, "Rewrote the billing API in .net 8"));
+  assert.ok(hasKeyword(dotnet, "dotnet and C#"), "the alias is an ordinary word match");
+  assert.ok(!hasKeyword(dotnet, "Shipped on ASP.NET"), ".NET is not inside a longer name");
+  assert.ok(hasKeyword(aspnet, "Shipped on ASP.NET"));
+  assert.ok(hasKeyword(core, "Ported to .NET Core"));
+  assert.ok(!hasKeyword(core, "Net core services"));
+});
+
+test("a skill whose name ends with a symbol is not matched by its letters alone", () => {
+  const cpp = { phrase: "C++", score: 1, kind: "skill", aliases: ["cpp"] };
+  const csharp = { phrase: "C#", score: 1, kind: "skill", aliases: [] };
+  const node = { phrase: "Node.js", score: 1, kind: "skill", aliases: ["NodeJS"] };
+  const cicd = { phrase: "CI/CD", score: 1, kind: "skill", aliases: ["continuous integration"] };
+  const objc = { phrase: "Objective-C", score: 1, kind: "skill", aliases: [] };
+  assert.ok(!hasKeyword(cpp, "Graded C in the course"), "C alone is not C++");
+  assert.ok(hasKeyword(cpp, "Wrote C++ for five years"));
+  assert.ok(hasKeyword(cpp, "cpp and rust"));
+  assert.ok(!hasKeyword(csharp, "Section C of the report"));
+  assert.ok(hasKeyword(csharp, "C# and F# services"));
+  assert.ok(!hasKeyword(node, "node tooling"), "node alone is not Node.js");
+  assert.ok(hasKeyword(node, "APIs in Node.js"), "node.js is");
+  assert.ok(hasKeyword(node, "nodejs workers"), "and so is nodejs, by the alias");
+  assert.ok(!hasKeyword(cicd, "A cd of the ci results"), "one half is not CI/CD");
+  assert.ok(hasKeyword(cicd, "Owned CI/CD for the team"));
+  assert.ok(hasKeyword(cicd, "Owned CI / CD for the team"));
+  assert.ok(!hasKeyword(objc, "The objective was growth"));
+  assert.ok(hasKeyword(objc, "Objective-C and Swift"));
+});
+
+test("skills are shown before phrases, found and missing alike, and score by their aliases too", () => {
+  const g = groupKeywords(SKILLED, ["Kubernetes (k8s) on AWS", "Edge hardware bring-up"]);
+  assert.deepEqual(g.found.map((k) => k.phrase), ["Kubernetes", "Amazon Web Services", "edge hardware"]);
+  assert.deepEqual(g.missing.map((k) => k.phrase), ["C++", "Node.js", "agent"]);
+  assert.equal(keywordScore(SKILLED)("Shipped on AWS with cpp"), 0.8 + 0.7);
+});
+
+test("the kind and aliases of an answer are kept, and a missing or odd one is a plain phrase", async () => {
+  const answer = [{ phrase: "Kubernetes", score: 1, section: "required", kind: "skill", aliases: ["k8s", 3] },
+    { phrase: "growth surface", score: 0.5, section: "required" }];
+  const kw = createKeywords({ get: async () => ({ keywords: answer, openPostings: 10 }) });
+  kw.load(job, RESUME);
+  await settle(); await settle();
+  assert.deepEqual(kw.peek(job, RESUME), [
+    { phrase: "Kubernetes", score: 1, section: "required", kind: "skill", aliases: ["k8s"] },
+    { phrase: "growth surface", score: 0.5, section: "required", kind: "phrase", aliases: [] },
+  ]);
 });
 
 // A fetch that records every call and answers from a table.

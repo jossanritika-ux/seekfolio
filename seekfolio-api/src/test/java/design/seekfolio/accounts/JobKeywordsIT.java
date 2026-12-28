@@ -67,9 +67,10 @@ class JobKeywordsIT extends AccountsIntegrationTest {
         JsonNode tree = JSON.readTree(body);
         assertThat(tree.get("openPostings").asInt()).isEqualTo(3);
         List<String> phrases = tree.get("keywords").findValuesAsText("phrase");
-        assertThat(phrases).contains("product analytics", "clear communication", "growth surface")
+        assertThat(phrases).contains("Product analytics", "clear communication", "growth surface")
                 .noneMatch(p -> p.contains("insurance") || p.contains("northwind") || p.contains("seattle"));
-        assertThat(phrases.indexOf("clear communication")).isGreaterThan(phrases.indexOf("product analytics"));
+        assertThat(phrases.indexOf("clear communication")).isGreaterThan(phrases.indexOf("Product analytics"));
+        assertThat(tree.get("keywords").get(0).get("kind").asText()).isEqualTo("skill");
     }
 
     @Test
