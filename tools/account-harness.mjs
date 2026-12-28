@@ -15,8 +15,8 @@ export const JOBS = [
 export const server = { handle: null };
 export const calls = [], nav = [], blobs = [], downloads = [];
 
-export function openApp({ legacy = null } = {}) {
-  const dom = new JSDOM(`<!doctype html><html><body><div id="app"></div></body></html>`, { url: "http://localhost:8080/", pretendToBeVisual: true });
+export function openApp({ legacy = null, url = "http://localhost:8080/" } = {}) {
+  const dom = new JSDOM(`<!doctype html><html><body><div id="app"></div></body></html>`, { url, pretendToBeVisual: true });
   const { window } = dom;
   if (legacy) window.localStorage.setItem("seekfolio-prototype-v2", JSON.stringify(legacy));
   for (const k of ["window", "document", "localStorage", "navigator", "DOMParser", "HTMLElement"]) {
@@ -26,7 +26,7 @@ export function openApp({ legacy = null } = {}) {
   const real = window.location;
   const loc = {
     get hash() { return real.hash; }, set hash(v) { real.hash = v; },
-    get search() { return real.search; }, get pathname() { return real.pathname; },
+    get search() { return real.search; }, get pathname() { return real.pathname; }, get hostname() { return real.hostname; },
     assign: (u) => nav.push(["assign", u]), replace: (u) => nav.push(["replace", u]),
   };
   Object.defineProperty(globalThis, "location", { value: loc, configurable: true, writable: true });

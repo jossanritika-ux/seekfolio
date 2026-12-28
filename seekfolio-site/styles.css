@@ -423,6 +423,22 @@ b, strong { font-weight: 700; }
 .foot-actions .span { grid-column: span 1; }
 .foot-actions .span2 { grid-column: span 2; }
 
+/* Two-column job pages: the fit card fills the screen below its sticky top and ends clear of the assistant
+   button (.asst-fab: 56px tall, 20px from the bottom, plus 16px of air = 92px). The rules scroll inside it and
+   the resume footer stays pinned at its bottom. app.js fitSide() keeps the same numbers while the card is not
+   yet stuck. On a short screen it falls back to its natural height so the footer is never cut off. */
+@media (min-width: 1101px) {
+  .job-two .side-fit { --fit-top: 16px; --fit-clear: 92px; height: calc(100vh - var(--fit-top) - var(--fit-clear)); }
+  html:not(.hdr-off) .job-two .side-fit { --fit-top: 80px; }
+  .job-two .side-fit .side-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+  .job-two .side-fit .side-scroll:focus-visible { outline: 2px solid var(--brand-default); outline-offset: -2px; }
+  .job-two .side-fit .side-foot { flex: none; margin-top: auto; }
+}
+@media (min-width: 1101px) and (max-height: 560px) {
+  .job-two .side-fit { height: auto; }
+  .job-two .side-fit .side-scroll { overflow-y: visible; }
+}
+
 /* =====================================================================
    Responsive. Breakpoints follow the Make theme: 1280 / 1024 / 800,
    plus 640 for phones. Desktop layout above 1100px is unchanged.

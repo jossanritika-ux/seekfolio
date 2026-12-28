@@ -25,7 +25,7 @@ export const SLIDES = {
     headline: "Your resume fills in your profile",
     text: (real) => real
       ? "Your PDF or Word file (up to 5 MB) is read in your browser. The file itself is never stored. If you agree, the text is saved to your account, encrypted, so you can tailor it for each job."
-      : "Your PDF or Word file (up to 5 MB) is read in your browser. The file itself is never uploaded. In this demo the text stays in this browser.",
+      : "Your PDF or Word file (up to 5 MB) is read in your browser. The file itself is never uploaded. With the sample data, the text stays in this browser.",
   },
   check: {
     headline: "Check what we found",

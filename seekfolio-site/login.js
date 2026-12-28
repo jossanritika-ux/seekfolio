@@ -3,7 +3,7 @@
    the status messages, the "Watch the tour" dialog and the animated hero panel. A visitor who is
    already signed in goes straight to the app. */
 import { startHeroPanel } from "./hero-panel.js";
-import { isDemo } from "./demo.js";
+import { isDemo, googleSignInOffered } from "./demo.js";
 import { startCoach } from "./coach.js";
 import { UNAVAILABLE_FLAG } from "./signed-out.js";
 import "./analytics.js";
@@ -169,20 +169,12 @@ async function init() {
   if (flag === UNAVAILABLE_FLAG) preview ? apiIsDown() : apiIsWaking();
   else if (flag && LOGIN_FLAGS[flag]) show(LOGIN_FLAGS[flag], "error");
 
-  if (isDemo()) {
-    const note = document.createElement("p");
-    note.className = "t-body-14 banner";
-    note.textContent = "Portfolio demo: some features only simulate what they would do.";
-    $("google-btn").before(note);
-    // Google sign-in is not set up for the demo, so only email is offered.
+  if (!googleSignInOffered()) {
+    // Google sign-in is not configured on the hosted site (demo.js, HOSTED_GOOGLE_SIGN_IN), so only email is offered.
     $("google-btn").style.display = "none";
     document.querySelector(".auth-or").style.display = "none";
     const newHere = [...document.querySelectorAll(".hero-auth p")].find((p) => p.textContent.startsWith("New here?"));
     if (newHere) newHere.textContent = "New here? Signing in with your email creates your account.";
-    // The page's own headline describes reading real postings, which the demo does not do.
-    document.querySelector(".eyebrow.brand").textContent = "Portfolio demo";
-    document.querySelector(".hero-title").textContent = "See how SeekFolio matches roles to your work";
-    document.querySelector(".hero-sub").textContent = "Try the app with real job postings: set your fit rules, browse matches and track applications.";
   }
 
   wireConsent();
