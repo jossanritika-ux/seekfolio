@@ -2,14 +2,18 @@ package design.seekfolio.accounts;
 
 import java.sql.Timestamp;
 import java.time.Duration;
+import java.util.Base64;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.UUID;
 
 import com.jayway.jsonpath.JsonPath;
 import design.seekfolio.shared.CrawlCompleted;
 import design.seekfolio.shared.CrawlEvents;
+import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpHeaders;
 import org.springframework.test.web.servlet.MvcResult;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -26,6 +30,9 @@ class AccountLifecycleIT extends StateIntegrationTest {
     /** Every table that holds something of one user; the purge must leave none of it. */
     private static final List<String> USER_TABLES = List.of("user_identities", "sessions", "profiles", "resumes", "fit_rules",
             "saved_jobs", "applications", "saved_searches", "alert_log", "consents");
+
+    /** What a browser puts in its User-Agent header, which the sign-in keeps with the session. */
+    private static final String BROWSER = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) ExampleBrowser/1.0";
 
     @Autowired
     private AccountPurgeService purge;
@@ -49,6 +56,16 @@ class AccountLifecycleIT extends StateIntegrationTest {
         jdbc.getJdbcTemplate().update("INSERT INTO alert_log (user_id, job_id, sent_at) VALUES (?, ?, ?)",
                 id, "job-" + tag, Timestamp.from(clock.instant()));
         return id;
+    }
+
+    /** Signs in as {@code email} from a browser that names itself, which {@link #caller} leaves unset. */
+    private Caller callerFrom(String email, String userAgent) throws Exception {
+        askForLink(email);
+        MvcResult signedIn = mvc.perform(from(get("/api/auth/email/verify?token={token}", lastToken()))
+                .header(HttpHeaders.USER_AGENT, userAgent)).andReturn();
+        Cookie cookie = cookie(sessionCookieOf(signedIn));
+        MvcResult me = mvc.perform(from(get("/api/me")).cookie(cookie)).andReturn();
+        return new Caller(cookie, JsonPath.read(me.getResponse().getContentAsString(), "$.csrf"));
     }
 
     private int count(String table, UUID user) {
@@ -108,6 +125,7 @@ class AccountLifecycleIT extends StateIntegrationTest {
                 .andExpect(jsonPath("$.searches.length()").value(1))
                 .andExpect(jsonPath("$.searches[0].name").value("annsecret search"))
                 .andExpect(jsonPath("$.alertedJobs[0]").value("job-annsecret"))
+                .andExpect(jsonPath("$.sessions.length()").value(1))
                 .andReturn();
 
         String body = export.getResponse().getContentAsString();
@@ -115,6 +133,26 @@ class AccountLifecycleIT extends StateIntegrationTest {
         assertThat(body.toLowerCase()).doesNotContain("hash").doesNotContain(ann.cookie().getValue().toLowerCase())
                 .doesNotContain(ann.csrf().toLowerCase());
         mvc.perform(from(get("/api/me/export"))).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void theExportListsTheCallersSignedInDevicesWithoutTheSessionHash() throws Exception {
+        Caller ann = callerFrom("ann@example.com", BROWSER);
+
+        MvcResult export = mvc.perform(getAs(ann, "/api/me/export")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.sessions.length()").value(1))
+                .andExpect(jsonPath("$.sessions[0].userAgent").value(BROWSER))
+                .andExpect(jsonPath("$.sessions[0].createdAt").isNotEmpty())
+                .andExpect(jsonPath("$.sessions[0].lastUsedAt").isNotEmpty())
+                .andExpect(jsonPath("$.sessions[0].expiresAt").isNotEmpty())
+                .andReturn();
+
+        byte[] stored = jdbc.getJdbcTemplate().queryForObject("SELECT id_hash FROM sessions", byte[].class);
+        String body = export.getResponse().getContentAsString();
+        assertThat(body).doesNotContain("idHash", "id_hash",
+                HexFormat.of().formatHex(stored), HexFormat.of().withUpperCase().formatHex(stored),
+                Base64.getEncoder().encodeToString(stored),
+                Base64.getUrlEncoder().withoutPadding().encodeToString(stored));
     }
 
     @Test

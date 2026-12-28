@@ -41,6 +41,11 @@ class JdbcAccountLifecycleRepository implements AccountLifecycleRepository {
             SELECT job_id FROM alert_log WHERE user_id = :userId ORDER BY sent_at, job_id
             """;
 
+    /** The hash is the session secret: anyone holding it is the user, so it stays in the database. */
+    private static final String SESSIONS = """
+            SELECT created_at, last_used_at, expires_at, user_agent FROM sessions WHERE user_id = :userId ORDER BY created_at
+            """;
+
     /** Login links are keyed by address, not user, so they do not cascade and go here. */
     private static final String PURGE = """
             WITH doomed AS (
@@ -97,6 +102,18 @@ class JdbcAccountLifecycleRepository implements AccountLifecycleRepository {
             return jdbc.queryForList(ALERTED_JOBS, new MapSqlParameterSource("userId", user.value()), String.class);
         } catch (DataAccessException e) {
             throw failure("alert history read failed", e);
+        }
+    }
+
+    @Override
+    public List<SessionRow> sessionsOf(UserId user) {
+        try {
+            return jdbc.query(SESSIONS, new MapSqlParameterSource("userId", user.value()),
+                    (rs, row) -> new SessionRow(instant(rs.getTimestamp("created_at")),
+                            instant(rs.getTimestamp("last_used_at")), instant(rs.getTimestamp("expires_at")),
+                            rs.getString("user_agent")));
+        } catch (DataAccessException e) {
+            throw failure("session read failed", e);
         }
     }
 

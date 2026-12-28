@@ -5,8 +5,8 @@ import java.util.List;
 import java.util.Optional;
 
 /**
- * Ending an account and reading back what it holds: marking it deleted, the account row and alert history
- * for the export, and the purge. Not web-only: the purge runs in the crawl process.
+ * Ending an account and reading back what it holds: marking it deleted, the account row, alert history and
+ * sessions for the export, and the purge. Not web-only: the purge runs in the crawl process.
  */
 interface AccountLifecycleRepository {
 
@@ -17,6 +17,13 @@ interface AccountLifecycleRepository {
      */
     record AccountRow(String email, Instant emailVerifiedAt, Instant createdAt, Instant lastSeenAt,
             String alertFrequency, Instant lastAlertAt, Instant alertConsentAt, List<String> signInMethods) {
+    }
+
+    /**
+     * One signed-in device as the export shows it: when the session began, when it was last used, when it
+     * runs out, and the browser that opened it. The session's own hash is not part of it.
+     */
+    record SessionRow(Instant createdAt, Instant lastUsedAt, Instant expiresAt, String userAgent) {
     }
 
     /**
@@ -31,6 +38,9 @@ interface AccountLifecycleRepository {
 
     /** The ids of the jobs already mailed to the user, oldest alert first. */
     List<String> alertedJobsOf(UserId user);
+
+    /** The user's sessions, oldest first; a signed-out user has none. */
+    List<SessionRow> sessionsOf(UserId user);
 
     /**
      * Removes every user deleted at or before {@code cutoff}, with everything that references them (the
