@@ -12,19 +12,19 @@ import java.util.Map;
  */
 final class TtlCache<K, V> {
 
-    private record Entry<V>(V value, Instant at) {
+    private record Kept<V>(V value, Instant at) {
     }
 
     private final Clock clock;
     private final Duration ttl;
-    private final LinkedHashMap<K, Entry<V>> map;
+    private final LinkedHashMap<K, Kept<V>> map;
 
     TtlCache(int maxEntries, Duration ttl, Clock clock) {
         this.clock = clock;
         this.ttl = ttl;
         this.map = new LinkedHashMap<>(16, 0.75f, true) {
             @Override
-            protected boolean removeEldestEntry(Map.Entry<K, Entry<V>> eldest) {
+            protected boolean removeEldestEntry(Map.Entry<K, Kept<V>> eldest) {
                 return size() > maxEntries;
             }
         };
@@ -32,7 +32,7 @@ final class TtlCache<K, V> {
 
     /** The value kept for {@code key}, or {@code null} when there is none or it is too old. */
     synchronized V get(K key) {
-        Entry<V> e = map.get(key);
+        Kept<V> e = map.get(key);
         if (e == null) {
             return null;
         }
@@ -44,7 +44,7 @@ final class TtlCache<K, V> {
     }
 
     synchronized void put(K key, V value) {
-        map.put(key, new Entry<>(value, clock.instant()));
+        map.put(key, new Kept<>(value, clock.instant()));
     }
 
     synchronized int size() {

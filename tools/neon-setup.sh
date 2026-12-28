@@ -76,7 +76,7 @@ grant usage on schema public to seekfolio_api, seekfolio_crawl;
 grant select on all tables in schema public to seekfolio_api, seekfolio_crawl;
 grant insert, update, delete on
   users, user_identities, login_tokens, sessions, profiles, resumes, consents, fit_rules, saved_jobs, applications,
-  saved_searches, alert_log, crawl_request, crawl_request_board
+  saved_searches, alert_log, crawl_request, crawl_request_board, job_signal
   to seekfolio_api;
 grant insert, update, delete on
   job, job_raw, board, crawl_status, crawl_board_success, board_probe_miss, crawl_request, crawl_request_board

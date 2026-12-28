@@ -117,6 +117,24 @@ class JdbcJobRepositoryIT {
     }
 
     @Test
+    void theListReadSavesANoteOnceAndWritesItAgainOnlyWhenTheTextChanges() {
+        repository.upsertAll(List.of(jobFull(LYFT, "1", "Engineer", "5+ years of design experience with Figma and SQL",
+                POSTED, PostedPrecision.TIMESTAMP, null, T0, T0, T0)));
+
+        ListingSource.Listing first = ((ListingSource) repository).findAllOpenListings().get(0);
+        assertThat(first.signals()).isEqualTo(new JobSignals(5, List.of("Figma", "SQL"), null));
+        assertThat(first.job().descriptionText()).isEmpty();
+
+        // A saved note is what is served: the text is not read again.
+        jdbc.getJdbcTemplate().update("UPDATE job_signal SET years_required = 9");
+        assertThat(((ListingSource) repository).findAllOpenListings().get(0).signals().yearsRequired()).isEqualTo(9);
+
+        jdbc.getJdbcTemplate().update("UPDATE job SET description_text = 'We are unable to sponsor visas.'");
+        assertThat(((ListingSource) repository).findAllOpenListings().get(0).signals()).isEqualTo(new JobSignals(null, List.of(), "no"));
+        assertThat(jdbc.getJdbcTemplate().queryForObject("SELECT count(*) FROM job_signal", Integer.class)).isOne();
+    }
+
+    @Test
     void openJobsFirstSeenAfterListsOnlyOpenPostingsSeenStrictlyAfterTheMomentNewestFirst() {
         repository.upsertAll(List.of(job(LYFT, "old", "Engineer", T0), job(LYFT, "mid", "Engineer", T1),
                 job(LYFT, "new", "Engineer", T2), job(LYFT, "gone", "Engineer", T2)));

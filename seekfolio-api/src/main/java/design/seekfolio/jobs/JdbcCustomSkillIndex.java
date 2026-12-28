@@ -40,14 +40,14 @@ public class JdbcCustomSkillIndex implements CustomSkills.Index {
               AND (title || ' ' || description_text) ~* :regex
             """;
 
-    private record Entry(Instant at, Set<String> ids) {
+    private record Kept(Instant at, Set<String> ids) {
     }
 
     private final NamedParameterJdbcTemplate jdbc;
     private final Clock clock;
-    private final Map<String, Entry> cache = new LinkedHashMap<>(16, 0.75f, true) {
+    private final Map<String, Kept> cache = new LinkedHashMap<>(16, 0.75f, true) {
         @Override
-        protected boolean removeEldestEntry(Map.Entry<String, Entry> eldest) {
+        protected boolean removeEldestEntry(Map.Entry<String, Kept> eldest) {
             return size() > MAX_ENTRIES;
         }
     };
@@ -67,7 +67,7 @@ public class JdbcCustomSkillIndex implements CustomSkills.Index {
         String key = skill.strip().toLowerCase(Locale.ROOT);
         Instant now = clock.instant();
         synchronized (cache) {
-            Entry kept = cache.get(key);
+            Kept kept = cache.get(key);
             if (kept != null && kept.at().plus(TTL).isAfter(now)) {
                 return kept.ids();
             }
@@ -83,7 +83,7 @@ public class JdbcCustomSkillIndex implements CustomSkills.Index {
             return null;
         }
         synchronized (cache) {
-            cache.put(key, new Entry(now, ids));
+            cache.put(key, new Kept(now, ids));
         }
         return ids;
     }

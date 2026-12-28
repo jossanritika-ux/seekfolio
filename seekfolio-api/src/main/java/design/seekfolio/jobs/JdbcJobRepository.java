@@ -21,6 +21,8 @@ import java.util.TreeSet;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import design.seekfolio.shared.JacksonConfig;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
@@ -33,7 +35,7 @@ import org.springframework.transaction.annotation.Transactional;
  * parameter, and nothing here logs posting content.
  */
 @Repository
-public class JdbcJobRepository implements JobRepository {
+public class JdbcJobRepository implements JobRepository, ListingSource {
 
     /**
      * {@code content_hash} gates the write of the content columns: when it matches
@@ -84,6 +86,28 @@ public class JdbcJobRepository implements JobRepository {
             ORDER BY posted_at DESC, id
             """;
 
+    // The list's read: no description leaves the database for a posting whose saved note still matches its text.
+    private static final String FIND_ALL_LISTINGS = """
+            SELECT j.id, source, source_job_id, company, title, location, workplace, foreign_only, country, countries,
+                   places, posted_at, posted_precision, url, '' AS description_text,
+                   salary_min, salary_max, salary_currency, salary_period, source_updated_at,
+                   content_hash, first_seen_at, last_seen_at, closed_at,
+                   n.job_id AS noted, n.years_required, n.skills, n.sponsorship
+            FROM job j
+            LEFT JOIN job_signal n ON n.job_id = j.id AND n.rules = :rules AND n.text_md5 = md5(j.description_text)
+            WHERE closed_at IS NULL
+            ORDER BY posted_at DESC, j.id
+            """;
+    private static final String FIND_TEXTS = """
+            SELECT id, description_text, md5(description_text) AS text_md5 FROM job WHERE id IN (:ids)
+            """;
+    private static final String SAVE_NOTE = """
+            INSERT INTO job_signal (job_id, rules, text_md5, years_required, skills, sponsorship)
+            VALUES (:id, :rules, :md5, :years, :skills, :sponsorship)
+            ON CONFLICT (job_id) DO UPDATE SET rules = EXCLUDED.rules, text_md5 = EXCLUDED.text_md5,
+                years_required = EXCLUDED.years_required, skills = EXCLUDED.skills, sponsorship = EXCLUDED.sponsorship
+            """;
+    private static final int NOTE_CHUNK = 500;
     private static final String FIND_OPEN_FIRST_SEEN_AFTER = """
             SELECT id, source, source_job_id, company, title, location, workplace, foreign_only, country, countries, places,
                    posted_at, posted_precision, url, description_text,
@@ -119,6 +143,7 @@ public class JdbcJobRepository implements JobRepository {
             """;
 
     /** Ids per statement: well inside the driver's bind-parameter limit. */
+    private static final Logger LOG = LoggerFactory.getLogger(JdbcJobRepository.class);
     private static final int MARK_SEEN_CHUNK = 1000;
 
     private static final ObjectMapper JSON = JacksonConfig.hardenedMapper();
@@ -190,6 +215,46 @@ public class JdbcJobRepository implements JobRepository {
     @Override
     public List<Job> findAllOpen() {
         return jdbc.query(FIND_ALL_OPEN, JdbcJobRepository::toJob);
+    }
+
+    @Override
+    public List<Listing> findAllOpenListings() {
+        List<Job> open = new ArrayList<>();
+        Map<String, JobSignals> notes = new HashMap<>();
+        jdbc.query(FIND_ALL_LISTINGS, new MapSqlParameterSource("rules", JobSignals.RULES), rs -> {
+            Job job = toJob(rs, open.size());
+            open.add(job);
+            if (rs.getString("noted") != null) {
+                String skills = rs.getString("skills");
+                notes.put(job.id(), new JobSignals((Integer) rs.getObject("years_required"),
+                        skills.isEmpty() ? List.of() : List.of(skills.split("\\|")), rs.getString("sponsorship")));
+            }
+        });
+        List<String> missing = open.stream().map(Job::id).filter(id -> !notes.containsKey(id)).toList();
+        for (int from = 0; from < missing.size(); from += NOTE_CHUNK) {
+            writeNotes(missing.subList(from, Math.min(from + NOTE_CHUNK, missing.size())), notes);
+        }
+        return open.stream().map(job -> new Listing(job, notes.getOrDefault(job.id(), JobSignals.of(null)))).toList();
+    }
+
+    /** Reads the text of postings that have no current note, and saves one for each. A failed save is retried later. */
+    private void writeNotes(List<String> ids, Map<String, JobSignals> notes) {
+        List<MapSqlParameterSource> rows = new ArrayList<>();
+        jdbc.query(FIND_TEXTS, new MapSqlParameterSource("ids", ids), rs -> {
+            JobSignals signals = JobSignals.of(rs.getString("description_text"));
+            notes.put(rs.getString("id"), signals);
+            rows.add(new MapSqlParameterSource("id", rs.getString("id"))
+                    .addValue("rules", JobSignals.RULES)
+                    .addValue("md5", rs.getString("text_md5"))
+                    .addValue("years", signals.yearsRequired())
+                    .addValue("skills", String.join("|", signals.skills()))
+                    .addValue("sponsorship", signals.sponsorship()));
+        });
+        try {
+            jdbc.batchUpdate(SAVE_NOTE, rows.toArray(MapSqlParameterSource[]::new));
+        } catch (DataAccessException e) {
+            LOG.warn("job notes not saved: count={}{}", rows.size(), sqlStateOf(e));
+        }
     }
 
     @Override

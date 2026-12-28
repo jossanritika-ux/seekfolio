@@ -29,6 +29,9 @@ import com.fasterxml.jackson.annotation.JsonInclude.Include;
 @JsonInclude(Include.ALWAYS)
 public record JobSignals(Integer yearsRequired, List<String> skills, String sponsorship) {
 
+    /** Raise this when the patterns below change, so that the saved notes are written again. */
+    static final int RULES = 1;
+
     /** JS {@code \s}: WhiteSpace and LineTerminator. */
     private static final String S =
             "[\\t\\n\\x{000B}\\f\\r \\x{00A0}\\x{1680}\\x{2000}-\\x{200A}\\x{2028}\\x{2029}\\x{202F}\\x{205F}\\x{3000}\\x{FEFF}]";

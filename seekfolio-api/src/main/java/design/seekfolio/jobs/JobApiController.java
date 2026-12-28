@@ -80,8 +80,6 @@ public class JobApiController {
     private volatile Snapshot current;
     @Value("${seekfolio.api.warm-on-start:false}")
     private boolean warmOnStart;
-    /** Signals by job id, so a rebuild only reads the postings whose text changed. Guarded by {@code this}. */
-    private Map<String, Signals> signals = Map.of();
 
     /** A controller whose postings have no logo domain. */
     public JobApiController(JobRepository jobs, CrawlStatusRepository statuses, ApiProperties properties, Clock clock) {
@@ -277,24 +275,19 @@ public class JobApiController {
     }
 
     private Snapshot build(Optional<CrawlStatus> status) {
-        List<Job> open = jobs.findAllOpen();
+        List<ListingSource.Listing> listings = jobs instanceof ListingSource source ? source.findAllOpenListings()
+                : jobs.findAllOpen().stream()
+                        .map(job -> new ListingSource.Listing(job, JobSignals.of(job.descriptionText()))).toList();
+        List<Job> open = listings.stream().map(ListingSource.Listing::job).toList();
         Map<String, String> companies = new HashMap<>();
         open.forEach(job -> companies.putIfAbsent(job.source(), job.company()));
         List<String> failed = status.map(CrawlStatus::failedSources).orElse(List.of()).stream()
                 .map(source -> companies.getOrDefault(source, boardName(source))).toList();
         Instant fetchedAt = status.map(CrawlStatus::fetchedAt).orElse(null);
-        Map<String, Signals> next = new HashMap<>();
-        for (Job job : open) {
-            int textHash = Objects.hashCode(job.descriptionText());
-            Signals known = signals.get(job.id());
-            next.put(job.id(), known != null && known.textHash() == textHash ? known
-                    : new Signals(textHash, JobSignals.of(job.descriptionText())));
-        }
-        signals = next;
         JobResponse response = new JobResponse(
                 fetchedAt == null ? null : fetchedAt.truncatedTo(ChronoUnit.MILLIS).toString(),
-                boardCount.get(), failed, open.stream().map(job -> JobResponse.Item.from(job, logoDomains.forSource(job.source()),
-                        next.get(job.id()).signals())).toList());
+                boardCount.get(), failed, listings.stream().map(l -> JobResponse.Item.from(l.job(),
+                        logoDomains.forSource(l.job().source()), l.signals())).toList());
         try {
             byte[] body = JSON.writeValueAsBytes(response);
             return new Snapshot(fetchedAt, clock.instant(), body, '"' + sha256Hex(body) + '"', response);
@@ -336,9 +329,6 @@ public class JobApiController {
         } catch (NoSuchAlgorithmException e) {
             throw new IllegalStateException("SHA-256 unavailable", e);
         }
-    }
-
-    private record Signals(int textHash, JobSignals signals) {
     }
 
     private record SearchResponse(String fetchedAt, Integer boardCount, List<String> failedSources, int total,
