@@ -24,7 +24,9 @@ import org.springframework.stereotype.Service;
  * name no title, are in an unknown shape, or the user's latest request was for the same titles and places and is
  * still open or ended less than a day ago (a change of salary or level is not a new demand; a day on, the
  * user may ask again). The crawl itself runs in the crawler process; this
- * only enqueues. A failure here never fails the save. Logs hold counts and exception classes, never a title
+ * only enqueues. With {@code seekfolio.crawl.emergency.enabled} off (production) a request would be dropped, so
+ * nothing is read at all. The count reads only postings whose title can match, without their text
+ * ({@link JobRepository#visitOpenTitled}), and stops at the minimum. A failure here never fails the save. Logs hold counts and exception classes, never a title
  * or a place.
  */
 @Service
@@ -39,20 +41,23 @@ class DemandCheck {
     private final CrawlRequests requests;
     private final Clock clock;
     private final int minMatches;
+    private final boolean enabled;
     private final ObjectMapper mapper = JacksonConfig.hardenedMapper();
 
     DemandCheck(StateRepository state, JobRepository jobs, AlertMatcher matcher, CrawlRequests requests, Clock clock,
-            @Value("${seekfolio.crawl.emergency.min-matches:5}") int minMatches) {
+            @Value("${seekfolio.crawl.emergency.min-matches:5}") int minMatches,
+            @Value("${seekfolio.crawl.emergency.enabled:true}") boolean enabled) {
         this.state = state;
         this.jobs = jobs;
         this.matcher = matcher;
         this.requests = requests;
         this.clock = clock;
         this.minMatches = minMatches;
+        this.enabled = enabled;
     }
 
     void afterSave(UserId user, boolean confirmed) {
-        if (!confirmed) {
+        if (!confirmed || !enabled) {
             return;
         }
         try {
@@ -77,10 +82,12 @@ class DemandCheck {
             return;
         }
         SavedSearch search = new SavedSearch(null, "demand", filters(demand), Instant.EPOCH);
-        long matching = jobs.findAllOpen().stream().filter(job -> matcher.matches(search, job)).limit(minMatches).count();
-        if (matching < minMatches) {
+        int[] matching = {0};
+        jobs.visitOpenTitled(AlertMatcher.titleWords(search.filters().titles()),
+                job -> !matcher.matches(search, job) || ++matching[0] < minMatches);
+        if (matching[0] < minMatches) {
             requests.enqueue(user.value(), demand);
-            LOG.info("emergency crawl requested: matches={} titles={} places={}", matching, demand.titles().size(),
+            LOG.info("emergency crawl requested: matches={} titles={} places={}", matching[0], demand.titles().size(),
                     demand.places().size());
         }
     }

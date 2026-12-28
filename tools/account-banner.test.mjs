@@ -17,7 +17,7 @@ test("Today: with saved jobs in this browser the banner asks, and sends nothing 
   assert.ok(banner(), "the banner is shown");
   assert.match(banner().textContent, /You have saved jobs and settings in this browser\. Copy them to your account\?/);
   assert.deepEqual([...banner().querySelectorAll("button")].map((b) => b.textContent.trim()), ["Copy them", "Not now"]);
-  assert.equal(calls.some((c) => c.method !== "GET"), false);
+  assert.equal(calls.some((c) => c.method !== "GET" && !/^\/api\/jobs\/(search|today)$/.test(c.path) /* reads, not writes */), false);
 });
 
 test("Today: Not now hides it for this visit, still sending nothing", async () => {
@@ -26,7 +26,7 @@ test("Today: Not now hides it for this visit, still sending nothing", async () =
   location.hash = "#/jobs"; await settle();
   location.hash = "#/today"; await settle();
   assert.equal(banner(), null, "it stays hidden when coming back to Today in the same visit");
-  assert.equal(calls.some((c) => c.method !== "GET" && !String(c.path ?? c.url ?? c.key).includes("/api/jobs/search")) /* the search only reads */, false);
+  assert.equal(calls.some((c) => c.method !== "GET" && !/^\/api\/jobs\/(search|today)$/.test(c.path) /* reads, not writes */) /* the search only reads */, false);
 });
 
 test("Settings: when the account cannot be loaded there is a retry that loads it", async () => {

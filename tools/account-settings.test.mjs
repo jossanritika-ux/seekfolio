@@ -20,7 +20,7 @@ const checked = () => radios().find((r) => r.getAttribute("aria-checked") === "t
 test("Today: with nothing saved in this browser there is no banner and nothing is sent to the account", async () => {
   await settle();
   assert.equal($('[aria-label="Copy saved data"]'), null);
-  assert.equal(calls.some((c) => c.method !== "GET"), false); // the page does look the account up on load (fit rules, Task 7)
+  assert.equal(calls.some((c) => c.method !== "GET" && !/^\/api\/jobs\/(search|today)$/.test(c.path) /* reads, not writes */), false); // the page does look the account up on load (fit rules, Task 7)
 });
 
 test("Settings: job alerts show the choices, the current one, and the email (escaped)", async () => {

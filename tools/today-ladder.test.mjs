@@ -98,6 +98,15 @@ test("hidden jobs never show at any step", async () => {
   assert.deepEqual(r.ids, []);
 });
 
+test("the row says nothing about how long ago a posting was posted, and shows logos from logoDomain", async () => {
+  const r = await today([{ ...job("new", "Product Designer", 3, WA), logoDomain: "zebrawidgets.example" }, job("older", "Product Designer", 20, WA)]);
+  const row = document.querySelector("section.bubbles");
+  assert.deepEqual(r.ids, ["new", "older"]);
+  for (const b of row.querySelectorAll(".bubble")) assert.doesNotMatch(b.textContent, /\bago\b|\b(minute|hour|day)s?\b|\btoday\b/i);
+  assert.equal(row.querySelector(".bubble-age"), null);
+  assert.match(row.querySelector('.bubble[data-v="new"] .mono img.remote').getAttribute("src"), /domain=zebrawidgets\.example/);
+});
+
 test("at most 24 postings", async () => {
   const r = await today(Array.from({ length: 30 }, (_, i) => job("j" + i, "Product Designer", 1 + i / 10, WA)));
   assert.equal(r.ids.length, 24);

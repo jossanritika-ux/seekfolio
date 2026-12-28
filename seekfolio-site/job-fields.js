@@ -74,3 +74,30 @@ export function filterCountries(options, query) {
 // (letters, digits and hyphens in dot-separated labels; no scheme, port, path, query or spaces).
 const HOST = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$/i;
 export const plainHostname = (d) => (typeof d === "string" && HOST.test(d.trim()) ? d.trim().toLowerCase() : "");
+
+// Real posting time only. Some sites give a date with no time, so those show in days.
+export function age(posted, now = Date.now()) {
+  const dateOnly = /^\d{4}-\d{2}-\d{2}$/.test(String(posted));
+  const then = new Date(dateOnly ? `${posted}T00:00:00` : posted).getTime();
+  if (!posted || Number.isNaN(then)) return "";
+  const mins = Math.max(0, Math.floor((now - then) / 60000));
+  if (dateOnly) { const days = Math.floor(mins / 1440); return days ? `${days} day${days === 1 ? "" : "s"} ago` : "Today"; }
+  const say = (n, word) => `${n} ${word}${n === 1 ? "" : "s"} ago`;
+  if (mins < 60) return say(Math.max(1, mins), "minute");
+  return mins < 1440 ? say(Math.floor(mins / 60), "hour") : say(Math.floor(mins / 1440), "day");
+}
+
+export const isDesign = (t) => /design/i.test(t) && !/engineer|instructional|learning design|recruiter|program manager|chip|silicon|asic|physical|mechanical|electrical/i.test(t);
+
+// Engineering and manager roles are loaded from the Workday sites only.
+const KIND = {
+  design: isDesign,
+  "Software Engineer": (t) => /software.*\b(engineer|developer)\b/i.test(t),
+  Manager: (t) => /\bmanager\b/i.test(t),
+};
+
+// Job titles from the fit rules decide what shows. None selected shows every job.
+export function matchesTitle(title, titles) {
+  const on = Object.keys(titles).filter((t) => titles[t]);
+  return !on.length || on.some((t) => (t !== "design" && KIND[t] ? KIND[t](title) : title.toLowerCase().includes(t.toLowerCase())));
+}

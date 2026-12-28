@@ -17,6 +17,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.TreeSet;
+import java.util.function.Predicate;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -97,6 +98,17 @@ public class JdbcJobRepository implements JobRepository, ListingSource {
             LEFT JOIN job_signal n ON n.job_id = j.id AND n.rules = :rules AND n.text_md5 = md5(j.description_text)
             WHERE closed_at IS NULL
             ORDER BY posted_at DESC, j.id
+            """;
+    // The emergency-crawl check's read: titles and places only, and only postings whose title can match.
+    private static final String FIND_OPEN_TITLED = """
+            SELECT id, source, source_job_id, company, title, location, workplace, foreign_only, country, countries,
+                   places, posted_at, posted_precision, url, '' AS description_text,
+                   salary_min, salary_max, salary_currency, salary_period, source_updated_at,
+                   content_hash, first_seen_at, last_seen_at, closed_at
+            FROM job
+            WHERE closed_at IS NULL
+              AND EXISTS (SELECT 1 FROM unnest(CAST(:words AS text[])) AS w(word) WHERE strpos(lower(title), w.word) > 0)
+            ORDER BY posted_at DESC, id
             """;
     private static final String FIND_TEXTS = """
             SELECT id, description_text, md5(description_text) AS text_md5 FROM job WHERE id IN (:ids)
@@ -215,6 +227,25 @@ public class JdbcJobRepository implements JobRepository, ListingSource {
     @Override
     public List<Job> findAllOpen() {
         return jdbc.query(FIND_ALL_OPEN, JdbcJobRepository::toJob);
+    }
+
+    @Override
+    public void visitOpenTitled(List<String> titleWords, Predicate<Job> visitor) {
+        if (titleWords.isEmpty()) {
+            return;
+        }
+        try {
+            jdbc.query(FIND_OPEN_TITLED, new MapSqlParameterSource("words", titleWords.toArray(String[]::new)),
+                    (ResultSet rs) -> {
+                        int row = 0;
+                        while (rs.next() && visitor.test(toJob(rs, row++))) {
+                            // the visitor has what it needs once it says so
+                        }
+                        return null;
+                    });
+        } catch (DataAccessException e) {
+            throw new JobPersistenceException("titled read failed: words=" + titleWords.size() + sqlStateOf(e));
+        }
     }
 
     @Override

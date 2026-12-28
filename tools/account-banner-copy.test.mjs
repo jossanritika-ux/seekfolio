@@ -16,7 +16,7 @@ await import("../seekfolio-site/app.js");
 await settle();
 
 const banner = () => $('[aria-label="Copy saved data"]');
-const writes = () => calls.filter((c) => c.method !== "GET").map((c) => `${c.method} ${c.path}`);
+const writes = () => calls.filter((c) => c.method !== "GET" && !/^\/api\/jobs\/(search|today)$/.test(c.path) /* reads, not writes */).map((c) => `${c.method} ${c.path}`);
 
 test("Copy them: a failure keeps the offer, with a message, and loses nothing", async () => {
   await click(banner().querySelector('[data-a="importyes"]'));

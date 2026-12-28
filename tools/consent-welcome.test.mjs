@@ -39,5 +39,5 @@ test("the sign-in buttons stay off until both boxes are ticked", async () => {
 });
 
 test("a dev or signed-out visit stores nothing on the server by ticking", () => {
-  assert.equal(calls.filter((c) => c.method !== "GET").length, 0);
+  assert.equal(calls.filter((c) => c.method !== "GET" && !/^\/api\/jobs\/(search|today)$/.test(c.path) /* reads, not writes */).length, 0);
 });
