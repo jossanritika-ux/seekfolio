@@ -3,8 +3,10 @@ package design.seekfolio.jobs;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.Predicate;
 
 /**
  * Persistence for {@link Job}, keyed on the natural key
@@ -77,6 +79,21 @@ public interface JobRepository {
 
     /** Every posting that has not been closed. */
     List<Job> findAllOpen();
+
+    /**
+     * Hands the open postings whose lower-cased title contains one of {@code titleWords} (already lower-cased) to
+     * {@code visitor}, newest first, until it returns {@code false}. Their text is left out ({@code descriptionText}
+     * is empty), so a caller that reads only titles and places costs a few short rows, not every description. No
+     * word, no posting.
+     */
+    default void visitOpenTitled(List<String> titleWords, Predicate<Job> visitor) {
+        for (Job job : findAllOpen()) {
+            String title = job.title() == null ? "" : job.title().toLowerCase(Locale.ROOT);
+            if (titleWords.stream().anyMatch(title::contains) && !visitor.test(job)) {
+                return;
+            }
+        }
+    }
 
     /**
      * The open postings first seen strictly after {@code since}, newest first (by {@code first_seen_at},

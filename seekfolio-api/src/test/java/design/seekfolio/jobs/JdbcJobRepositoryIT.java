@@ -135,6 +135,32 @@ class JdbcJobRepositoryIT {
     }
 
     @Test
+    void visitOpenTitledHandsOverOnlyOpenTitledPostingsWithoutTheirTextAndStopsWhenAsked() {
+        repository.upsertAll(List.of(jobFull(LYFT, "1", "Senior Product Designer", "long text", POSTED,
+                        PostedPrecision.TIMESTAMP, null, T0, T0, T0),
+                jobFull(LYFT, "2", "PRODUCT DESIGNER II", "long text", POSTED.plusSeconds(60), PostedPrecision.TIMESTAMP,
+                        null, T0, T0, T0),
+                jobFull(LYFT, "3", "Backend Engineer", "long text", POSTED, PostedPrecision.TIMESTAMP, null, T0, T0, T0),
+                jobFull(LYFT, "4", "Product Designer", "long text", POSTED, PostedPrecision.TIMESTAMP, null, T0, T0, T0),
+                jobFull(LYFT, "5", "100%_Designer", "long text", POSTED, PostedPrecision.TIMESTAMP, null, T0, T0, T0)));
+        jdbc.getJdbcTemplate().update("UPDATE job SET closed_at = ? WHERE source_job_id = '4'", java.sql.Timestamp.from(T1));
+
+        List<Job> seen = new java.util.ArrayList<>();
+        repository.visitOpenTitled(List.of("product designer", "%_"), job -> seen.add(job));
+        assertThat(seen).extracting(Job::sourceJobId).containsExactly("2", "1", "5");
+        assertThat(seen).allSatisfy(job -> assertThat(job.descriptionText()).isEmpty());
+        assertThat(seen.get(0).places()).isNotNull();
+
+        List<Job> first = new java.util.ArrayList<>();
+        repository.visitOpenTitled(List.of("product designer"), job -> !first.add(job));
+        assertThat(first).hasSize(1);
+
+        repository.visitOpenTitled(List.of(), job -> {
+            throw new AssertionError("no word, no posting");
+        });
+    }
+
+    @Test
     void openJobsFirstSeenAfterListsOnlyOpenPostingsSeenStrictlyAfterTheMomentNewestFirst() {
         repository.upsertAll(List.of(job(LYFT, "old", "Engineer", T0), job(LYFT, "mid", "Engineer", T1),
                 job(LYFT, "new", "Engineer", T2), job(LYFT, "gone", "Engineer", T2)));

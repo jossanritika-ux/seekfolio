@@ -55,6 +55,19 @@ final class AlertMatcher {
         return searches.stream().anyMatch(search -> matches(search, job));
     }
 
+    /**
+     * Lower-cased words of which a title that {@link #matches} the {@code titles} chips contains at least one: each
+     * chip itself, and for the two chips with their own expression the word that expression cannot match without.
+     * A store can keep to these titles before anything else is compared.
+     */
+    static List<String> titleWords(List<String> titles) {
+        return titles.stream().map(chip -> switch (chip) {
+            case "Software Engineer" -> "software";
+            case "Manager" -> "manager";
+            default -> chip.toLowerCase(Locale.ROOT);
+        }).distinct().toList();
+    }
+
     private static boolean titleOk(List<String> titles, String title) {
         if (titles.isEmpty()) {
             return true;
