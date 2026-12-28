@@ -9,7 +9,7 @@ export function createApi({ fetchImpl = (...a) => fetch(...a), session, timeoutM
   let devTried = null; // one dev sign-in attempt per page load; later 401s wait for the same attempt
 
   async function once(method, path, body, csrf) {
-    const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), path === "/api/jobs" ? timeoutMs * 6 : timeoutMs); // the job list is large
+    const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), /^\/api\/jobs(\/(search|places))?$/.test(path) ? timeoutMs * 6 : timeoutMs); // slow while the server is still building the list
     const headers = {};
     if (body !== undefined) headers["Content-Type"] = "application/json";
     if (csrf) headers["X-SeekFolio-CSRF"] = csrf;
