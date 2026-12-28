@@ -14,12 +14,14 @@ import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MvcResult;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.not;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -61,7 +63,10 @@ class AccountLifecycleIT extends StateIntegrationTest {
     /** Signs in as {@code email} from a browser that names itself, which {@link #caller} leaves unset. */
     private Caller callerFrom(String email, String userAgent) throws Exception {
         askForLink(email);
-        MvcResult signedIn = mvc.perform(from(get("/api/auth/email/verify?token={token}", lastToken()))
+        // The session is made by the confirm page's POST, so that is the request whose browser is recorded.
+        MvcResult signedIn = mvc.perform(from(post("/api/auth/email/verify"))
+                .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                .param("token", lastToken())
                 .header(HttpHeaders.USER_AGENT, userAgent)).andReturn();
         Cookie cookie = cookie(sessionCookieOf(signedIn));
         MvcResult me = mvc.perform(from(get("/api/me")).cookie(cookie)).andReturn();
