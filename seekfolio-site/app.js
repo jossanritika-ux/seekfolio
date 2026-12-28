@@ -16,6 +16,7 @@ import { findSkillsLine, moveUps, emptyNote } from "./tailor-lines.js";
 import { TAILOR_PATTERNS, tailorSkillsIn } from "./skill-patterns.js";
 import { schoolsOf, employersOf, searchLinks } from "./linkedin-search.js";
 import { footerHtml } from "./site-footer.js";
+import { renderSlide } from "./onboarding-slides.js";
 import "./analytics.js";
 
 /* ---------------- state ---------------- */
@@ -690,8 +691,10 @@ function compose(jid, pid) {
 const STEPS = ["resume", "check", "rules"];
 function onbShell(step, inner, opts = {}) {
   const n = STEPS.indexOf(step) + 1;
-  return `<div class="onb"><header class="onb-head"><a class="logo" href="#/welcome"><img src="assets/logo-mark.svg" alt=""><span>Seek<b>Folio</b></span></a>${n && !sync.required() ? `<button class="btn ghost u" data-a="finishlater">Save and finish later</button>` : ""}</header>
-    <main class="onb-body ${opts.wide ? "wide" : ""}">${n ? `<div class="eyebrow">Step ${n} of ${STEPS.length}</div><div class="stepbar" aria-hidden="true">${STEPS.map((_, i) => `<span class="${i < n ? "on" : ""}"></span>`).join("")}</div>` : ""}${inner}</main></div>`;
+  const fade = ui.onbSlide !== step; ui.onbSlide = step; // fade the panel only when the step changes
+  // The form comes first in the page so focus starts there; CSS puts the "how this step works" panel on the left.
+  return `<div class="onb onb-split"><header class="onb-head"><a class="logo" href="#/welcome"><img src="assets/logo-mark.svg" alt=""><span>Seek<b>Folio</b></span></a>${n && !sync.required() ? `<button class="btn ghost u" data-a="finishlater">Save and finish later</button>` : ""}</header>
+    <main class="onb-body ${opts.wide ? "wide" : ""}">${n ? `<div class="eyebrow">Step ${n} of ${STEPS.length}</div><div class="stepbar" aria-hidden="true">${STEPS.map((_, i) => `<span class="${i < n ? "on" : ""}"></span>`).join("")}</div>` : ""}${inner}</main>${renderSlide({ step, real: real(), esc, fade })}</div>`;
 }
 const promises = ["Gmail sends only when you click, and SeekFolio never reads your inbox.", "You approve every resume change. Nothing untrue is added.", "You apply on the company site. SeekFolio never submits for you."];
 function onboarding(step) {
@@ -724,6 +727,12 @@ function onboarding(step) {
     return onbShell("rules", `<h1 class="t-heading-28">What are you looking for?</h1><p class="t-body-15 muted" style="margin-top:8px">These five rules decide which jobs fit. Job titles decide which jobs appear. You can change them any time.</p><section class="panel" style="margin-top:24px">${f}</section>${nav("onb/check", "onb/finding", "Find my matches")}`, { wide: true }); }
   if (step === "finding") { const items = [[real() ? "Read your details" : "Read your resume", ""], ["Set your fit rules", ""], isDemo() ? ["Searching company job boards", ""] : [`Searching ${BOARDS.length} company job boards`, `Checked ${Math.min(ui.prog * 8, BOARDS.length)} of ${BOARDS.length}`], ["Checking each posting", ""]];
     return onbShell("finding", `<h1 class="t-heading-28">Finding matches…</h1><p class="t-body-15 muted" style="margin-top:8px">This takes a moment. You can leave this page open.</p><section class="panel" style="margin-top:24px">${items.map(([l, sub], i) => `<div class="prog"><span class="dot ${i < ui.prog ? "done" : i === ui.prog ? "now" : ""}">${i < ui.prog ? "✓" : i === ui.prog ? "●" : ""}</span><span class="t-body-15 grow">${l}</span>${i === ui.prog && sub ? `<span class="eyebrow">${sub}</span>` : ""}</div>`).join("")}</section>`); }
+  if (step === "ready" && real()) { const top = live.top(3), rows = top.rows;
+    const list = rows.length ? `<p class="t-body-15" style="margin-top:8px">${rows.length === 1 ? "Your top posting so far" : `Your top ${rows.length} postings so far`}, sorted by how many of your rules fit.</p><div class="stack" style="margin-top:24px">${rows.map(({ j, summary }) => `<button class="panel app-row" data-a="liveopen" data-v="${esc(j.id)}"><div class="row" style="gap:16px">${mono(j.company.slice(0, 2).toUpperCase(), j.company, j.logoDomain)}<div class="grow"><div class="t-heading-16">${esc(j.company)}</div><div class="t-body-14 muted">${esc(j.title)}</div><div class="t-body-14" style="margin-top:4px">${summary}</div></div></div></button>`).join("")}</div>`
+      : `<p class="t-body-15" style="margin-top:8px">Your matches are ready on the Jobs page.</p>`;
+    return onbShell("ready", `<h1 class="t-heading-28">You’re set</h1>${list}
+      <section class="panel" style="margin-top:24px"><h2 class="t-heading-16">How SeekFolio works with you</h2>${promises.slice(1).map((p) => `<div class="row" style="gap:12px;padding:6px 0"><span class="brand-text">✓</span><span class="t-body-14">${p}</span></div>`).join("")}</section>
+      <div style="margin-top:32px">${btn(rows.length ? "See all my matches →" : "Go to Jobs →", { a: "nav", v: "jobs", cls: "primary" })}</div>`); }
   if (step === "ready") { const news = D.JOBS.filter((j) => j.status === "new"), know = news.filter((j) => wayText(j).startsWith("you know")).length;
     return onbShell("ready", `<h1 class="t-heading-28">You’re set</h1><p class="t-body-15" style="margin-top:8px">We found ${news.length} matches for you, ${esc(pf.name.split(" ")[0])}. All ${news.length} fit your 5 rules. ${real() ? "Open any job to search LinkedIn for people you may know there." : `${know} of them ${know === 1 ? "has" : "have"} people you know.`}</p>
       <div class="stack" style="margin-top:24px">${["kestrel", "tidepool"].map(jobById).map((j) => `<div class="panel"><div class="row" style="gap:16px">${mono(j.mono, j.company)}<div class="grow"><div class="t-heading-16">${esc(j.company)}</div><div class="t-body-14 muted">${esc(j.title)}${wayText(j).startsWith("you know") ? " · " + esc(wayText(j)) : ""}</div></div>${match(j.match)}</div></div>`).join("")}<p class="t-body-14 muted">+ ${news.length - 2} more in your list</p></div>

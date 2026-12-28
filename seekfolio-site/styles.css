@@ -280,6 +280,57 @@ textarea.fieldbox { resize: vertical; }
 .radio.on { border: 5px solid var(--brand-default); }
 .chip .x { margin-left: 6px; opacity: .7; }
 
+/* Onboarding "how this step works" panel. The form is first in the page; the panel is placed by the grid:
+   a dark brand column on the left at 960px and up, a compact card between the header and the form below that. */
+.onb-split { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-areas: "head" "panel" "body"; align-content: start; }
+.onb-split > .onb-head { grid-area: head; } .onb-split > .onb-body { grid-area: body; width: 100%; } .onb-split > .onb-panel { grid-area: panel; }
+.onb-panel { color: var(--text-inverse); background-color: var(--brand-deep);
+  background-image: radial-gradient(rgba(255,255,255,.07) 1px, transparent 1px), linear-gradient(160deg, var(--brand-deep), #2a2178);
+  background-size: 18px 18px, 100% 100%; }
+.onb-panel .onb-full { display: none; }
+.onb-panel .onb-compact { margin: 0 16px 8px; padding: 16px; }
+.onb-split > .onb-panel { margin: 0 16px; border-radius: var(--radius-md); }
+.onb-slide-h { font: 600 20px/26px var(--font-sans); letter-spacing: -0.01em; }
+.onb-slide-p { font: 400 15px/22px var(--font-sans); margin-top: 12px; color: #fff; }
+.onb-slide-sub { font: 600 13px/18px var(--font-sans); text-transform: uppercase; letter-spacing: .06em; margin-top: 24px; color: var(--brand-tint); }
+.onb-fields { margin-top: 8px; }
+.onb-fields > div { padding: 8px 0; border-top: 1px solid rgba(255,255,255,.18); }
+.onb-fields dt { font: 600 14px/20px var(--font-sans); }
+.onb-fields dd { font: 400 14px/20px var(--font-sans); margin: 2px 0 0; color: #fff; opacity: .92; }
+.onb-more { margin-top: 8px; }
+.onb-more summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; font: 500 14px/20px var(--font-sans); text-decoration: underline; text-underline-offset: 3px; }
+.onb-more[open] summary { margin-bottom: 4px; }
+.onb-dots { display: flex; gap: 8px; margin-top: 32px; }
+.onb-dots span { width: 8px; height: 8px; border-radius: 50%; background: rgba(255,255,255,.35); }
+.onb-dots span.on { width: 24px; border-radius: 4px; background: #fff; }
+.onb-art { margin-bottom: 32px; }
+.onb-art-card, .onb-art-page, .onb-art-boards { max-width: 280px; background: rgba(255,255,255,.1); border: 1px solid rgba(255,255,255,.2); border-radius: var(--radius-md); padding: 16px; }
+.onb-art-top { display: flex; gap: 12px; align-items: center; margin-bottom: 8px; }
+.onb-art-mono { width: 32px; height: 32px; border-radius: 8px; background: #fff; color: var(--brand-deep); display: inline-flex; align-items: center; justify-content: center; font: 700 13px/1 var(--font-sans); flex: none; }
+.onb-art-lines { display: flex; flex-direction: column; gap: 6px; flex: 1; }
+.onb-art-lines span, .onb-art-page span, .onb-art-field { display: block; height: 6px; border-radius: 3px; background: rgba(255,255,255,.35); }
+.onb-art-lines span:last-child { width: 60%; }
+.onb-art-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 6px 0; font: 400 14px/20px var(--font-sans); border-top: 1px solid rgba(255,255,255,.14); }
+.onb-art-field { width: 50%; }
+.onb-art-mark { width: 22px; height: 22px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font: 700 13px/1 var(--font-sans); background: #fff; }
+.onb-art-mark.ok { color: #1b6e3a; } .onb-art-mark.bad { color: #b3261e; } .onb-art-mark.unk { color: var(--brand-deep); }
+.onb-art-page { display: flex; flex-direction: column; gap: 8px; max-width: 200px; }
+.onb-art-page span.h { height: 8px; width: 55%; background: rgba(255,255,255,.7); margin-top: 4px; }
+.onb-art-page span:nth-child(3n) { width: 80%; }
+.onb-art-boards { display: flex; flex-direction: column; gap: 8px; }
+.onb-art-board { display: flex; align-items: center; gap: 12px; font: 400 14px/20px var(--font-sans); }
+.onb-art-board .onb-art-dot { margin-left: auto; width: 8px; height: 8px; border-radius: 50%; background: #7ee2a8; }
+@media (min-width: 960px) {
+  .onb-split { grid-template-columns: 42% minmax(0, 1fr); grid-template-rows: auto 1fr; grid-template-areas: "panel head" "panel body"; }
+  .onb-split > .onb-panel { margin: 0; border-radius: 0; position: sticky; top: 0; height: 100vh; overflow-y: auto; }
+  .onb-panel .onb-full { display: block; padding: 64px 56px; max-width: 560px; }
+  .onb-panel .onb-compact { display: none; }
+  .onb-slide-h { font-size: 32px; line-height: 38px; letter-spacing: -0.02em; }
+  .onb-slide.fade { animation: onb-fade .25s ease both; }
+}
+@keyframes onb-fade { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .onb-slide.fade { animation: none; } }
+
 /* =====================================================================
    Interaction + type polish (reference: SeekFolio Make theme)
    hover = sunken bg / card shadow, active = brand-soft, focus = 2px brand ring
