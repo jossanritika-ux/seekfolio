@@ -5,7 +5,7 @@
 import { age } from "./bubbles.js";
 
 import { api } from "./api.js";
-import { SKILL_PATTERNS } from "./skill-patterns.js";
+import { SKILL_PATTERNS, builtInSkill, customSkillRe } from "./skill-patterns.js";
 import { placeOk, countryOptions, regionOptions, cityOptions, plainHostname } from "./job-fields.js";
 
 export const BOARDS = [
@@ -88,7 +88,7 @@ export function pay(j) {
 const getJson = (url) => api.get(url);
 
 /* ---------- Fit rules: "fit", "miss" or "unknown" (not stated). Never guessed. ---------- */
-export function fitFor(job, S, sponsorNeeded) {
+export function fitFor(job, S, sponsorNeeded, text) {
   const rules = [], add = (name, state, detail) => rules.push({ name, state, detail });
   const t = job.title.toLowerCase();
   const level = /\b(staff|principal)\b/.test(t) ? "Staff" : /\b(senior|sr\.?|lead)\b/.test(t) ? "Senior" : /\b(junior|jr\.?|intern|associate|new grad|early career)\b/.test(t) ? "Entry" : null;
@@ -110,9 +110,12 @@ export function fitFor(job, S, sponsorNeeded) {
   const floor = parseInt(S.salary.replace(/\D/g, ""), 10);
   add("Salary floor", !job.salary ? "unknown" : job.salary.max >= floor ? "fit" : "miss", job.salary ? `${money(job.salary.min)}–${money(job.salary.max)}` : "Salary not stated");
 
+  // A skill the user added is looked for in the posting's text once its page has loaded it; until then only in the title.
   const must = Object.keys(S.skills).filter((k) => S.skills[k]);
-  const absent = must.filter((k) => !sig.skills.includes(k));
-  add("Must-have skills", absent.length ? "miss" : "fit", absent.length ? `${absent.join(", ")} not mentioned` : must.length ? `Mentions ${must.join(", ")}` : "None selected");
+  const hay = typeof text === "string" ? `${job.title}\n${text}` : null;
+  const named = (k) => { const b = builtInSkill(k); if (b) return sig.skills.includes(b); const yes = customSkillRe(k).test(hay ?? job.title); return yes || hay === null ? yes || null : false; };
+  const found = must.map((k) => [k, named(k)]), absent = found.filter(([, v]) => v === false).map(([k]) => k), unread = found.filter(([, v]) => v === null).map(([k]) => k);
+  add("Must-have skills", absent.length ? "miss" : unread.length ? "unknown" : "fit", absent.length ? `${absent.join(", ")} not mentioned` : unread.length ? `${unread.join(", ")}: open the posting to check` : must.length ? `Mentions ${must.join(", ")}` : "None selected");
 
   if (sponsorNeeded) {
     const no = sig.sponsorship === "no", yes = sig.sponsorship === "yes";
@@ -267,8 +270,7 @@ export function createLive(h) {
   const ago = (d) => { const a = age(d); return a ? `Posted ${a === "Today" ? "today" : a}` : "Date not stated"; };
   const summary = (f) => [`<span class="ok">✓ ${f.fit} of ${f.rules.length} rules fit</span>`, f.miss ? `<span class="bad">✕ ${f.miss} ${f.miss === 1 ? "doesn’t" : "don’t"}</span>` : "", f.unknown ? `<span class="muted">${f.unknown} not stated</span>` : ""].filter(Boolean).join(" · ");
 
-  function filtered() {
-    const S = h.S();
+  function filtered(S = h.S()) {
     let list = S.liveTab === "saved" ? Object.values(S.liveSaved) : L.jobs.filter((j) => matchesTitle(j.title, S.titles));
     list = list.filter((j) => placeOk(j, S) && S.jobState[j.id] !== "hidden");
     const q = S.query.trim().toLowerCase();
@@ -294,6 +296,41 @@ export function createLive(h) {
       <span class="pager-count t-body-14 muted">${(L.page - 1) * PER_PAGE + 1}–${Math.min(L.page * PER_PAGE, total)} of ${total}</span></nav>`;
   }
 
+  // "Widen filters": what empties the list is what the list filters on (here, in `filtered`, and on the server, JobSearch):
+  // job titles, the place and the search box. Fit rules only sort, so they are not offered. Each button may show how
+  // many postings it would bring back: worked out here from the loaded list, or with one search of one posting per
+  // button, sent only while the list is empty, after a pause.
+  const RELAX = [
+    ["titles", "Show all job titles", (S) => Object.values(S.titles).some(Boolean), (S) => ({ titles: Object.fromEntries(Object.keys(S.titles).map((t) => [t, false])) }), "Showing all job titles."],
+    ["place", "Any location", (S) => !!(S.country || S.region || S.city), () => ({ country: "", region: "", city: "" }), "Showing every location."],
+    ["query", "Clear the search", (S) => !!S.query.trim(), () => ({ query: "" }), "Search cleared."],
+  ];
+  const W = { counts: {}, timer: 0 };
+  const relaxed = (S, change) => ({ ...S, ...change(S) });
+  function widenCounts(S, paged) {
+    const active = RELAX.filter(([, , on]) => on(S)).slice(0, 5);
+    if (!paged) return Object.fromEntries(active.map(([k, , , change]) => [k, filtered(relaxed(S, change)).length]));
+    const asks = active.map(([k, , , change]) => [k, JSON.stringify({ ...searchBody(relaxed(S, change)), page: 1, pageSize: 1 })]);
+    const todo = asks.filter(([, key]) => !(key in W.counts));
+    if (todo.length) {
+      clearTimeout(W.timer);
+      W.timer = setTimeout(async () => {
+        await Promise.all(todo.map(async ([, key]) => {
+          if (key in W.counts) return;
+          W.counts[key] = null;
+          try { W.counts[key] = (await api.send("POST", "/api/jobs/search", JSON.parse(key))).total; } catch { /* shown without a count */ }
+        }));
+        h.render();
+      }, 400);
+    }
+    return Object.fromEntries(asks.map(([k, key]) => [k, Number.isInteger(W.counts[key]) ? W.counts[key] : null]));
+  }
+  function widenPanel(S, paged) {
+    const counts = widenCounts(S, paged), active = RELAX.filter(([, , on]) => on(S));
+    const buttons = active.map(([k, label]) => btn(counts[k] == null ? label : `${label} · ${counts[k]} posting${counts[k] === 1 ? "" : "s"}`, { a: "widen", v: k, cls: "sm" })).join("");
+    return `<div class="panel widen"><h3 class="t-heading-16">No jobs match all your rules</h3><p class="t-body-14 muted" style="margin-top:8px">${active.length ? "Widen one filter to see more postings. Your fit rules only sort the list, so they are not the cause." : "No open postings right now. Try again later."}</p>${buttons ? `<div class="row wrap-row" style="margin-top:16px;gap:8px">${buttons}</div>` : ""}</div>`;
+  }
+
   function jobsView() {
     const S = h.S(), paged = serverSide() && S.liveTab !== "saved";
     if (!serverSide()) ensure();
@@ -308,7 +345,7 @@ export function createLive(h) {
     const pages = Math.max(1, Math.ceil(total / PER_PAGE));
     if (total && !paged) L.page = Math.min(L.page, pages); // e.g. after hiding the last job on the last page
     const list = S.liveTab === "saved" || status === "ready"
-      ? (paged ? rows : rows.slice((L.page - 1) * PER_PAGE, L.page * PER_PAGE)).map(card).join("") || `<div class="panel"><h3 class="t-heading-16">${S.liveTab === "saved" ? "Nothing saved yet" : "No postings match"}</h3><p class="t-body-14 muted" style="margin-top:8px">${S.liveTab === "saved" ? "Live jobs you save show up here." : "Your job titles, search or location are hiding every posting."}</p>${S.liveTab === "saved" ? "" : `<div style="margin-top:16px">${btn("Expand filters to view jobs", { a: "liveall", cls: "primary" })}</div>`}</div>`
+      ? (paged ? rows : rows.slice((L.page - 1) * PER_PAGE, L.page * PER_PAGE)).map(card).join("") || (S.liveTab === "saved" ? `<div class="panel"><h3 class="t-heading-16">Nothing saved yet</h3><p class="t-body-14 muted" style="margin-top:8px">Live jobs you save show up here.</p></div>` : widenPanel(S, paged))
       : state;
     return `<div class="wrap"><h1 class="t-heading-28">Jobs</h1>
       <p class="t-body-15 muted" style="margin-top:8px">${`Real postings from ${boards() ? boards() + " " : ""}company job boards.`}${L.at ? ` Fetched at ${L.at.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}.` : ""} <button class="link" data-a="livereload">Refresh</button></p>
@@ -327,7 +364,7 @@ export function createLive(h) {
   function detailView(id) {
     const S = h.S(), j = find(id);
     if (!j) { ensure(); return `<div class="wrap"><a class="back t-body-14" href="#/jobs">← Back</a><div class="panel" style="margin-top:16px">${L.status === "ready" ? "This posting is no longer on the company’s board." : L.status === "error" ? "Couldn’t load live jobs. Go back and try again." : "Loading the posting…"}</div></div>`; }
-    const f = fitFor(j, S, h.visaOn()), named = skillsOf(j);
+    const f = fitFor(j, S, h.visaOn(), textFor(j)), named = skillsOf(j);
     const mine = new Set([...S.onb.skills, ...(S.onb.skills.includes("Component library") ? ["Design systems"] : []), ...(S.onb.skills.includes("Accessibility") ? ["Accessibility (WCAG)"] : [])]);
     const has = named.filter((n) => mine.has(n)), not = named.filter((n) => !mine.has(n));
     const asking = S.opened.some((o) => o.id === j.id), isApplied = S.apps.some((a) => a.id === j.id + "-app");
@@ -359,6 +396,13 @@ export function createLive(h) {
     livecopy: (el) => { navigator.clipboard?.writeText(el.dataset.v); h.toast("Email copied."); },
     livereload: () => { R.key = null; R.places = null; if (serverSide() && h.S().liveTab !== "saved") { R.status = "idle"; h.render(); } else { L.status = "idle"; load(); } },
     // Clears everything that narrows the list. Jobs marked "Not interested" stay hidden.
+    widen: (el) => {
+      const S = h.S(), r = RELAX.find(([k]) => k === el.dataset.v); if (!r) return;
+      const change = r[3](S), before = Object.fromEntries(Object.keys(change).map((k) => [k, S[k]]));
+      Object.assign(S, change); L.page = 1;
+      h.setUndo(() => { Object.assign(S, before); L.page = 1; });
+      h.toast(r[4], true);
+    },
     liveall: () => { const S = h.S(); Object.keys(S.titles).forEach((t) => { S.titles[t] = false; }); S.query = S.country = S.region = S.city = ""; S.liveTab = "all"; L.page = 1; h.go("jobs"); h.render(); },
     livetab: (el) => { h.S().liveTab = el.dataset.v; h.render(); },
     livepage: (el) => { L.page = Number(el.dataset.v); h.render(); const top = document.querySelector(".jobs-grid"); top?.scrollIntoView({ block: "start" }); document.querySelector('.pager [aria-current="page"]')?.focus({ preventScroll: true }); },
@@ -389,14 +433,17 @@ export function createLive(h) {
     return L.jobs.filter((j) => matchesTitle(j.title, S.titles) && placeOk(j, S) && S.jobState[j.id] !== "hidden")
       .sort((a, b) => new Date(b.posted) - new Date(a.posted)).slice(0, n);
   }
-  // Posted within the last `hours` for your job titles, newest first.
+  // Posted within the last `hours`, newest first. Hidden jobs never show.
   // A date with no time only counts in windows of days, and not when it's dated today (no hour to show).
-  function recent(hours) {
+  // `place`: "full" is your country, state and city; "country" drops the state and city; "any" is anywhere.
+  // `titles: false` drops your job titles.
+  function recent(hours, { place = "full", titles = true } = {}) {
     const S = h.S();
+    const where = place === "any" ? () => true : place === "country" ? (j) => placeOk(j, { country: S.country }) : (j) => placeOk(j, S);
     return L.jobs.filter((j) => {
       const dateOnly = /^\d{4}-\d{2}-\d{2}$/.test(String(j.posted));
       if (dateOnly && (hours <= 24 || age(j.posted) === "Today")) return false;
-      return Date.now() - new Date(j.posted) <= hours * 36e5 && matchesTitle(j.title, S.titles) && placeOk(j, S) && S.jobState[j.id] !== "hidden";
+      return Date.now() - new Date(j.posted) <= hours * 36e5 && (!titles || matchesTitle(j.title, S.titles)) && where(j) && S.jobState[j.id] !== "hidden";
     }).sort((a, b) => new Date(b.posted) - new Date(a.posted));
   }
   const loadState = () => L.status;

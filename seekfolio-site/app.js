@@ -273,10 +273,24 @@ const tone = (ini) => (ini.charCodeAt(0) * 31 + (ini.charCodeAt(1) || 0)) % 7;
 const ava = (p) => `<span class="ava tone-${tone(p.ini)}" aria-hidden="true">${esc(p.ini)}</span>`;
 
 /* ---------------- screens ---------------- */
-// The last 24 hours; if there's nothing new for your titles, the last 7 days, and the heading says so.
+// The last 24 hours for your titles and place, then wider steps over the last 7 days, stopping at the first
+// that has postings. The heading says which step it is, and a note says what was dropped.
+const theCountry = (c) => { const n = countryName(c); return /^(United |Netherlands$|Philippines$|Bahamas$|Czech Republic$|Dominican Republic$|Gambia$|Maldives$)/.test(n) ? `the ${n}` : n; };
+function bubbleLadder() {
+  const W = 168, within = [S.city, S.region].filter((v) => String(v || "").trim()).join(", "), country = String(S.country || "").trim();
+  const steps = [
+    () => ({ items: live.recent(24), span: "last 24 hours" }),
+    () => ({ items: live.recent(W), span: "last 7 days" }),
+    () => country && within && { items: live.recent(W, { place: "country" }), span: `last 7 days · ${countryName(country)}`, note: `None in ${within} yet, so showing ${theCountry(country)}.` },
+    () => country && { items: live.recent(W, { place: "any" }), span: "last 7 days · all locations", note: `None in ${within ? `${within} or ` : ""}${theCountry(country)} yet, so showing all locations.` },
+    () => { const items = live.recent(W, { titles: false }); return { items: items.length ? items : live.recent(W, { titles: false, place: "any" }), span: "last 7 days · all new jobs", note: "Nothing new for your job titles, so showing all new postings." }; },
+  ];
+  for (const step of steps) { const s = step(); if (s && s.items.length) return s; }
+  return { items: [], span: "last 7 days" };
+}
 function bubbleRow() {
-  const day = live.recent(24), items = day.length ? day : live.recent(168);
-  return bubbles(items.slice(0, 24), { esc, mono, ready: live.loadState() === "ready", span: day.length ? "last 24 hours" : "last 7 days" });
+  const { items, span, note } = bubbleLadder();
+  return bubbles(items.slice(0, 24), { esc, mono, ready: live.loadState() === "ready", span, note });
 }
 
 function today() {
@@ -323,8 +337,56 @@ function today() {
     </aside></div><p class="eyebrow" style="text-align:center;margin-top:48px">More replies, less busywork.</p></div>`;
 }
 
+/* ---------------- must-have skills ---------------- */
+// A signed-in account with a resume picks from its own skills: the profile's, the ones its resume lines name and the ones it
+// added. Without a resume it gets the profile's and the sample list; the demo keeps the sample list. At most 5 are ticked.
+const MAX_MUST = 5, MAX_SKILL_LEN = 60;
+const uniqueCi = (list) => list.filter((s, i, a) => s && a.findIndex((x) => x.toLowerCase() === s.toLowerCase()) === i);
+const DEFAULT_SKILLS = JSON.stringify(fresh().skills);
+function mustSkills() {
+  const added = S.addedSkills || [], ticked = Object.keys(S.skills).filter((k) => S.skills[k]);
+  if (!real()) return { own: false, found: D.SKILLS.length, list: uniqueCi([...D.SKILLS, ...added, ...ticked]) };
+  const lines = ownLines();
+  const mine = new Set(added.map((k) => k.toLowerCase()));
+  const found = uniqueCi([...S.onb.skills, ...(lines ? tailorSkillsIn(lines.join("\n")) : D.SKILLS)]).filter((k) => !mine.has(k.toLowerCase()));
+  return { own: !!lines, found: found.length, list: uniqueCi([...found, ...added, ...ticked]) };
+}
+const tickedCount = () => Object.values(S.skills).filter(Boolean).length;
+const skillRow = (k, full) => {
+  const on = !!S.skills[k], off = full && !on, mine = (S.addedSkills || []).some((x) => x.toLowerCase() === k.toLowerCase());
+  return `<div class="row" style="gap:8px"><button class="check-row grow" role="checkbox" aria-checked="${on}" data-a="skill" data-v="${esc(k)}" ${off ? "disabled" : ""}><span class="check ${on ? "on" : ""}"></span><span class="t-body-14">${esc(k)}</span></button>${mine ? `<button class="btn ghost sm" data-a="fitskilldel" data-v="${esc(k)}" aria-label="Remove ${esc(k)}">×</button>` : ""}</div>`;
+};
+function skillsBlock() {
+  const m = mustSkills();
+  // A resume's own list starts with nothing ticked (not the sample's Figma).
+  if (m.own && JSON.stringify(S.skills) === DEFAULT_SKILLS) S.skills = {};
+  const n = tickedCount(), full = n >= MAX_MUST;
+  const intro = m.own ? `You have ${m.found} skill${m.found === 1 ? "" : "s"} in your resume. Select up to ${MAX_MUST} that a job must mention.` : `A job must mention every skill you check. Select up to ${MAX_MUST}.`;
+  const adding = ui.addingSkill ? `<div class="panel" style="margin-top:8px;padding:12px"><label class="field-label t-body-14" for="fit-newskill" style="margin-top:0">New skill</label>
+    <div class="row" style="gap:8px;margin-top:4px"><input id="fit-newskill" class="fieldbox grow" maxlength="${MAX_SKILL_LEN}" data-a="fitnewskill" data-input value="${esc(ui.newSkill || "")}" placeholder="For example Kotlin or Service design">${btn("Add", { a: "fitskilladd", cls: "primary sm" })}${btn("Cancel", { a: "fitskillcancel", cls: "ghost sm" })}</div>
+    ${ui.skillErr ? `<p class="t-body-14" role="alert" style="margin-top:8px">${esc(ui.skillErr)}</p>` : ""}
+    ${ownLines() ? `<div style="margin-top:8px">${check(ui.alsoResume, "Also add to my resume", "fitskillresume", "")}</div>` : ""}</div>` : btn("+ Add skill", { a: "addskill", cls: "ghost" });
+  const consent = ui.skillConsent ? `<div class="panel" style="margin-top:8px;padding:12px" role="status"><p class="t-body-14">To add “${esc(ui.skillConsent)}” to your resume, SeekFolio needs to store your resume.</p><div style="margin-top:8px">${check(!!ui.resumeTick, RESUME_CONSENT, "resumetick", "")}</div><div class="row" style="gap:8px;margin-top:8px">${btn("Add to my resume", { a: "fitskillconsent", cls: "primary sm", dis: !ui.resumeTick })}${btn("Not now", { a: "fitskillnoconsent", cls: "ghost sm" })}</div></div>` : "";
+  return `<div class="row between t-body-14-m" style="margin-top:24px"><span>Must-have skills</span><span class="t-body-14 muted">${n} selected</span></div>
+  <p class="t-body-14 muted" style="margin-top:4px">${intro}</p>${full ? `<p class="t-body-14" style="margin-top:4px" role="status">Untick one to choose another.</p>` : ""}
+  <div style="margin-top:8px">${m.list.map((k) => skillRow(k, full)).join("")}</div>
+  ${adding}${consent}
+  ${real() && !m.own ? `<p class="t-body-14" style="margin-top:8px"><a class="link" href="#/profile/settings">Upload your resume to list your own skills</a></p>` : `<p class="t-body-14 muted" style="margin-top:8px">Skills come from your ${real() ? "resume and profile" : "resume"} and the ones you add.</p>`}`;
+}
+// Adds one skill to the stored resume's skills line (its own label and separator), or a last line "Skills: <skill>".
+// The page's lines change only once the server has kept them.
+async function addSkillToResume(v) {
+  const lines = [...ownLines()], sl = findSkillsLine(lines, tailorSkillsIn);
+  if (sl) lines[sl.at] = sl.head + [...sl.items, v].join(sl.sep); else lines.push(`Skills: ${v}`);
+  if (resumeGate()) { ui.skillConsent = v; render(); return; }
+  const err = await sync.pushResume({ onb: { ...S.onb, resumeLines: lines } }, true);
+  if (err?.status === 403) { ui.skillConsent = v; render(); return; }
+  if (err) { toast(`Couldn’t add ${v} to your resume. Try again.`); return; }
+  S.onb.resumeLines = lines; ui.skillConsent = null; toast(`Added ${v} to your resume.`);
+}
+
 const fitFields = () => {
-  const sel = Object.values(S.titles).filter(Boolean).length, skillsSel = Object.values(S.skills).filter(Boolean).length;
+  const sel = Object.values(S.titles).filter(Boolean).length;
   return `
   <div class="row between t-body-14-m"><span>Job titles</span><span class="t-body-14 muted">${sel} selected</span></div>
   <p class="t-body-14 muted" style="margin-top:4px">Show jobs with any of these titles. Select none to see all jobs.</p>
@@ -341,11 +403,7 @@ const fitFields = () => {
   <label class="field-label t-body-14">Salary floor</label>${select(D.SALARY, S.salary, "salary", "Salary floor")}
   <label class="field-label t-body-14">Work authorization</label>${select(D.AUTH, S.auth, "auth", "Work authorization")}
   ${S.auth !== D.AUTH[0] ? `<div style="margin-top:8px">${check(S.h1b, "Also show companies with past H-1B filings (public records)", "h1b", "")}</div>` : ""}
-  <div class="row between t-body-14-m" style="margin-top:24px"><span>Must-have skills</span><span class="t-body-14 muted">${skillsSel} selected</span></div>
-  <p class="t-body-14 muted" style="margin-top:4px">A job must mention every skill you check.</p>
-  <div style="margin-top:8px">${D.SKILLS.map((k) => check(S.skills[k], k, "skill", k)).join("")}</div>
-  <button class="btn ghost" data-a="addskill">+ Add skill</button>
-  <p class="t-body-14 muted" style="margin-top:8px">Skills come from your ${real() ? "profile" : "resume"} and the postings you view.</p>
+  ${skillsBlock()}
   <div class="divider" style="margin-top:24px;padding-top:16px"><button class="row between brand-text t-body-14-m" style="width:100%;min-height:44px" data-a="more"><span>More rules: deal-breakers</span><span>${S.more ? "⌃" : "⌄"}</span></button>
   ${S.more ? `<div>${check(S.moreRules.onsite, "Hide jobs that need 5 days on-site", "moreRule", "onsite")}${check(S.moreRules.nosalary, "Hide jobs with no salary listed", "moreRule", "nosalary")}${check(S.moreRules.agency, "Hide staffing agencies", "moreRule", "agency")}</div>` : ""}</div>
   <div class="divider t-body-14 muted" style="margin-top:24px;padding-top:16px">Changes apply right away.</div>`;
@@ -565,9 +623,31 @@ function followupModal() {
     <div class="row" style="margin-top:16px">${btn("Send from my Gmail", { a: "fusend", cls: "primary" })}${btn("Copy text", { a: "fucopy" })}${btn("Cancel", { a: "closemodal", cls: "ghost" })}</div></div></div>`;
 }
 
+/* ---------------- "How job fit rules work" ---------------- */
+// Shown once per browser on the first visit to Fit rules (S.fitTourSeen, kept with the rest of this browser's state),
+// then from the link next to the heading. Next, Back and Done move through it; Escape closes it.
+const TOUR = [
+  ["Job titles decide what you see", "Job titles decide which postings you see. Pick the titles you want, or none to see every posting."],
+  ["Each rule marks a posting", "Each rule (level, experience, location, salary floor, must-have skills and work authorisation) marks a posting ✓ fits, ✗ doesn’t, or ? not stated. The Jobs list sorts by how many fit when you choose “Most rules fit”."],
+  ["Must-have skills", "A posting must mention every skill you tick, so tick up to 5 that matter most. You can add your own skills too."],
+  ["Deal-breakers", "Deal-breakers, under More rules, hide postings entirely."],
+  ["Nothing showing?", "If no postings show, use Widen filters on the Jobs page. Each button relaxes one filter, and Undo puts it back."],
+];
+function tourPanel() {
+  const i = ui.tour, [h, p] = TOUR[i], last = i === TOUR.length - 1;
+  return `<section class="panel tour" role="dialog" aria-modal="false" aria-labelledby="tour-h" aria-describedby="tour-p" style="margin-bottom:16px;max-width:608px" data-tour>
+    <div class="row between"><span class="eyebrow">How job fit rules work · Step ${i + 1} of ${TOUR.length}</span><button class="btn ghost sm" data-a="tourclose" aria-label="Close how fit rules work">×</button></div>
+    <h3 class="t-heading-16" id="tour-h" tabindex="-1" style="margin-top:8px">${esc(h)}</h3><p class="t-body-14" id="tour-p" style="margin-top:8px">${esc(p)}</p>
+    <div class="row" style="gap:8px;margin-top:16px">${btn("Back", { a: "tourback", cls: "sm", dis: i === 0 })}${last ? btn("Done", { a: "tourclose", cls: "primary sm" }) : btn("Next", { a: "tournext", cls: "primary sm" })}</div></section>`;
+}
+const tourFocus = () => document.getElementById("tour-h")?.focus();
+const tourClose = () => { ui.tour = null; render(); document.querySelector('[data-a="touropen"]')?.focus(); };
+
 function profile(tab) {
   if (tab === "links") tab = "resume";
   S.profileTab = tab;
+  const firstTour = tab === "fit" && !S.fitTourSeen;
+  if (firstTour) { S.fitTourSeen = true; ui.tour = 0; setTimeout(tourFocus, 0); }
   const tabs = [["fit", "Fit rules"], ["resume", "Resume and links"], ["accounts", "Connected accounts"], ["settings", "Settings"]];
   const cur = tabs.find((t) => t[0] === tab) || tabs[0];
   const row = (i, inner) => `<div class="row between" style="padding:16px 0;${i ? "border-top:1px solid var(--border-default);" : ""}align-items:flex-start;gap:24px">${inner}</div>`;
@@ -575,7 +655,7 @@ function profile(tab) {
   const vers = real() ? [] : [["northstar", "Northstar Studio", nsApplied ? "Sent · applied Dec 4" : "Not applied yet", t.state === "done" ? `${t.ch.length} changes · Dec 2` : "in progress"], ["lumen", "Lumen Health", "Sent · applied Nov 27", "2 changes · Nov 27"], ["fernway", "Fernway", "Sent · applied Nov 24", "4 changes · Nov 24"]].filter((v) => !S.versionsDeleted[v[0]]);
   const hunterLeft = (real() ? 25 : 18) - Object.keys(S.lookups).filter((k) => k !== "northstar").length;
   const body = {
-    fit: `<p class="t-body-14 muted">The same settings as the rules on Jobs: titles, level, experience, location, salary, authorization, and skills.</p><div class="panel" style="margin-top:16px;max-width:608px">${fitFields()}</div>`,
+    fit: `${ui.tour != null ? tourPanel() : ""}<p class="t-body-14 muted">The same settings as the rules on Jobs: titles, level, experience, location, salary, authorization, and skills.</p><div class="panel" style="margin-top:16px;max-width:608px">${fitFields()}</div>`,
     resume: `<div class="eyebrow">Original</div>${real() ? `<div class="panel" style="margin-top:8px"><p class="${ownLines() ? "t-body-15-m" : "t-body-14 muted"}">${ownLines() ? `${esc(S.onb.file)} · ${ownLines().length} ${ownLines().length === 1 ? "line" : "lines"}` : "No resume yet. Add one in Settings."}</p><div style="margin-top:12px">${btn(ownLines() ? "Manage in Settings" : "Go to Settings", { a: "nav", v: "profile/settings" })}</div></div>` : `<div class="panel row" style="margin-top:8px;gap:16px"><div class="grow"><div class="t-heading-16">Ritika_Jossan_Resume.docx</div><div class="t-body-14 muted">1 page · Updated Nov 20 · Your original. Tailoring never changes it.</div></div>${btn("Open PDF", { a: "pdfresume" })}${btn("Word", { a: "dlresume" })}${btn("Replace file", { a: "toast", v: "Replacing the file is simulated in this prototype." })}</div>`}
       <div class="eyebrow" style="margin-top:32px">Tailored versions · ${vers.length}</div>
       <div class="panel" style="margin-top:8px;padding-top:0;padding-bottom:0">${vers.length ? vers.map(([id, co, st, n], i) => row(i, `<div class="grow"><div class="row" style="gap:12px"><span class="t-heading-16">${co}</span><span class="badge ${st.startsWith("Not") ? "waiting" : ""}">${st}</span></div><div class="t-body-14 muted" style="margin-top:4px">${n}</div></div><div class="row">${btn("Open", { a: "openver", v: id })}${btn("Delete", { a: "delver", v: id, cls: "ghost u" })}</div>`)).join("") : `<p class="t-body-14 muted" style="padding:16px 0">No tailored versions yet.</p>`}</div>
@@ -596,7 +676,7 @@ function profile(tab) {
       <div class="divider" style="margin-top:24px;padding-top:24px"><div class="t-heading-16">Stored in this browser</div><p class="t-body-15" style="margin-top:8px">Saved jobs, applications, resume versions, and messages stay on this device. Use Demo controls to show screen IDs or reset all starting data.</p><div style="margin-top:16px">${btn("Reset demo data", { a: "reset" })}${btn("Replay onboarding", { a: "nav", v: "welcome", cls: "ghost" })}</div></div></div>${account.settingsBlocks()}`,
   }[cur[0]];
   return `<div class="wrap"><h1 class="t-heading-28">Profile</h1><p class="t-body-15 muted" style="margin-top:8px">Your preferences, original resume, and work links.</p>
-    <div class="profile-grid" style="margin-top:32px"><nav class="panel" style="padding:12px" aria-label="Profile sections">${tabs.map(([k, l]) => `<a class="side-tab ${k === cur[0] ? "active" : ""}" href="#/profile/${k}"><span>${l}</span><span>›</span></a>`).join("")}</nav><section><h2 class="t-heading-20" style="margin-bottom:8px">${cur[1]}</h2>${body}</section></div></div>`;
+    <div class="profile-grid" style="margin-top:32px"><nav class="panel" style="padding:12px" aria-label="Profile sections">${tabs.map(([k, l]) => `<a class="side-tab ${k === cur[0] ? "active" : ""}" href="#/profile/${k}"><span>${l}</span><span>›</span></a>`).join("")}</nav><section>${cur[0] === "fit" ? `<div class="row between" style="margin-bottom:8px;align-items:baseline"><h2 class="t-heading-20">${cur[1]}</h2>${ui.tour == null ? `<button class="link t-body-14" data-a="touropen">How fit rules work</button>` : ""}</div>` : `<h2 class="t-heading-20" style="margin-bottom:8px">${cur[1]}</h2>`}${body}</section></div></div>`;
 }
 
 /* ---------------- side sheets ---------------- */
@@ -787,8 +867,40 @@ const A = {
   reset: () => { S = fresh(); if (real()) blankSamples(); ui = { modal: null, sheet: null, toast: null, demo: false, prog: 0, findTimer: null }; go("today"); render(); toast("Demo data reset."); },
   title: (el) => { S.titles[el.dataset.v] = !S.titles[el.dataset.v]; render(); },
   addtitle: () => toast("Adding custom titles is simulated in this prototype."),
-  addskill: () => toast(`New skills come from your ${real() ? "profile" : "resume"} and the postings you view.`),
-  skill: (el) => { S.skills[el.dataset.v] = !S.skills[el.dataset.v]; render(); },
+  addskill: () => { Object.assign(ui, { addingSkill: true, newSkill: "", skillErr: "", alsoResume: false }); render(); document.getElementById("fit-newskill")?.focus(); },
+  fitnewskill: (el) => { ui.newSkill = el.value; },
+  fitskillresume: () => { ui.alsoResume = !ui.alsoResume; render(); },
+  fitskillcancel: () => { Object.assign(ui, { addingSkill: false, newSkill: "", skillErr: "" }); render(); document.querySelector('[data-a="addskill"]')?.focus(); },
+  fitskilladd: () => {
+    const v = (ui.newSkill || "").trim().replace(/\s+/g, " ").slice(0, MAX_SKILL_LEN);
+    if (!v) { ui.skillErr = "Type a skill first."; render(); return; }
+    if (mustSkills().list.some((k) => k.toLowerCase() === v.toLowerCase())) { ui.skillErr = `${v} is already in the list.`; render(); return; }
+    const toResume = ui.alsoResume && !!ownLines();
+    S.addedSkills = [...(S.addedSkills || []), v];
+    if (!S.onb.skills.some((k) => k.toLowerCase() === v.toLowerCase())) S.onb.skills.push(v);
+    S.skills[v] = tickedCount() < MAX_MUST;
+    Object.assign(ui, { addingSkill: false, newSkill: "", skillErr: "", alsoResume: false });
+    sync.pushProfile(S);
+    if (toResume) addSkillToResume(v); else render();
+  },
+  // Removing a skill from the list takes it out of the fit rules and the profile, never out of the resume.
+  fitskilldel: (el) => {
+    const v = el.dataset.v, low = v.toLowerCase();
+    S.addedSkills = (S.addedSkills || []).filter((k) => k.toLowerCase() !== low);
+    S.onb.skills = S.onb.skills.filter((k) => k.toLowerCase() !== low);
+    delete S.skills[v]; sync.pushProfile(S); render();
+  },
+  fitskillconsent: async () => {
+    const v = ui.skillConsent; if (!v || !ui.resumeTick) return;
+    try { await sync.grant("resume_storage"); } catch { toast("Couldn’t save your choice. Try again."); return; }
+    ui.skillConsent = null; ui.resumeTick = false; await addSkillToResume(v);
+  },
+  fitskillnoconsent: () => { ui.skillConsent = null; render(); },
+  touropen: () => { ui.tour = 0; render(); tourFocus(); },
+  tournext: () => { ui.tour = Math.min(TOUR.length - 1, ui.tour + 1); render(); tourFocus(); },
+  tourback: () => { ui.tour = Math.max(0, ui.tour - 1); render(); tourFocus(); },
+  tourclose: () => tourClose(),
+  skill: (el) => { const k = el.dataset.v; if (!S.skills[k] && tickedCount() >= MAX_MUST) return; S.skills[k] = !S.skills[k]; render(); },
   more: () => { S.more = !S.more; render(); },
   moreRule: (el) => { S.moreRules[el.dataset.v] = !S.moreRules[el.dataset.v]; render(); },
   h1b: () => { S.h1b = !S.h1b; render(); },
@@ -945,8 +1057,10 @@ document.addEventListener("keydown", (e) => {
   const opts = [...dd.querySelectorAll(".dd-opt")], i = opts.indexOf(e.target);
   opts[(i + (e.key === "ArrowDown" ? 1 : -1) + opts.length) % opts.length]?.focus();
 });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && ui.tour != null && !ui.modal && !ui.sheet && !ui.dd && route()[0] === "profile") { e.preventDefault(); tourClose(); } });
+document.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.matches?.('[data-a="fitnewskill"]')) { e.preventDefault(); A.fitskilladd(); } });
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && (ui.modal || ui.sheet)) { ui.modal = null; ui.sheet = null; render(); } });
-window.addEventListener("hashchange", () => { window.scrollTo(0, 0); S.openFilter = null; if (!location.hash.startsWith("#/message")) { /* keep sheet only when returning to the job */ } render(); });
+window.addEventListener("hashchange", () => { window.scrollTo(0, 0); S.openFilter = null; if (route()[0] !== "profile") ui.tour = null; if (!location.hash.startsWith("#/message")) { /* keep sheet only when returning to the job */ } render(); });
 if (!location.hash) location.hash = "#/today";
 // Who is signed in and whether their rules are confirmed; an account that is not is sent to onboarding. Rules the
 // server holds are shown here, so a new browser does not start from the defaults and then overwrite them.

@@ -33,4 +33,21 @@ class JobSearchIT extends AccountsIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.places").isArray());
     }
+
+    @Test
+    void moreThanFiveMustHaveSkillsOrALongOneIsA400() throws Exception {
+        String session = signIn("bea@example.com");
+        String csrf = new ObjectMapper().readTree(mvc.perform(from(get("/api/me")).cookie(cookie(session)))
+                .andReturn().getResponse().getContentAsString()).get("csrf").asText();
+        String six = "{\"sort\":\"newest\",\"rules\":{\"skills\":[\"a\",\"b\",\"c\",\"d\",\"e\",\"f\"]}}";
+        String longOne = "{\"sort\":\"fit\",\"rules\":{\"skills\":[\"" + "x".repeat(61) + "\"]}}";
+        String five = "{\"sort\":\"fit\",\"rules\":{\"skills\":[\"R\",\"C++\",\"Node.js\",\"100%\",\"a_b\"]}}";
+
+        for (String body : new String[] {six, longOne}) {
+            mvc.perform(from(post("/api/jobs/search")).cookie(cookie(session)).header("X-SeekFolio-CSRF", csrf)
+                    .contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isBadRequest());
+        }
+        mvc.perform(from(post("/api/jobs/search")).cookie(cookie(session)).header("X-SeekFolio-CSRF", csrf)
+                .contentType(MediaType.APPLICATION_JSON).content(five)).andExpect(status().isOk());
+    }
 }

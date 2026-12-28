@@ -28,3 +28,11 @@ const EXTRA_PATTERNS = [
 ];
 export const TAILOR_PATTERNS = [...SKILL_PATTERNS, ...EXTRA_PATTERNS];
 export const tailorSkillsIn = (text) => TAILOR_PATTERNS.filter(([, re]) => re.test(text)).map(([n]) => n);
+
+// A must-have skill the user typed. One of SKILL_PATTERNS (in any case) is read from the posting's signals as before; any other
+// is matched as a whole word or phrase, case-insensitive, every character literal ("C++", "Node.js"), never inside a longer
+// word ("R" is not in "React"). The API's CustomSkills.java follows the same rule.
+const BUILT_IN = new Map(SKILL_PATTERNS.map(([n]) => [n.toLowerCase(), n]));
+export const builtInSkill = (name) => BUILT_IN.get(String(name ?? "").trim().toLowerCase()) ?? null;
+const literal = (word) => word.replace(/[\\^$.*+?()[\]{}|/]/g, "\\$&");
+export const customSkillRe = (name) => new RegExp(`(?<![\\p{L}\\p{N}_])${String(name).trim().split(/\s+/).map(literal).join("\\s+")}(?![\\p{L}\\p{N}_])`, "iu");
