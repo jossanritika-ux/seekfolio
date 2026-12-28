@@ -16,9 +16,9 @@ export function age(posted, now = Date.now()) {
   return mins < 1440 ? say(Math.floor(mins / 60), "hour") : say(Math.floor(mins / 1440), "day");
 }
 
-export function bubbles(items, { esc, mono, ready, span }) {
-  const head = (extra) => `<section class="bubbles" aria-label="Jobs from the ${span}"><div class="row between"><h2 class="t-heading-20">Popping up now <span class="t-body-14 muted">· ${span}</span></h2>${extra}</div>`;
-  if (!items.length) return ready ? `${head("")}<p class="bubble-none t-body-14 muted">No new postings for your job titles in the last 7 days. <a class="link" href="#/jobs">See all jobs</a></p></section>` : "";
+export function bubbles(items, { esc, mono, ready, span, note = "" }) {
+  const head = (extra) => `<section class="bubbles" aria-label="Jobs from the ${esc(span)}"><div class="row between"><h2 class="t-heading-20">Popping up now <span class="t-body-14 muted">· ${esc(span)}</span></h2>${extra}</div>${note ? `<p class="bubble-note t-body-14 muted">${esc(note)}</p>` : ""}`;
+  if (!items.length) return ready ? `${head("")}<p class="bubble-none t-body-14 muted">No postings in the last 7 days. <a class="link" href="#/jobs">See all jobs</a></p></section>` : "";
   // Two rows when there is enough to fill them. A short list repeats so the row can keep scrolling.
   const split = items.length >= 8 ? [items.filter((_, i) => i % 2 === 0), items.filter((_, i) => i % 2 === 1)] : [items];
   const rows = split.map((r) => { let list = r; while (list.length < 8) list = list.concat(r); return list; });

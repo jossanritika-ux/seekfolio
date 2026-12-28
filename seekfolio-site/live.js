@@ -393,14 +393,17 @@ export function createLive(h) {
     return L.jobs.filter((j) => matchesTitle(j.title, S.titles) && placeOk(j, S) && S.jobState[j.id] !== "hidden")
       .sort((a, b) => new Date(b.posted) - new Date(a.posted)).slice(0, n);
   }
-  // Posted within the last `hours` for your job titles, newest first.
+  // Posted within the last `hours`, newest first. Hidden jobs never show.
   // A date with no time only counts in windows of days, and not when it's dated today (no hour to show).
-  function recent(hours) {
+  // `place`: "full" is your country, state and city; "country" drops the state and city; "any" is anywhere.
+  // `titles: false` drops your job titles.
+  function recent(hours, { place = "full", titles = true } = {}) {
     const S = h.S();
+    const where = place === "any" ? () => true : place === "country" ? (j) => placeOk(j, { country: S.country }) : (j) => placeOk(j, S);
     return L.jobs.filter((j) => {
       const dateOnly = /^\d{4}-\d{2}-\d{2}$/.test(String(j.posted));
       if (dateOnly && (hours <= 24 || age(j.posted) === "Today")) return false;
-      return Date.now() - new Date(j.posted) <= hours * 36e5 && matchesTitle(j.title, S.titles) && placeOk(j, S) && S.jobState[j.id] !== "hidden";
+      return Date.now() - new Date(j.posted) <= hours * 36e5 && (!titles || matchesTitle(j.title, S.titles)) && where(j) && S.jobState[j.id] !== "hidden";
     }).sort((a, b) => new Date(b.posted) - new Date(a.posted));
   }
   const loadState = () => L.status;

@@ -512,6 +512,7 @@ a.btn:hover { background: var(--surface-sunken); }
 
 .bubble-still { display: flex; flex-wrap: wrap; gap: 12px; padding: 8px 0; }
 .bubble-none { padding: 12px 0 0; }
+.bubble-note { margin-top: 4px; }
 
 /* assistant, bottom right */
 .asst-fab { position: fixed; right: 20px; bottom: 20px; width: 56px; height: 56px; border-radius: 50%; border: 0; background: var(--brand-default); color: #fff; display: flex; align-items: center; justify-content: center; cursor: pointer; box-shadow: 0 8px 24px rgba(66, 34, 220, .35); z-index: 16; transition: transform .18s ease; }
