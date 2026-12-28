@@ -23,6 +23,11 @@ import org.springframework.stereotype.Repository;
  * 9 s with one {@code LIKE '%term%'} per term and 106 s when the lower-casing was not kept apart and
  * PostgreSQL repeated it for every term. A term is a substring
  * match, so "sql" also counts "mysql": a short term's frequency errs high, which only ranks it lower.
+ *
+ * <p>That scan is capped: {@link ScanLimiter} allows only a few at once across this class and
+ * {@link JdbcCustomSkillIndex} together and cancels one that runs past its statement timeout, raising
+ * {@link ScanUnavailableException} either way. {@link KeywordService} answers that with "not available
+ * yet" rather than a 500.
  */
 @Repository
 public class JdbcPostingKeywordStore implements PostingKeywordStore {
@@ -49,9 +54,11 @@ public class JdbcPostingKeywordStore implements PostingKeywordStore {
             """;
 
     private final NamedParameterJdbcTemplate jdbc;
+    private final ScanLimiter limiter;
 
-    public JdbcPostingKeywordStore(NamedParameterJdbcTemplate jdbc) {
+    public JdbcPostingKeywordStore(NamedParameterJdbcTemplate jdbc, ScanLimiter limiter) {
         this.jdbc = jdbc;
+        this.limiter = limiter;
     }
 
     @Override
@@ -71,14 +78,20 @@ public class JdbcPostingKeywordStore implements PostingKeywordStore {
         Map<String, Integer> df = new HashMap<>();
         distinct.forEach(term -> df.put(term, 0));
         try {
-            int open = jdbc.queryForObject(COUNT_OPEN, new MapSqlParameterSource(), Integer.class);
-            if (!distinct.isEmpty()) {
-                jdbc.query(DOCUMENT_FREQUENCIES, new MapSqlParameterSource("terms", distinct.toArray(String[]::new)),
-                        rs -> {
-                            df.put(rs.getString("term"), rs.getInt("df"));
-                        });
-            }
-            return new Frequencies(open, df);
+            // Both statements walk every open posting, so the pair takes one permit and runs under one
+            // statement timeout (ScanLimiter). The lambda's parameter deliberately shadows the field: the
+            // template handed in is the one bound to the connection the timeout is set on, and the name
+            // keeps these statements where security/SqlConstructionTest can still see them.
+            return limiter.scan(ScanLimiter.KEYWORDS, jdbc -> {
+                int open = jdbc.queryForObject(COUNT_OPEN, new MapSqlParameterSource(), Integer.class);
+                if (!distinct.isEmpty()) {
+                    jdbc.query(DOCUMENT_FREQUENCIES, new MapSqlParameterSource("terms", distinct.toArray(String[]::new)),
+                            rs -> {
+                                df.put(rs.getString("term"), rs.getInt("df"));
+                            });
+                }
+                return new Frequencies(open, df);
+            });
         } catch (DataAccessException e) {
             throw new JobPersistenceException("keyword frequency scan failed: terms=" + distinct.size() + sqlStateOf(e));
         }

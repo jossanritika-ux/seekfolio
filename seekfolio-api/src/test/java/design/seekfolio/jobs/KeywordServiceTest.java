@@ -21,6 +21,8 @@ class KeywordServiceTest {
 
     private final List<List<String>> scans = new ArrayList<>();
     private final Map<String, PostingKeywordStore.Posting> postings = new HashMap<>();
+    /** Stands in for a scan {@link ScanLimiter} turned away or PostgreSQL cancelled. */
+    private boolean scanUnavailable;
     private MovableClock clock;
     private KeywordService service;
 
@@ -39,6 +41,9 @@ class KeywordServiceTest {
             @Override
             public Frequencies documentFrequencies(List<String> terms) {
                 scans.add(List.copyOf(terms));
+                if (scanUnavailable) {
+                    throw new ScanUnavailableException("scan rejected: what=keyword-frequencies rejectedSoFar=1");
+                }
                 Map<String, Integer> df = new HashMap<>();
                 terms.forEach(t -> df.put(t, t.equals("product analytics") ? 3 : 1));
                 return new Frequencies(10, df);
@@ -72,6 +77,41 @@ class KeywordServiceTest {
         service.keywordsOf("gh-a-2");
         assertThat(scans).hasSize(3);
         assertThat(scans.get(2)).containsExactlyInAnyOrder("product analytics", "kotlin");
+    }
+
+    @Test
+    void aScanThatCannotRunDegradesToNoKeywordsRatherThanFailing() {
+        scanUnavailable = true;
+
+        KeywordService.Result degraded = service.keywordsOf("gh-a-1").orElseThrow();
+
+        assertThat(degraded.keywords()).as("the Tailor page reads this as 'not available yet'").isEmpty();
+        assertThat(degraded.openPostings()).isZero();
+        assertThat(scans).hasSize(1);
+    }
+
+    @Test
+    void aDegradedAnswerIsNotKeptSoTheNextRequestTriesTheScanAgain() {
+        scanUnavailable = true;
+        assertThat(service.keywordsOf("gh-a-1").orElseThrow().keywords()).isEmpty();
+
+        scanUnavailable = false;
+        KeywordService.Result second = service.keywordsOf("gh-a-1").orElseThrow();
+
+        assertThat(scans).as("the degraded answer was not cached").hasSize(2);
+        assertThat(second.keywords()).isNotEmpty();
+        assertThat(second.openPostings()).isEqualTo(10);
+    }
+
+    @Test
+    void aScanThatCannotRunStillReportsTheOpenCountAlreadyKnown() {
+        assertThat(service.keywordsOf("gh-a-1").orElseThrow().openPostings()).isEqualTo(10);
+        scanUnavailable = true;
+
+        KeywordService.Result degraded = service.keywordsOf("gh-a-2").orElseThrow();
+
+        assertThat(degraded.keywords()).isEmpty();
+        assertThat(degraded.openPostings()).as("the count is cached, so it survives the lost scan").isEqualTo(10);
     }
 
     @Test

@@ -127,6 +127,24 @@ test("any error, or an answer of the wrong shape, falls back silently to the ski
   }
 });
 
+// The API caps the two database scans that walk every open posting (jobs/ScanLimiter) and answers 200 with
+// an empty list when one cannot run, rather than 500: the Tailor page's "not available yet". The browser
+// has to read that as "use the skill patterns", and must not take it for an error on the next posting.
+test("a degraded 200 with no keywords falls back to the skill patterns, like a scan that could not run", async () => {
+  const { calls, api } = recorder(() => json(200, { keywords: [], openPostings: 0 }));
+  let ready = 0;
+  const kw = createKeywords({ get: api.get, onReady: () => ready++ });
+  kw.load(job, RESUME);
+  await settle(); await settle();
+  assert.equal(kw.peek(job, RESUME), null, "no keywords, so the page shows what the skill patterns found");
+  assert.equal(ready, 1, "the page is still told to re-render: it is an answer, not a failure");
+  assert.equal(calls.length, 1);
+  kw.load({ id: "gh-northwind-2", live: true }, RESUME);
+  await settle(); await settle();
+  assert.equal(calls.length, 2, "another posting still asks: the cap is per scan, not a session-wide give-up");
+  assert.equal(calls[1].path, "/api/jobs/gh-northwind-2/keywords");
+});
+
 test("the sample resume and non-live postings never fetch, so the demo path stays as it is", async () => {
   const { calls, api } = recorder(() => json(200, { keywords: KEYWORDS }));
   const kw = createKeywords({ get: api.get });

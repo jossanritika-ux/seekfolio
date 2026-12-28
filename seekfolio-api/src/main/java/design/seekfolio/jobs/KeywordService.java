@@ -21,6 +21,11 @@ import org.springframework.stereotype.Service;
  * ({@link PostingKeywordStore#documentFrequencies}), which also refreshes the open-posting count. A
  * posting's answer is kept too, keyed by its id and text, so a repeat costs one single-row read. Every
  * entry expires after {@code seekfolio.keywords.ttl}. The log gets counts and timings, never text.
+ *
+ * <p>The scan itself is capped by {@link ScanLimiter}. When it cannot run — too many already in flight, or
+ * this one cancelled for running past its statement timeout — the answer is no keywords and the open count
+ * last known, which the Tailor page reads as "not available yet" and falls back to its skill patterns from.
+ * A degraded answer is the right one here; a 500 is not.
  */
 @Service
 public class KeywordService {
@@ -77,7 +82,19 @@ public class KeywordService {
         }
         Integer openCount = open.get("open");
         if (!missing.isEmpty() || openCount == null) {
-            PostingKeywordStore.Frequencies scanned = store.documentFrequencies(missing);
+            PostingKeywordStore.Frequencies scanned;
+            try {
+                scanned = store.documentFrequencies(missing);
+            } catch (ScanUnavailableException e) {
+                // Too many scans in flight, or PostgreSQL cancelled this one for running too long. An
+                // empty answer is the Tailor page's "not available yet": it falls back to the skill
+                // patterns and the person still sees a page, where a 500 would show them an error.
+                // Nothing is cached, so the next request tries the scan again.
+                LOG.info("keywords not available: reason={} candidates={} scanned={} openPostings={}",
+                        e.getClass().getSimpleName(), candidates.size(), missing.size(),
+                        openCount == null ? 0 : openCount);
+                return Optional.of(new Result(List.of(), openCount == null ? 0 : openCount));
+            }
             scanned.df().forEach((term, d) -> {
                 dfCache.put(term, d);
                 df.put(term, d);
