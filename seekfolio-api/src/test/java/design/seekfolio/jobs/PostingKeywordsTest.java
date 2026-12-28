@@ -143,12 +143,12 @@ class PostingKeywordsTest {
         String text = """
                 Requirements
                 - Product analytics
-                - Communication
+                - Clear communication
                 """;
         List<PostingKeywords.Candidate> candidates = PostingKeywords.candidates(text, "Acme", "Remote", 60);
-        Map<String, Integer> df = Map.of("product analytics", 40, "communication", 7000);
+        Map<String, Integer> df = Map.of("product analytics", 40, "clear communication", 7000);
         List<PostingKeywords.Keyword> ranked = PostingKeywords.rank(candidates, df, 8300, 20);
-        assertThat(ranked).extracting(PostingKeywords.Keyword::phrase).containsExactly("Product analytics", "communication");
+        assertThat(ranked).extracting(PostingKeywords.Keyword::phrase).containsExactly("Product analytics", "clear communication");
         assertThat(ranked).extracting(PostingKeywords.Keyword::kind).containsExactly("skill", "phrase");
         assertThat(ranked.get(0).score()).isEqualTo(1.0);
         assertThat(ranked.get(1).score()).isLessThan(0.3);

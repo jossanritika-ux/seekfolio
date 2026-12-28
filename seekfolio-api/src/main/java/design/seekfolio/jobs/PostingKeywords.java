@@ -396,12 +396,16 @@ final class PostingKeywords {
     private static final Pattern ADJECTIVE_ENDING = Pattern.compile(".*(?:able|ible|ive|ous|ful|al|ly)$");
 
     /**
-     * Whether a phrase outside the vocabulary reads as a noun phrase: one to three words, the first not a
+     * Whether a phrase outside the vocabulary reads as a noun phrase: two or three words, the first not a
      * verb, an adjective or a past participle ("specialized"), the last not a verb, an adjective or a word
      * ending in -able/-ible/-ive/-ous/-ful/-al/-ly.
+     *
+     * <p>One word is never enough. A single noun the vocabulary does not have is a generic one ("agent",
+     * "page", "communication"): on its own it says nothing about this posting, and the skill it came from
+     * ("LLM agents") or the phrase it came from ("pricing page") is a keyword already.
      */
     static boolean nounPhrase(List<String> words) {
-        if (words.isEmpty() || words.size() > 3) {
+        if (words.size() < 2 || words.size() > 3) {
             return false;
         }
         String first = words.get(0);

@@ -20,12 +20,23 @@ export function inLine(phrase, line) {
   return p.length > 0 && p.every((w) => l.has(w));
 }
 
+// A name that begins with a symbol (".NET") is matched on the line as written, symbol and all: words() makes a "." a space,
+// and the word left over would be an ordinary one ("net revenue" is not .NET). The boundaries are SkillVocabulary's on the
+// server, where "+ # ." count as letters, so ".NET" is not in "ASP.NET" either.
+const symbolLed = (name) => /^[^a-z0-9]/i.test(name);
+function symbolPattern(name) {
+  let re = "(?<![a-z0-9+#.])";
+  for (const ch of name) re += /[a-z0-9]/i.test(ch) ? ch : ch === " " || ch === "-" ? "[\\s-]+" : "\\" + ch;
+  return new RegExp(`${re}(?![a-z0-9+#]|\\.[a-z0-9])`, "i");
+}
+
 // A skill of the server's vocabulary (kind "skill") is in a line when its name or one of its aliases is, its words side by
 // side ("k8s" counts for Kubernetes); any other phrase as inLine says.
 export function hasKeyword(k, line) {
   if (k.kind !== "skill") return inLine(k.phrase, line);
   const l = words(line);
   return [k.phrase, ...(k.aliases ?? [])].some((name) => {
+    if (symbolLed(name)) return symbolPattern(name).test(line);
     const p = words(name);
     return p.length > 0 && l.some((_, i) => p.every((w, j) => l[i + j] === w));
   });

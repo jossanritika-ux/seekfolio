@@ -98,12 +98,17 @@ a weak ETag. The answer is
   two overlapping names wins. Short ambiguous names (`?Go`, `?R`, `?C`) count
   only in a list of languages on the same line or as "in Go,". A skill is
   shown by its canonical name, `kind: "skill"`, with its `aliases` so the
-  browser matches those in the resume too.
-- **Phrases**: RAKE-style runs of one to three words, split at punctuation,
+  browser matches those in the resume too. The browser repeats these rules in
+  `hasKeyword`: a name beginning with a symbol (`.NET`) is matched on the
+  resume line as written, since the normal form would leave an ordinary word
+  ("net revenue" is not .NET, and `.NET` is not inside `ASP.NET`).
+- **Phrases**: RAKE-style runs of two or three words, split at punctuation,
   stopwords, generic job-ad words, numbers, the company's name, places and
   the skills, in one normal form (lower case, hyphen equals space, simple
   plurals off) that the browser repeats. A phrase is kept only when it reads
-  as a noun phrase (`PostingKeywords.nounPhrase`: not starting with a verb
+  as a noun phrase (`PostingKeywords.nounPhrase`: two or three words, never
+  one, since a single noun outside the vocabulary is a generic one; not
+  starting with a verb
   such as deploy/build/design/lead, an adjective or a past participle; not
   ending in a verb, an adjective or -able/-ible/-ive/-ous/-ful/-al/-ly) and
   occurs twice, or in a bullet of a required or preferred section. At most 15

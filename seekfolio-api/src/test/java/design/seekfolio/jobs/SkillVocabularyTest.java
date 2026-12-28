@@ -77,6 +77,29 @@ class SkillVocabularyTest {
     }
 
     @Test
+    void aNameThatStartsWithASymbolNeedsTheSymbol() {
+        assertThat(found("Built services in .NET")).containsExactly(".NET");
+        assertThat(found(".NET Core and .NET")).containsExactly(".NET Core", ".NET");
+        // Without the dot it is an ordinary word, and inside a longer name it belongs to that name.
+        assertThat(found("Net revenue growth, net of tax")).isEmpty();
+        assertThat(found("Grew net revenue")).isEmpty();
+        assertThat(found("Shipped on ASP.NET")).containsExactly("ASP.NET");
+        assertThat(found("dotnet tooling")).containsExactly(".NET");
+    }
+
+    @Test
+    void aNameThatEndsWithASymbolIsNotFoundByItsLetters() {
+        assertThat(found("Wrote C++ and C# daily")).containsExactly("C++", "C#");
+        // "C" alone is the ambiguous name, and this line is no list of languages.
+        assertThat(found("Graded C on the C++ exam")).containsExactly("C++");
+        assertThat(found("F# and Objective-C")).containsExactly("F#", "Objective-C");
+        assertThat(found("The objective was clear")).isEmpty();
+        assertThat(found("A cd of ci tooling")).isEmpty();
+        assertThat(found("node tooling")).isEmpty();
+        assertThat(found("Node.js and nodejs")).containsExactly("Node.js", "Node.js");
+    }
+
+    @Test
     void theLongerOfTwoOverlappingNamesWins() {
         assertThat(found("React Native and React")).containsExactly("React Native", "React");
         assertThat(found("Amazon Web Services")).containsExactly("Amazon Web Services");
@@ -117,6 +140,11 @@ class SkillVocabularyTest {
         assertThat(keywords.subList(0, firstPhrase)).allMatch(k -> k.kind().equals("skill"));
         assertThat(keywords.subList(firstPhrase, keywords.size())).allMatch(k -> k.kind().equals("phrase")).hasSizeLessThanOrEqualTo(5);
         assertThat(phrases).contains("edge hardware");
+        // "LLM agents" leaves the word "agent", and the posting says "models" and "systems" over and over:
+        // on their own, outside the vocabulary, none of them is a keyword.
+        assertThat(phrases).doesNotContain("agent", "model", "system", "hardware", "operator", "engineering");
+        assertThat(keywords).filteredOn(k -> k.kind().equals("phrase"))
+                .allMatch(k -> k.phrase().split(" ").length >= 2);
     }
 
     @Test
@@ -155,6 +183,11 @@ class SkillVocabularyTest {
             assertThat(PostingKeywords.nounPhrase(List.of(good.split(" ")))).as(good).isTrue();
         }
         assertThat(PostingKeywords.nounPhrase(List.of("a", "b", "c", "d"))).isFalse();
+        // One word is never a phrase: a generic noun outside the vocabulary says nothing about the posting.
+        for (String one : List.of("agent", "page", "communication", "surface", "model", "hardware")) {
+            assertThat(PostingKeywords.nounPhrase(List.of(one))).as(one).isFalse();
+        }
+        assertThat(PostingKeywords.nounPhrase(List.of())).isFalse();
     }
 
     @Test
