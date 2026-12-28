@@ -9,8 +9,10 @@ import org.springframework.stereotype.Service;
 /**
  * Removes deleted accounts for good once they have been deleted for longer than
  * {@code seekfolio.accounts.purge-after}: the user row and, by cascade, every row of theirs. Runs after
- * each crawl ({@link PurgeListener}) and can be called on its own. Not web-only: the crawl process has no
- * web server. Logs a count, never an address.
+ * each crawl ({@link PurgeListener}), once a day while the web server is up
+ * ({@link CredentialCleanupScheduler} — on a host that never crawls, the only one of the two that ever
+ * happens), and can be called on its own. Not web-only: the crawl process has no web server. Logs a count,
+ * never an address.
  */
 @Service
 class AccountPurgeService {

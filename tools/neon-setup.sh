@@ -71,9 +71,22 @@ alter role seekfolio_crawl password '$crawl_password';
 EOF
 
 echo "3/4 grants"
+# These are the grants of a NEW database. An existing one keeps whatever it was given when it was first set
+# up, so narrowing an existing one is a revoke the owner runs by hand.
+#
+# seekfolio_api reads everything: it serves the site, so every table is its business.
+#
+# seekfolio_crawl reads only the tables a crawl touches. It used to get "select on all tables", which
+# included users and login_tokens (email addresses, and the IP address that asked for a sign-in link),
+# sessions, fit_rules and applications — none of which a crawl ever reads. flyway_schema_history is in the
+# list because every process, a crawl included, validates the migrations as it starts.
 psql_ <<'EOF'
 grant usage on schema public to seekfolio_api, seekfolio_crawl;
-grant select on all tables in schema public to seekfolio_api, seekfolio_crawl;
+grant select on all tables in schema public to seekfolio_api;
+grant select on
+  job, job_raw, board, crawl_status, crawl_board_success, board_probe_miss, crawl_request, crawl_request_board,
+  flyway_schema_history
+  to seekfolio_crawl;
 grant insert, update, delete on
   users, user_identities, login_tokens, sessions, profiles, resumes, consents, fit_rules, saved_jobs, applications,
   saved_searches, alert_log, crawl_request, crawl_request_board, job_signal
