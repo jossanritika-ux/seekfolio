@@ -4,6 +4,9 @@ server:
   address: 127.0.0.1
   # The job list is several megabytes of repetitive JSON; gzip keeps it within the host's bandwidth.
   # Tomcat leaves a response with a strong ETag uncompressed, so JobApiController sends weak ones.
+  # Forms skip the request body filter (see RequestBodyLimitFilter), so they are capped here.
+  tomcat:
+    max-http-form-post-size: 64KB
   compression:
     enabled: true
     mime-types: application/json

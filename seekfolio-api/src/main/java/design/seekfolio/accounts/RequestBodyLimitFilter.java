@@ -6,6 +6,7 @@ import java.io.IOException;
 import java.io.InputStreamReader;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
+import java.util.Locale;
 import java.util.Set;
 
 import jakarta.servlet.FilterChain;
@@ -72,6 +73,14 @@ final class RequestBodyLimitFilter extends OncePerRequestFilter {
             throws ServletException, IOException {
         if (request.getContentLengthLong() > maxBytes) {
             SecurityConfiguration.writeError(response, STATUS, CODE);
+            return;
+        }
+        // A form's fields are parsed by the container from its own stream, which a wrapper cannot replace: reading
+        // it here would leave the sign-in button's token empty. The container caps forms itself
+        // (server.tomcat.max-http-form-post-size).
+        String type = request.getContentType();
+        if (type != null && type.toLowerCase(Locale.ROOT).startsWith("application/x-www-form-urlencoded")) {
+            chain.doFilter(request, response);
             return;
         }
         // One byte past the cap is enough to know the body is too large, whatever Content-Length claimed.
