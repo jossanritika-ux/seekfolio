@@ -20,7 +20,13 @@
   <link rel="stylesheet" href="legal.css">
 </head>
 <body>
-  <div id="app"></div>
+  <!-- data-clarity-mask: the whole app is masked from Microsoft Clarity (analytics.js), which records page
+       text for a visitor who allows it. Masking by default rather than per element, because almost
+       everything in here is personal: the resume preview and its parsed details, the cover letter's
+       contenteditable paragraphs, the notes on an application, and the account's email address in Settings.
+       Nothing is unmasked; a replay shows the shape of the page and where the clicks went, not the words.
+       The consent banner itself is appended to <body>, outside this element, and stays visible. -->
+  <div id="app" data-clarity-mask="true"></div>
   <script type="module" src="app.js"></script>
 </body>
 </html>

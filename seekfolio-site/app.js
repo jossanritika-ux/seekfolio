@@ -893,9 +893,12 @@ function render() {
   if (!(onb && p === "finding") && ui.findTimer) { clearInterval(ui.findTimer); ui.findTimer = null; }
   const cur = { today: "today", jobs: "jobs", job: "jobs", message: "jobs", tailor: "jobs", cover: "jobs", live: "jobs", applied: "applied", app: "applied", profile: "profile" }[r] || "today";
   const view = { today: today, jobs: () => live.jobsView(), live: () => live.detailView(p), job: () => jobDetail(p), message: () => compose(p, p2), tailor, cover, applied, app: () => appDetail(p), profile: () => profile(p || S.profileTab) }[r] || today;
-  // Clarity records page text for visitors who allow it. Once a real resume is read, its lines and the details
-  // taken from them are masked.
-  document.body.toggleAttribute("data-clarity-mask", !!(ui.reading || S.onb.resumeLines?.length));
+  // Clarity records page text for visitors who allow it, so the app is masked by default: index.html puts
+  // data-clarity-mask on #app and nothing below it is unmasked. It used to be set on <body> only while a
+  // resume was being read or stored, which left the cover letter, an application's notes, the resume preview
+  // and the email address in Settings recordable for everyone else. Set again here so it survives a rebuilt
+  // root element; the consent banner lives outside #app and stays visible.
+  document.getElementById("app").setAttribute("data-clarity-mask", "true");
   document.getElementById("app").innerHTML = (real() ? "" : `<p class="t-body-14 banner" role="note" style="margin:0;border-radius:0;justify-content:center;text-align:center">You’re looking at sample data.&nbsp;<a class="link" href="/login.html">Sign in</a>&nbsp;to use your own resume and real matches.</p>`) + (onb ? onboarding(r === "welcome" ? "welcome" : p || "resume") : header(cur) + `<main class="page">${view()}</main>` + footerHtml())
     + (ui.modal?.type === "apply" ? applyModal() : ui.modal?.type === "followup" ? followupModal() : ui.modal?.type === "confirm" ? confirmModal() : "")
     + account.termsNotice()

@@ -3,6 +3,7 @@ package design.seekfolio.accounts;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 
+import design.seekfolio.shared.BodyLimitProperties;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
@@ -20,7 +21,8 @@ import org.springframework.web.cors.CorsUtils;
 /**
  * The filter chain: no server-side HTTP session, no login form, no basic auth. The session cookie
  * signs a request in ({@link SessionAuthenticationFilter}), and {@link CsrfHeaderFilter} guards the
- * requests that change state.
+ * requests that change state. Ahead of both, {@link RequestBodyLimitFilter} refuses a body over
+ * {@code seekfolio.api.body.max-size} before anything reads or parses it.
  *
  * <ul>
  *   <li>{@code /api/auth/**}: open (sign-in has to be reachable without a session).</li>
@@ -48,7 +50,7 @@ class SecurityConfiguration {
 
     @Bean
     SecurityFilterChain filterChain(HttpSecurity http, SessionService sessions, AccountsProperties properties,
-            ObjectProvider<GoogleSignInHandler> google) throws Exception {
+            BodyLimitProperties bodyLimit, ObjectProvider<GoogleSignInHandler> google) throws Exception {
         http.authorizeHttpRequests(requests -> requests
                         .requestMatchers("/api/auth/**").permitAll()
                         .requestMatchers("/api/alerts/unsubscribe").permitAll()
@@ -56,6 +58,9 @@ class SecurityConfiguration {
                         .requestMatchers("/api/**").authenticated()
                         .anyRequest().permitAll())
                 .addFilterBefore(new SessionAuthenticationFilter(sessions, properties.session().secureCookie()), UsernamePasswordAuthenticationFilter.class)
+                // First of the three: a body over the cap is refused before a session is looked for and long
+                // before Jackson is handed anything (see RequestBodyLimitFilter).
+                .addFilterBefore(new RequestBodyLimitFilter(bodyLimit.maxSize().toBytes()), SessionAuthenticationFilter.class)
                 .addFilterAfter(new CsrfHeaderFilter(), SessionAuthenticationFilter.class)
                 .exceptionHandling(handling -> handling
                         .authenticationEntryPoint((request, response, e) -> writeError(response, 401, "unauthenticated"))

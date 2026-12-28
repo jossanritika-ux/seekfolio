@@ -200,4 +200,34 @@ class CredentialCleanupIT extends AccountsIntegrationTest {
         assertThat(CredentialCleanupScheduler.class.getDeclaredMethod("run").getAnnotation(
                 org.springframework.scheduling.annotation.Scheduled.class).fixedDelayString()).contains("P1D");
     }
+
+    /**
+     * The purge used to run only when a crawl ended, and the deployed site never crawls: a deleted account
+     * stayed for ever, against the seven days docs/legal/privacy-policy.md promises, and its address could
+     * never sign up again (a sign-in link is only redeemed against a row with no {@code deleted_at}). The
+     * daily run does it too.
+     */
+    @Test
+    void theDailyRunAlsoErasesAccountsDeletedLongerAgoThanTheRetention() {
+        Instant now = clock.instant();
+        deletedUser("gone@example.com", now.minus(Duration.ofDays(8)));
+        UUID waiting = deletedUser("waiting@example.com", now.minus(Duration.ofDays(6)));
+        user("here@example.com");
+        token(1, "gone@example.com", "10.9.0.1", now.plus(Duration.ofMinutes(10)), null);
+        session(waiting, 2, now.plus(Duration.ofDays(1)));
+
+        scheduler.run();
+
+        assertThat(jdbc.getJdbcTemplate().queryForList("SELECT email FROM users ORDER BY email", String.class))
+                .as("only the account past its seven days is erased")
+                .containsExactly("here@example.com", "waiting@example.com");
+        assertThat(count("login_tokens"))
+                .as("the sign-in links of an erased address go with it, so the address can sign up again").isZero();
+    }
+
+    private UUID deletedUser(String email, Instant deletedAt) {
+        UUID id = user(email);
+        jdbc.getJdbcTemplate().update("UPDATE users SET deleted_at = ? WHERE id = ?", Timestamp.from(deletedAt), id);
+        return id;
+    }
 }

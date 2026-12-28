@@ -78,6 +78,13 @@ seekfolio:
     client-address-header: ${SEEKFOLIO_API_CLIENT_ADDRESS_HEADER:}
     # Never logged and never returned in a response (for example: openssl rand -base64 48).
     client-address-secret: ${SEEKFOLIO_API_CLIENT_ADDRESS_SECRET:}
+    # The largest body a POST, PUT or PATCH under /api may carry (accounts.RequestBodyLimitFilter). A bigger
+    # one is refused 413 {"error":"too_large"} before a session is looked for and before anything parses it,
+    # whether or not Content-Length declared it. 64 KB is what accounts.StateValidator already allows a
+    # stored document, and nothing the site sends comes near it.
+    # Env: SEEKFOLIO_API_BODY_MAX_SIZE (for example 128KB).
+    body:
+      max-size: ${SEEKFOLIO_API_BODY_MAX_SIZE:64KB}
     # Longest a built response is reused when the crawl status has not changed.
     cache-max-age: PT1M
     # Token bucket per client address: burst requests back to back, refilled at requests-per-minute.
@@ -110,11 +117,16 @@ seekfolio:
       lifetime: PT15M
       per-address-per-hour: 5
       per-ip-per-hour: 20
-    # A deleted account is kept this long (sessions already gone, sign-in refused), then the purge after a crawl removes it for good.
+    # A deleted account is kept this long (sessions already gone, sign-in refused), then the purge removes it
+    # for good: after a crawl (accounts.PurgeListener) and on the daily serve-mode run below, which is the
+    # only one that happens on a host that never crawls.
     purge-after: P7D
     cleanup:
       # Deletes expired sessions and spent sign-in tokens after each crawl and once a day in serve mode.
       enabled: true
+      # The daily serve-mode run also erases the accounts that have served their purge-after period. False
+      # leaves that to a crawl only, so on a host that never crawls nothing is ever erased.
+      purge-deleted-accounts: true
       # A sign-in token is kept this long after it expires or is used (it holds an email address and an IP address).
       token-grace: P7D
       # A finished emergency crawl request (the titles and places a user asked for) is kept this long.

@@ -124,6 +124,18 @@ export function textSignals(text) {
 export const signalsOf = (job) => job.signals || (typeof job.text === "string" ? textSignals(job.text) : { yearsRequired: null, skills: [], sponsorship: null });
 export const skillsOf = (job) => signalsOf(job).skills;
 
+// Only http(s) becomes a link. Escaping keeps a URL from breaking out of the attribute, but it does not stop
+// `javascript:` or `data:` from running when the link is clicked, so a URL that came from somewhere else —
+// a Hunter source, a posting's apply link — is checked for its scheme before it is rendered at all.
+export const httpUrl = (u) => typeof u === "string" && /^https?:\/\//i.test(u);
+
+/** The "Source n" links under a Hunter contact; a source that is not an http(s) URL is left out. */
+export function sourceLinks(esc, sources) {
+  return (Array.isArray(sources) ? sources : []).filter(httpUrl)
+    .map((u, i) => `<a class="link t-body-14" style="margin-right:12px" target="_blank" rel="noopener noreferrer" href="${esc(u)}">Source ${i + 1} ↗</a>`)
+    .join("");
+}
+
 /* ---------- Screens and actions ---------- */
 export function createLive(h) {
   const { esc, btn, mono, select } = h;
@@ -153,7 +165,7 @@ export function createLive(h) {
     else if (t.status === "loading") body = `<p class="t-body-14 muted" style="margin-top:8px" role="status">Checking Hunter…</p>`;
     else if (t.status === "error") body = `<p class="t-body-14" style="margin-top:8px">${PROBLEMS[t.error] || "Couldn’t reach Hunter. Try again."}</p><div style="margin-top:12px">${btn("Try again", { a: "livehunter", v: domain })}</div>`;
     else if (!t.people.length) body = `<p class="t-body-14 muted" style="margin-top:8px">Hunter has no verified design or recruiting emails for ${domain}. Nothing is guessed.</p>`;
-    else body = `${t.test ? `<div class="banner warn" style="margin-top:8px"><span class="t-body-14">Hunter test key: these are dummy results.</span></div>` : ""}${t.people.map((p) => `<div class="person">${`${h.ava({ ini: (p.name || p.email).slice(0, 2).toUpperCase() })}`}<div class="grow"><div class="t-heading-16">${esc(p.name || "Name not listed")}</div><div class="t-body-14 muted">${esc(p.position || "Title not listed")}</div><div class="t-body-14" style="overflow-wrap:anywhere">${esc(p.email)}</div><div class="eyebrow verified" style="margin-top:4px">✓ Verified · Hunter ${Number(p.confidence) || 0}%${p.checked ? ` · checked ${esc(p.checked)}` : ""}</div>${p.sources.map((u, i) => `<a class="link t-body-14" style="margin-right:12px" target="_blank" rel="noopener noreferrer" href="${esc(u)}">Source ${i + 1} ↗</a>`).join("")}</div>${btn("Copy email", { a: "livecopy", v: p.email })}</div>`).join("")}<p class="t-body-14 muted" style="margin-top:8px">From Hunter, company-wide: they may not be hiring for this role. Nothing is sent from here.</p>`;
+    else body = `${t.test ? `<div class="banner warn" style="margin-top:8px"><span class="t-body-14">Hunter test key: these are dummy results.</span></div>` : ""}${t.people.map((p) => `<div class="person">${`${h.ava({ ini: (p.name || p.email).slice(0, 2).toUpperCase() })}`}<div class="grow"><div class="t-heading-16">${esc(p.name || "Name not listed")}</div><div class="t-body-14 muted">${esc(p.position || "Title not listed")}</div><div class="t-body-14" style="overflow-wrap:anywhere">${esc(p.email)}</div><div class="eyebrow verified" style="margin-top:4px">✓ Verified · Hunter ${Number(p.confidence) || 0}%${p.checked ? ` · checked ${esc(p.checked)}` : ""}</div>${sourceLinks(esc, p.sources)}</div>${btn("Copy email", { a: "livecopy", v: p.email })}</div>`).join("")}<p class="t-body-14 muted" style="margin-top:8px">From Hunter, company-wide: they may not be hiring for this role. Nothing is sent from here.</p>`;
     return `<div class="strip"><div class="eyebrow">Hiring contacts · Hunter</div>${body}</div>`;
   }
   // Always offered: with nobody listed yet, the People page still has the LinkedIn searches for this company.

@@ -19,6 +19,12 @@
 // this cannot be customized, so the sign-in email should never reach a recording. The form also
 // carries data-clarity-mask="true" in login.html as a second line of defence, and we grant only
 // analytics storage, never ad storage.
+//
+// Typed text is not the only personal text on a page, so the app masks by default rather than per element:
+// index.html carries data-clarity-mask="true" on #app, which covers everything app.js draws — the resume
+// preview and its parsed details, the cover letter's contenteditable paragraphs, the notes on an application,
+// the account's email address in Settings. Nothing inside it is unmasked. Only the consent banner below,
+// which is appended to <body>, is outside and stays visible.
 export const CLARITY_PROJECT_ID = "zzdsvtlbf7";
 
 const PLACEHOLDER_ID = "REPLACE_WITH_CLARITY_PROJECT_ID";
