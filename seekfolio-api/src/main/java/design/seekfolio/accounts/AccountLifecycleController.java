@@ -22,7 +22,8 @@ import org.springframework.web.bind.annotation.RestController;
  * and ends every session of theirs at once (204; the CSRF header is enforced by {@link CsrfHeaderFilter}),
  * and {@code GET /api/me/export} answers everything stored for them as one JSON document. Both act for the
  * session's user only. A deleted account is purged after {@code purge-after} ({@link AccountPurgeService}).
- * The export holds no token or session hash and nothing of anyone else.
+ * The export holds no token or session hash and nothing of anyone else: the signed-in devices are listed
+ * with their browser and times, never with the hash that identifies them.
  */
 @RestController
 @ConditionalOnWebApplication
@@ -81,6 +82,14 @@ class AccountLifecycleController {
         });
         ArrayNode alerted = out.putArray("alertedJobs");
         accounts.alertedJobsOf(user.id()).forEach(alerted::add);
+        ArrayNode sessionList = out.putArray("sessions");
+        accounts.sessionsOf(user.id()).forEach(session -> {
+            ObjectNode node = sessionList.addObject();
+            node.put("createdAt", text(session.createdAt()));
+            node.put("lastUsedAt", text(session.lastUsedAt()));
+            node.put("expiresAt", text(session.expiresAt()));
+            node.put("userAgent", session.userAgent());
+        });
         return ResponseEntity.ok()
                 .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"seekfolio-export.json\"")
                 .cacheControl(CacheControl.noStore())
