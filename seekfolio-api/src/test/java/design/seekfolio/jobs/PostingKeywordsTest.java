@@ -96,8 +96,10 @@ class PostingKeywordsTest {
     @Test
     void candidatesAreShortPhrasesWithoutStopwordsGenericWordsNumbersCompanyOrPlaces() {
         List<String> keys = phrases(PostingKeywords.candidates(POSTING, "Northwind", "Seattle, WA", 60));
-        assertThat(keys).contains("product analytics", "checkout funnel", "product design", "growth experiment",
-                "cohort analysis", "clear communication", "sql", "figma", "design systems".replace("systems", "system"));
+        assertThat(keys).contains("product analytics", "product design", "growth experiment", "cohort analysis", "sql",
+                "figma", "design system");
+        // Once each, in running text or a responsibility: not enough for a phrase outside the vocabulary.
+        assertThat(keys).doesNotContain("checkout funnel", "clear communication", "run experiment");
         assertThat(keys).allMatch(k -> k.split(" ").length <= 3);
         assertThat(keys).noneMatch(k -> k.contains("experience") || k.contains("year") || k.matches(".*\\d.*")
                 || k.contains("strong") || k.contains("northwind") || k.contains("seattle") || k.contains("skill"));
@@ -105,16 +107,19 @@ class PostingKeywordsTest {
     }
 
     @Test
-    void knownSkillsFromTheSignalsTableAreAlwaysCandidates() {
+    void theSkillsOfTheVocabularyComeFirstByWeightWithTheirCanonicalNames() {
         List<PostingKeywords.Candidate> found = PostingKeywords.candidates(POSTING, "Northwind", "Seattle", 3);
-        // Five skills of the JobSignals table are named; the cap of 3 keeps the first three of them.
         assertThat(found).allMatch(PostingKeywords.Candidate::skill).hasSize(3);
         List<PostingKeywords.Candidate> all = PostingKeywords.candidates(POSTING, "Northwind", "Seattle", 60);
+        // Product analytics: once in "other" (1.0) and once in "required" (1.5).
         assertThat(all).filteredOn(PostingKeywords.Candidate::skill).extracting(PostingKeywords.Candidate::phrase)
-                .containsExactly("figma", "design systems", "a/b testing", "sql");
-        PostingKeywords.Candidate ab = all.stream().filter(c -> c.phrase().equals("a/b testing")).findFirst().orElseThrow();
-        assertThat(ab.term()).isEqualTo("a b test");
+                .containsExactly("Product analytics", "Design systems", "Figma", "Product design", "SQL", "Cohort analysis",
+                        "A/B testing");
+        assertThat(all.subList(0, 7)).allMatch(PostingKeywords.Candidate::skill);
+        PostingKeywords.Candidate ab = all.stream().filter(c -> c.phrase().equals("A/B testing")).findFirst().orElseThrow();
+        assertThat(ab.term()).isEqualTo("a b testing");
         assertThat(ab.key()).isEqualTo("a b testing");
+        assertThat(ab.aliases()).contains("experimentation");
     }
 
     @Test
@@ -143,7 +148,8 @@ class PostingKeywordsTest {
         List<PostingKeywords.Candidate> candidates = PostingKeywords.candidates(text, "Acme", "Remote", 60);
         Map<String, Integer> df = Map.of("product analytics", 40, "communication", 7000);
         List<PostingKeywords.Keyword> ranked = PostingKeywords.rank(candidates, df, 8300, 20);
-        assertThat(ranked).extracting(PostingKeywords.Keyword::phrase).containsExactly("product analytics", "communication");
+        assertThat(ranked).extracting(PostingKeywords.Keyword::phrase).containsExactly("Product analytics", "communication");
+        assertThat(ranked).extracting(PostingKeywords.Keyword::kind).containsExactly("skill", "phrase");
         assertThat(ranked.get(0).score()).isEqualTo(1.0);
         assertThat(ranked.get(1).score()).isLessThan(0.3);
         assertThat(ranked).extracting(PostingKeywords.Keyword::section).containsOnly("required");
@@ -154,7 +160,7 @@ class PostingKeywordsTest {
         String text = "Requirements\n- Kotlin\nNice to have\n- Swift\nResponsibilities\n- Golang\n";
         Map<String, Integer> df = Map.of("kotlin", 10, "swift", 10, "golang", 10);
         List<PostingKeywords.Keyword> ranked = PostingKeywords.rank(PostingKeywords.candidates(text, "Acme", "", 60), df, 100, 20);
-        assertThat(ranked).extracting(PostingKeywords.Keyword::phrase).containsExactly("kotlin", "swift", "golang");
+        assertThat(ranked).extracting(PostingKeywords.Keyword::phrase).containsExactly("Kotlin", "Swift", "Go");
         assertThat(ranked).extracting(PostingKeywords.Keyword::section).containsExactly("required", "preferred", "other");
         assertThat(ranked.get(1).score()).isEqualTo(Math.round(1.2 / 1.5 * 1000) / 1000.0);
     }
@@ -178,10 +184,22 @@ class PostingKeywordsTest {
         assertThat(PostingKeywords.idf(8300, 0)).isEqualTo(Math.log(8301.0) + 1);
         assertThat(PostingKeywords.idf(8300, 8300)).isEqualTo(1.0);
         StringBuilder text = new StringBuilder("Requirements\n");
-        for (String w : List.of("kotlin", "swift", "golang", "rust", "elixir", "haskell", "erlang", "scala", "clojure",
-                "ocaml", "fortran", "cobol", "pascal", "delphi", "perl", "lua", "dart", "julia", "zig", "nim", "crystal", "racket")) {
+        // All in the vocabulary: phrases outside it would stop at five.
+        for (String w : List.of("kotlin", "golang", "rust", "elixir", "haskell", "erlang", "scala", "clojure", "ocaml",
+                "fortran", "cobol", "perl", "lua", "zig", "verilog", "vhdl", "matlab", "kafka", "typescript", "php", "ruby",
+                "solidity")) {
             text.append("- ").append(w).append('\n');
         }
         assertThat(PostingKeywords.rank(PostingKeywords.candidates(text.toString(), "", "", 60), Map.of(), 100, 20)).hasSize(20);
+        StringBuilder phrases = new StringBuilder("Requirements\n- Kotlin\n");
+        for (String w : List.of("landing page", "onboarding survey", "checkout flow", "growth surface", "billing ledger",
+                "search box", "support inbox")) {
+            phrases.append("- ").append(w).append('\n');
+        }
+        List<PostingKeywords.Keyword> ranked = PostingKeywords.rank(PostingKeywords.candidates(phrases.toString(), "", "", 60),
+                Map.of("kotlin", 90), 100, 20);
+        assertThat(ranked.get(0).phrase()).isEqualTo("Kotlin");
+        assertThat(ranked.subList(1, ranked.size())).hasSize(5).allMatch(k -> k.kind().equals("phrase")
+                && k.score() <= ranked.get(0).score());
     }
 }

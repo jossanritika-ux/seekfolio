@@ -75,6 +75,14 @@ class KeywordServiceTest {
     }
 
     @Test
+    void theResultCacheKeyCarriesTheRuleVersionSoAnOlderAnswerIsNotServed() {
+        PostingKeywordStore.Posting posting = postings.get("gh-a-1");
+        assertThat(KeywordService.RESULT_VERSION).isGreaterThanOrEqualTo(2);
+        assertThat(KeywordService.resultKey("gh-a-1", posting).version()).isEqualTo(KeywordService.RESULT_VERSION);
+        assertThat(KeywordService.resultKey("gh-a-1", posting)).isEqualTo(KeywordService.resultKey("gh-a-1", posting));
+    }
+
+    @Test
     void theCacheIsBounded() {
         TtlCache<String, Integer> cache = new TtlCache<>(2, Duration.ofHours(1), clock);
         cache.put("a", 1);

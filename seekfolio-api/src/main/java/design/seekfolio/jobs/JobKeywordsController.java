@@ -30,7 +30,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 /**
  * {@code GET /api/jobs/{id}/keywords}: the phrases one open posting asks for, ranked against every open
- * posting ({@link KeywordService}), as {@code {"keywords":[{"phrase","score","section"}],"openPostings":N}}.
+ * posting ({@link KeywordService}), as {@code {"keywords":[{"phrase","score","section","kind","aliases"}],"openPostings":N}}.
  * Only the public posting is read: the Tailor page matches the keywords against the resume in the
  * browser, and nothing about the resume comes here.
  *

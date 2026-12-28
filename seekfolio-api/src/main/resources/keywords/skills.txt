@@ -1,0 +1,780 @@
+# Skills and tools that GET /api/jobs/{id}/keywords prefers over free phrases (PostingKeywords, SkillVocabulary).
+#
+# One skill per line: the canonical name shown on the Tailor page, then optional aliases, all separated by " | ".
+# Matching is whole words or phrases, case-insensitive; a space or hyphen in a name matches either, a "/" may have spaces
+# around it, and a final "s" or "es" is allowed after a name that ends in a letter. Symbols mean themselves (C++, C#, .NET).
+# A name starting with "!" is matched with its case as written ("!Spark" matches "Spark", not "spark joy").
+# A name starting with "?" is short and ambiguous ("Go", "R", "C"): it is matched, case as written, only in a list of
+# languages on the same line ("Python, Go or Java") or as "in Go," before punctuation; its aliases always match.
+# "# == Name ==" lines start a category; "Languages" is the one the "?" rule looks for. Lines starting with "#" are comments.
+
+# == Languages ==
+Python
+Java
+JavaScript | JS
+TypeScript
+C++ | cpp
+C#
+?C | ANSI C
+?Go | Golang | Go programming | Go language
+?R | R programming | R language | RStudio
+Rust
+Kotlin
+!Swift | SwiftUI
+Objective-C
+Ruby
+PHP
+Scala
+!Dart
+Elixir
+Erlang
+Haskell
+Clojure
+OCaml
+F#
+Perl
+Lua
+MATLAB
+Julia language
+Fortran
+COBOL
+!Groovy
+Visual Basic | VBA
+Assembly language | assembly programming
+Bash | shell scripting
+PowerShell
+Solidity
+Zig
+Verilog
+VHDL
+SystemVerilog
+HTML
+CSS
+!Sass | SCSS
+SQL
+PL/SQL
+T-SQL
+GraphQL
+WebAssembly | Wasm
+!Apex
+
+# == Front end and web ==
+React | React.js | ReactJS
+React Native
+Next.js | NextJS
+Angular | AngularJS
+Vue.js | Vue | VueJS
+Nuxt
+Svelte | SvelteKit
+Redux
+jQuery
+Tailwind CSS | Tailwind
+Bootstrap
+Webpack
+Vite
+Babel
+Storybook
+Three.js
+D3.js | D3
+Ember.js
+Gatsby
+Web performance
+Responsive design
+Progressive web apps | PWA
+Single-page applications | !SPA
+Server-side rendering | SSR
+Web components
+Browser APIs
+
+# == Back end ==
+Node.js | NodeJS
+Express.js | ExpressJS
+NestJS
+Deno
+Bun runtime
+Spring Boot
+Spring Framework
+Hibernate
+JPA
+.NET | dotnet
+.NET Core
+ASP.NET
+Entity Framework
+Django
+Flask
+FastAPI
+Ruby on Rails | !Rails
+Laravel
+Symfony
+Phoenix framework
+gRPC
+REST APIs | REST | RESTful | RESTful APIs | REST API
+API design
+OpenAPI | Swagger
+WebSockets
+Microservices | microservice architecture
+Distributed systems
+Event-driven architecture
+Service-oriented architecture | SOA
+Message queues
+Concurrency | multithreading
+Backend development | back-end development
+Full-stack development | full stack | full-stack
+Frontend development | front-end development | front end development
+System design
+Low latency
+High availability
+Scalability
+Caching
+OAuth | OAuth2 | OAuth 2.0
+OpenID Connect | OIDC
+JWT
+SAML
+Single sign-on | SSO
+
+# == Mobile ==
+iOS
+Android
+Android SDK
+Jetpack Compose
+UIKit
+Xcode
+Flutter
+Xamarin
+Ionic
+Mobile development | mobile app development
+App Store Connect
+
+# == Cloud ==
+Amazon Web Services | AWS
+Microsoft Azure | Azure
+Google Cloud Platform | GCP | Google Cloud
+Oracle Cloud | OCI
+IBM Cloud
+DigitalOcean
+Heroku
+Vercel
+Netlify
+Cloudflare
+AWS Lambda | Lambda functions
+Amazon S3 | S3
+Amazon EC2 | EC2
+Amazon ECS | ECS
+Amazon EKS | EKS
+Amazon RDS | RDS
+Amazon DynamoDB | DynamoDB
+Amazon SQS | SQS
+Amazon SNS | SNS
+Amazon Kinesis | Kinesis
+Amazon Redshift | Redshift
+Amazon SageMaker | SageMaker
+Amazon Bedrock | !Bedrock
+AWS CloudFormation | CloudFormation
+AWS CDK | CDK
+AWS IAM | IAM
+Azure DevOps
+Azure Functions
+Google Kubernetes Engine | GKE
+Azure Kubernetes Service | AKS
+Cloud Run
+Firebase
+Supabase
+Serverless
+Cloud architecture
+Cloud infrastructure
+Multi-cloud
+Hybrid cloud
+
+# == Infrastructure and DevOps ==
+Kubernetes | k8s
+Docker | containerization
+Helm charts | !Helm
+Terraform
+Pulumi
+Ansible
+Chef Infra
+Puppet Enterprise
+Infrastructure as code | IaC
+CI/CD | continuous integration | continuous delivery | continuous deployment
+Jenkins
+GitHub Actions
+GitLab CI | GitLab
+CircleCI
+Travis CI
+Argo CD | ArgoCD
+Argo Workflows
+Spinnaker
+Buildkite
+Bazel
+Gradle
+Maven
+CMake
+Make build | Makefiles
+Git
+GitHub
+Bitbucket
+Linux
+Unix
+Windows Server
+macOS
+Nginx
+Apache HTTP Server
+HAProxy
+Envoy
+Istio
+Service mesh
+Consul
+HashiCorp Vault | !Vault
+HashiCorp Nomad
+OpenShift
+Rancher
+Podman
+Containerd
+eBPF
+Computer networking
+TCP/IP
+DNS
+Load balancing | load balancers
+CDN
+Site reliability engineering | SRE
+DevOps
+Platform engineering
+Release engineering
+Incident response | incident management
+On-call
+Chaos engineering
+Capacity planning
+Observability
+Monitoring
+Prometheus
+Grafana
+Datadog
+New Relic
+Splunk
+ELK Stack | Elastic Stack
+Elasticsearch
+Logstash
+Kibana
+OpenTelemetry
+Jaeger
+PagerDuty
+Sentry
+Honeycomb
+Dynatrace
+Nagios
+Virtualization
+VMware
+KVM
+Bare metal
+
+# == Databases and storage ==
+PostgreSQL | Postgres
+MySQL
+MariaDB
+SQLite
+Microsoft SQL Server | SQL Server | MSSQL
+Oracle Database
+MongoDB
+Redis
+Memcached
+Cassandra | Apache Cassandra
+ScyllaDB
+CockroachDB
+Couchbase
+Neo4j
+Graph databases
+Time-series databases
+InfluxDB
+TimescaleDB
+ClickHouse
+Apache Druid | Druid
+Apache Pinot
+Vector databases
+Pinecone
+Weaviate
+Milvus
+pgvector
+FAISS
+OpenSearch
+Solr | Apache Solr
+Lucene
+NoSQL
+Relational databases | RDBMS
+Database design
+Data modeling
+Query optimization
+Database administration | DBA
+Sharding
+Replication
+
+# == Data engineering ==
+Apache Kafka | Kafka
+Apache Spark | !Spark | PySpark
+Apache Flink | Flink
+Apache Beam
+Apache Airflow | Airflow
+Dagster
+Prefect
+Luigi
+dbt
+Snowflake
+Databricks
+BigQuery
+Hadoop
+Apache Hive | !Hive
+!Presto
+Trino
+Apache Iceberg | !Iceberg
+Delta Lake
+Apache Hudi
+Parquet
+Avro
+Protocol Buffers | protobuf
+ETL | ELT
+Data pipelines
+Data warehousing | data warehouse
+Data lakes | data lake
+Lakehouse
+Data engineering
+Data infrastructure
+Data governance
+Data quality
+Data lineage
+Master data management | MDM
+Stream processing | streaming data
+Batch processing
+Change data capture | CDC
+Fivetran
+Airbyte
+Informatica
+Talend
+AWS Glue
+Azure Data Factory
+Google Dataflow | Dataflow
+Pub/Sub
+RabbitMQ
+ActiveMQ
+NATS
+Apache Pulsar | Pulsar
+
+# == Data science and analytics ==
+Data analysis | data analytics
+Data science
+Data visualization
+Statistics | statistical analysis
+Statistical modeling
+Hypothesis testing
+Causal inference
+Regression analysis | regression
+Bayesian statistics | Bayesian
+Time series analysis | time series | forecasting
+Experiment design | experimental design
+A/B testing | experimentation | AB testing | split testing
+Product analytics
+Business intelligence | BI
+Cohort analysis
+Funnel analysis
+Retention analysis
+Segmentation
+Attribution modeling | marketing attribution
+Predictive modeling
+!Excel | Microsoft Excel | spreadsheets
+Google Sheets
+Tableau
+Power BI | PowerBI
+Looker
+Looker Studio | Data Studio
+Mode Analytics
+Metabase
+Apache Superset | !Superset
+!Amplitude
+Mixpanel
+Heap Analytics
+Google Analytics | GA4
+Adobe Analytics
+Segment CDP | Twilio Segment
+Pandas
+NumPy
+SciPy
+scikit-learn | sklearn
+Statsmodels
+Jupyter | Jupyter notebooks
+SAS
+SPSS
+Stata
+KPIs | key performance indicators
+Dashboards | dashboarding
+Data storytelling
+SQL queries
+
+# == Machine learning and AI ==
+Machine learning | ML
+Deep learning
+Artificial intelligence | AI
+Generative AI | GenAI
+LLM | large language models | LLMs | large language model
+AI agents | agentic systems
+Natural language processing | NLP
+Computer vision | CV models
+Reinforcement learning | RL
+Recommender systems | recommendation systems | recommendations engine
+Information retrieval
+Search ranking | ranking models
+Retrieval-augmented generation | RAG
+Prompt engineering
+Fine-tuning | finetuning
+RLHF
+Embeddings
+Transformers
+Neural networks
+Convolutional neural networks | CNN | CNNs
+Graph neural networks | GNN
+Diffusion models
+Speech recognition | ASR
+Text-to-speech | TTS
+Anomaly detection
+Fraud detection
+Classification
+Clustering
+Feature engineering
+Model training
+Model evaluation | evals
+Model deployment | model serving
+Model inference | inference optimization
+Model compression | quantization
+Distributed training
+MLOps
+ML infrastructure | machine learning infrastructure
+PyTorch
+TensorFlow
+Keras
+JAX
+XGBoost
+LightGBM
+CatBoost
+Hugging Face | HuggingFace
+LangChain
+LlamaIndex
+OpenAI API
+MLflow
+Kubeflow
+Weights & Biases | wandb
+Ray framework | Ray Serve | Ray Tune
+ONNX
+TensorRT
+CUDA
+OpenCV
+spaCy
+NLTK
+GPU programming | GPU
+TPU
+Edge AI | edge computing
+Sensor fusion
+Robotics
+ROS | Robot Operating System
+SLAM
+Autonomous systems | autonomy
+Simulation
+Mathematical optimization
+Operations research
+Linear algebra
+
+# == Systems, embedded and hardware ==
+Embedded systems | embedded software
+Firmware
+Real-time systems | RTOS
+Operating systems
+Linux kernel | kernel development
+Device drivers
+Compilers
+Systems programming
+High-performance computing | HPC
+Parallel computing
+Computer architecture
+FPGA
+ASIC
+Microcontrollers
+!ARM
+x86
+RISC-V
+PCB design
+Signal processing | DSP
+Control systems
+IoT | Internet of Things
+Bluetooth | BLE
+Wireless
+5G
+Networking protocols
+Storage systems
+File systems
+Performance engineering | performance optimization | performance tuning
+Profiling
+Memory management
+
+# == Security ==
+Cybersecurity | information security | InfoSec
+Application security | AppSec
+Network security
+Cloud security
+Security engineering
+Penetration testing | pentesting
+Threat modeling
+Vulnerability management
+Cryptography | encryption
+Identity and access management
+Zero trust
+SIEM
+SOC 2 | SOC2
+ISO 27001
+NIST
+GDPR
+HIPAA
+PCI DSS | PCI
+FedRAMP
+Security clearance | TS/SCI
+OWASP
+Static analysis | SAST
+DAST
+Incident detection
+Malware analysis
+Reverse engineering
+Digital forensics
+Firewalls
+Burp Suite
+Wireshark
+Metasploit
+CrowdStrike
+Okta
+Auth0
+Active Directory
+Risk management
+Privacy engineering
+
+# == Testing and quality ==
+Software testing
+Test automation | automated testing
+Unit testing | unit tests
+Integration testing | integration tests
+End-to-end testing | E2E testing | e2e tests
+Test-driven development | TDD
+Behavior-driven development | BDD
+Load testing | performance testing
+Quality assurance | QA
+Manual testing
+Regression testing
+JUnit
+TestNG
+Mockito
+pytest
+Jest
+Mocha
+Cypress
+Playwright
+Selenium
+Appium
+Puppeteer
+Postman
+JMeter
+Gatling
+k6
+SonarQube
+Code review | code reviews
+Debugging
+Refactoring
+
+# == Software engineering practice ==
+Object-oriented programming | OOP | object-oriented design
+Functional programming
+Design patterns
+Data structures
+Algorithms
+Software architecture
+Domain-driven design | DDD
+Clean code
+Technical documentation
+Version control
+Agile
+Scrum
+Kanban
+Jira
+Confluence
+Linear app
+Asana
+!Notion
+Trello
+Monorepo
+Open source
+Developer tools | developer experience | DevEx
+SDK development | SDKs
+CLI tools
+Technical leadership | tech lead
+Mentoring | mentorship
+Code quality
+
+# == Blockchain ==
+Blockchain
+Ethereum
+Smart contracts
+Web3
+
+# == Product management ==
+Product management
+Product strategy
+Product roadmap | roadmapping
+Product discovery
+Product requirements | PRD | PRDs
+Product launches | go-to-market | GTM
+Product-led growth | PLG
+Monetization
+Pricing
+Market research
+Competitive analysis
+Customer discovery
+Customer journey mapping | journey mapping | customer journeys
+User stories
+Backlog management | backlog grooming
+Prioritization | prioritisation
+OKRs
+Stakeholder management
+Cross-functional collaboration | cross-functional | cross functional
+Program management
+Project management
+Technical program management | TPM
+Release management
+Roadmap planning
+B2B SaaS | SaaS
+B2B
+B2C
+Marketplace
+E-commerce | ecommerce
+Fintech
+Payments
+Platform products
+API products
+Enterprise software
+Developer platforms
+Jobs to be done | JTBD
+North star metric
+Unit economics
+Business analysis
+Requirements gathering
+Product operations | product ops
+
+# == Design and UX ==
+Figma
+Sketch app
+Adobe XD
+Adobe Creative Suite | Adobe Creative Cloud
+Adobe Photoshop | Photoshop
+Adobe Illustrator | Illustrator
+Adobe InDesign | InDesign
+Adobe After Effects | After Effects
+Adobe Premiere Pro | Premiere Pro
+InVision
+Framer
+Principle app
+ProtoPie
+Miro
+FigJam
+Zeplin
+Abstract app
+Webflow
+Canva
+Blender
+Cinema 4D
+!Unity
+Unreal Engine
+User experience | UX
+User interface | UI
+UX design
+UI design
+Product design
+Interaction design
+Visual design
+Graphic design
+Motion design | motion graphics
+Brand design | branding
+Service design
+Content design | UX writing
+Information architecture
+Design systems | design system
+Component libraries | component library
+Design tokens
+Design thinking
+Design critique | design critiques
+Prototyping | prototypes | prototype
+Wireframing | wireframes
+Mockups
+User flows
+Storyboarding
+User research | UX research
+Usability testing | usability
+User interviews
+Contextual inquiry
+Surveys
+Card sorting
+Personas
+Heuristic evaluation
+Accessibility | WCAG | a11y
+Inclusive design
+Human-centered design | human centred design
+Typography
+Iconography
+Illustration
+Color theory
+Data-driven design
+Design ops | DesignOps
+Mobile design
+Web design
+Responsive web design
+Game design
+3D modeling
+AR/VR | augmented reality | virtual reality | XR
+
+# == Marketing and sales ==
+SEO | search engine optimization
+SEM | search engine marketing
+Content marketing
+Email marketing
+Lifecycle marketing
+Performance marketing
+Growth marketing
+Product marketing
+Social media marketing
+Paid acquisition | paid media
+Marketing automation
+HubSpot
+Salesforce
+Marketo
+Braze
+Iterable
+Google Ads
+Meta Ads | Facebook Ads
+CRM
+Copywriting
+Customer success
+Account management
+Sales operations | sales ops
+Revenue operations | RevOps
+
+# == Finance and operations ==
+Financial modeling
+Financial analysis
+Forecasting and budgeting | FP&A
+Accounting
+GAAP
+NetSuite
+SAP
+Workday
+QuickBooks
+Supply chain
+Logistics
+Procurement
+Operations management
+Process improvement
+Lean Six Sigma | Six Sigma
+Vendor management
+Customer support
+Zendesk
+Technical writing
+Localization | internationalization | i18n

@@ -75,7 +75,7 @@ rules of `GET /api/jobs/{id}`: a signed-in session (the security chain), the
 buckets, of the same size: `JobApiController`'s are private to it), the same id
 whitelist, the same `{"error":"not_found"}` for an unknown or closed posting,
 a weak ETag. The answer is
-`{"keywords":[{"phrase","score","section"}],"openPostings":N}`: at most
+`{"keywords":[{"phrase","score","section","kind","aliases"}],"openPostings":N}`: at most
 `seekfolio.keywords.top` (20) phrases, `score` 0-1 (the best is 1.0),
 `section` `required`, `preferred` or `other`.
 
@@ -87,14 +87,29 @@ a weak ETag. The answer is
   Location, How to apply are dropped. Without any heading the whole text is
   `other`. Either way a line about pay, benefits, equal opportunity or privacy
   is left out.
-- **Candidates**: RAKE-style runs of one to three words, split at punctuation,
-  stopwords, generic job-ad words, numbers, the company's name and places, in
-  one normal form (lower case, hyphen equals space, simple plurals off) that
-  the browser repeats. The skills of `JobSignals` the kept text names are
-  always candidates. At most `max-candidates` (60).
-- **Rank**: TF-IDF, `idf = ln((N+1)/(df+1)) + 1`, `df` = open postings
-  containing the phrase, `required` x1.5, `preferred` x1.2; a phrase inside a
-  longer kept one with a score within 25% gives way to the longer one.
+- **Skills** (`SkillVocabulary`, `src/main/resources/keywords/skills.txt`):
+  a curated list of about 730 skills and tools in 19 categories (languages,
+  front end, back end, mobile, cloud, infrastructure, databases, data
+  engineering, analytics, ML/AI, systems, security, testing, practice, blockchain,
+  product, design/UX, marketing, finance/operations), one canonical name per
+  line with its aliases (`Kubernetes | k8s`). Loaded once. Whole words or
+  phrases, case-insensitive unless marked `!`, symbols meaning themselves
+  (C++, C#, .NET, Node.js, CI/CD), never inside a longer word; the longer of
+  two overlapping names wins. Short ambiguous names (`?Go`, `?R`, `?C`) count
+  only in a list of languages on the same line or as "in Go,". A skill is
+  shown by its canonical name, `kind: "skill"`, with its `aliases` so the
+  browser matches those in the resume too.
+- **Phrases**: RAKE-style runs of one to three words, split at punctuation,
+  stopwords, generic job-ad words, numbers, the company's name, places and
+  the skills, in one normal form (lower case, hyphen equals space, simple
+  plurals off) that the browser repeats. A phrase is kept only when it reads
+  as a noun phrase (`PostingKeywords.nounPhrase`: not starting with a verb
+  such as deploy/build/design/lead, an adjective or a past participle; not
+  ending in a verb, an adjective or -able/-ible/-ive/-ous/-ful/-al/-ly) and
+  occurs twice, or in a bullet of a required or preferred section. At most 15
+  phrases are candidates and 5 are returned, `kind: "phrase"`, always after
+  every skill and never scored above the last one. Fewer than 20 keywords is
+  fine: nothing pads the list.
 - **Cost**: nothing is loaded in bulk. `df` for the candidates not already in
   a bounded phrase cache (`df-cache-size`, 20,000) comes from **one** scan of
   the open postings (`JdbcPostingKeywordStore`: each row's text lower-cased
@@ -102,7 +117,7 @@ a weak ETag. The answer is
   has no wildcards, and counted per term). About 2.7 s for 60
   terms over 8,300 synthetic 5.4 KB postings in a local PostgreSQL 16; a
   posting whose phrases are mostly cached costs far less. A posting's answer is
-  kept too (`result-cache-size`, 500, keyed by id and text). Both expire after
+  kept too (`result-cache-size`, 500, keyed by id, text and `KeywordService.RESULT_VERSION`, raised whenever the rules change). Both expire after
   `ttl` (6 h). A repeat costs one single-row read. The log gets counts and
   timings only.
 
