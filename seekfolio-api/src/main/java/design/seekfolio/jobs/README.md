@@ -1,7 +1,8 @@
 # `design.seekfolio.jobs`
 
 The `Job` aggregate, its persistence, and the public read API
-(`GET /api/jobs`, and `GET /api/jobs/{id}` for one open posting's text). This module never depends on `ingest` or `contacts`
+(`GET /api/jobs`, `GET /api/jobs/{id}` for one open posting's text, and
+`GET /api/jobs/{id}/keywords` for its ranked keywords). This module never depends on `ingest` or `contacts`
 (`ModuleBoundaryTest` enforces both directions) — it knows nothing about how
 a posting arrived, only what one looks like once it has.
 
@@ -61,6 +62,49 @@ those rules to drift out of sync.
   design mistake (a hash can't gate a fetch that happens before the content
   it would hash exists) — they're kept as two fields for exactly that
   reason.
+
+## Posting keywords (`GET /api/jobs/{id}/keywords`)
+
+The Tailor page of an uploaded resume asks for the keywords of one open
+posting and matches them against the resume **in the browser**
+(`seekfolio-site/tailor-keywords.js`): the request is a GET with the id in the
+path and no body, so nothing about the resume reaches the server. No AI model
+and no outside service is involved. `JobKeywordsController` follows the
+rules of `GET /api/jobs/{id}`: a signed-in session (the security chain), the
+`seekfolio.api.rate-limit` budget per client address and per user (its own
+buckets, of the same size: `JobApiController`'s are private to it), the same id
+whitelist, the same `{"error":"not_found"}` for an unknown or closed posting,
+a weak ETag. The answer is
+`{"keywords":[{"phrase","score","section"}],"openPostings":N}`: at most
+`seekfolio.keywords.top` (20) phrases, `score` 0-1 (the best is 1.0),
+`section` `required`, `preferred` or `other`.
+
+- **Sections** (`PostingKeywords.keptLines`): short heading lines such as
+  Requirements, Minimum/Basic qualifications, What you'll bring, About you,
+  Skills (`required`), Preferred qualifications, Nice to have (`preferred`),
+  Responsibilities, What you'll do (`other`) are kept; Benefits, Perks,
+  Compensation, Pay, EEO, Accommodation, About us/the company, Privacy,
+  Location, How to apply are dropped. Without any heading the whole text is
+  `other`. Either way a line about pay, benefits, equal opportunity or privacy
+  is left out.
+- **Candidates**: RAKE-style runs of one to three words, split at punctuation,
+  stopwords, generic job-ad words, numbers, the company's name and places, in
+  one normal form (lower case, hyphen equals space, simple plurals off) that
+  the browser repeats. The skills of `JobSignals` the kept text names are
+  always candidates. At most `max-candidates` (60).
+- **Rank**: TF-IDF, `idf = ln((N+1)/(df+1)) + 1`, `df` = open postings
+  containing the phrase, `required` x1.5, `preferred` x1.2; a phrase inside a
+  longer kept one with a score within 25% gives way to the longer one.
+- **Cost**: nothing is loaded in bulk. `df` for the candidates not already in
+  a bounded phrase cache (`df-cache-size`, 20,000) comes from **one** scan of
+  the open postings (`JdbcPostingKeywordStore`: each row's text lower-cased
+  once, then every term of one bound `text[]` looked for with `strpos`, which
+  has no wildcards, and counted per term). About 2.7 s for 60
+  terms over 8,300 synthetic 5.4 KB postings in a local PostgreSQL 16; a
+  posting whose phrases are mostly cached costs far less. A posting's answer is
+  kept too (`result-cache-size`, 500, keyed by id and text). Both expire after
+  `ttl` (6 h). A repeat costs one single-row read. The log gets counts and
+  timings only.
 
 ## The posting lifecycle
 
