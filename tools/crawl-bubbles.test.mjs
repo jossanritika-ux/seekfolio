@@ -126,8 +126,19 @@ test("never polls without poll:true (dev user, signed out), and gives up after r
 
 test("with no jobs the empty message sits inside the same fixed-height stage", () => {
   const t = setup(); const root = t.show([]);
-  assert.match(root.querySelector(".bubble-none").textContent, /No new postings/);
+  assert.match(root.querySelector(".bubble-none").textContent, /^No postings in the last 7 days\. See all jobs$/);
   assert.equal(root.querySelector("[data-crawl-stage]").style.height, `${STAGE_HEIGHT}px`);
+});
+
+test("a wider step shows its note, and the label does not claim your titles when they were dropped", () => {
+  const t = setup(), host = document.createElement("div");
+  document.body.append(host);
+  host.innerHTML = t.row.html([{ id: "a", company: "Acme", title: "Engineer" }], { span: "last 7 days · all new jobs", ready: true, note: "Nothing new for your job titles, so showing all new postings.", titles: false });
+  assert.equal(host.querySelector(".bubble-note").textContent, "Nothing new for your job titles, so showing all new postings.");
+  assert.equal(host.querySelector("[data-crawl-stage]").getAttribute("aria-label"), "1 recent job");
+  host.innerHTML = t.row.html([{ id: "a", company: "Acme", title: "Designer" }], { span: "last 24 hours", ready: true });
+  assert.equal(host.querySelector(".bubble-note"), null);
+  assert.equal(host.querySelector("[data-crawl-stage]").getAttribute("aria-label"), "1 recent job matching your titles");
 });
 
 test("Today (real app.js): the old sliding row is back and this module is not mounted", async () => {

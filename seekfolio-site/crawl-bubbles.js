@@ -17,21 +17,22 @@ const ACTIVE = new Set(["QUEUED", "RUNNING"]);
 export function createCrawlRow({ api, esc, reduced = () => matchMedia("(prefers-reduced-motion: reduce)").matches,
   raf = (f) => requestAnimationFrame(f), caf = (h) => cancelAnimationFrame(h),
   setT = (f, ms) => setTimeout(f, ms), clearT = (h) => clearTimeout(h), now = () => Date.now() } = {}) {
-  const st = { items: [], boards: [], active: false, timer: null, fails: 0, inflight: false, lastCheck: 0, root: null,
+  const st = { items: [], titles: true, boards: [], active: false, timer: null, fails: 0, inflight: false, lastCheck: 0, root: null,
     world: null, raf: 0, last: 0, queue: [], spawnAt: 0, idleAt: 0, lane: 0.3, seq: 0 };
 
-  const label = () => { const n = st.items.length + st.boards.length; return `${n} recent ${n === 1 ? "job" : "jobs"} matching your titles`; };
+  const label = () => { const n = st.items.length + st.boards.length; return `${n} recent ${n === 1 ? "job" : "jobs"}${st.titles ? " matching your titles" : ""}`; };
   const initials = (c) => String(c || "?").slice(0, 2).toUpperCase();
   const caption = () => (st.active ? `<span class="crawl-caption t-body-14 muted" data-crawl-caption role="status">Finding jobs for you</span>` : `<span class="crawl-caption t-body-14 muted" data-crawl-caption role="status"></span>`);
   const bubble = (company, logoDomain, id, title) => `<span class="crawl-bubble"${id ? ` data-a="liveopen" data-v="${esc(id)}"` : ""} data-company="${esc(company)}" title="${esc(title || company)}">${logoImg(company, logoDomain) || `<span class="initials">${esc(initials(company))}</span>`}</span>`;
 
   // The whole row as markup. `items` are the newest matching jobs (id, company, title, logoDomain).
-  function html(items, { span, ready }) {
-    st.items = items.slice(0, 24);
-    const head = `<div class="row between"><h2 class="t-heading-20">Popping up now <span class="t-body-14 muted">· ${esc(span)}</span></h2>${caption()}</div>`;
+  // `note` says what a wider step dropped; `titles: false` when the items are not limited to your titles.
+  function html(items, { span, ready, note = "", titles = true }) {
+    st.items = items.slice(0, 24); st.titles = titles;
+    const head = `<div class="row between"><h2 class="t-heading-20">Popping up now <span class="t-body-14 muted">· ${esc(span)}</span></h2>${caption()}</div>${note ? `<p class="bubble-note t-body-14 muted">${esc(note)}</p>` : ""}`;
     const none = !st.items.length && !st.boards.length;
     const inner = none
-      ? (ready ? `<p class="bubble-none t-body-14 muted">No new postings for your job titles in the last 7 days. <a class="link" href="#/jobs">See all jobs</a></p>` : "")
+      ? (ready ? `<p class="bubble-none t-body-14 muted">No postings in the last 7 days. <a class="link" href="#/jobs">See all jobs</a></p>` : "")
       : st.items.map((j) => bubble(j.company, j.logoDomain, j.id, `${j.title} · ${j.company}`)).join("") + st.boards.map((b) => bubble(b.company, b.logoDomain, "", b.company)).join("");
     return `<section class="bubbles" data-crawlrow aria-label="Jobs from the ${esc(span)}">${head}<div class="crawl-stage${none ? " empty" : ""}" data-crawl-stage style="height:${STAGE_HEIGHT}px" role="img" aria-label="${esc(label())}">${inner}</div></section>`;
   }

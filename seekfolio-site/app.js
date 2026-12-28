@@ -267,10 +267,24 @@ const tone = (ini) => (ini.charCodeAt(0) * 31 + (ini.charCodeAt(1) || 0)) % 7;
 const ava = (p) => `<span class="ava tone-${tone(p.ini)}" aria-hidden="true">${esc(p.ini)}</span>`;
 
 /* ---------------- screens ---------------- */
-// The last 24 hours; if there's nothing new for your titles, the last 7 days, and the heading says so.
+// The last 24 hours for your titles and place, then wider steps over the last 7 days, stopping at the first
+// that has postings. The heading says which step it is, and a note says what was dropped.
+const theCountry = (c) => { const n = countryName(c); return /^(United |Netherlands$|Philippines$|Bahamas$|Czech Republic$|Dominican Republic$|Gambia$|Maldives$)/.test(n) ? `the ${n}` : n; };
+function bubbleLadder() {
+  const W = 168, within = [S.city, S.region].filter((v) => String(v || "").trim()).join(", "), country = String(S.country || "").trim();
+  const steps = [
+    () => ({ items: live.recent(24), span: "last 24 hours" }),
+    () => ({ items: live.recent(W), span: "last 7 days" }),
+    () => country && within && { items: live.recent(W, { place: "country" }), span: `last 7 days · ${countryName(country)}`, note: `None in ${within} yet, so showing ${theCountry(country)}.` },
+    () => country && { items: live.recent(W, { place: "any" }), span: "last 7 days · all locations", note: `None in ${within ? `${within} or ` : ""}${theCountry(country)} yet, so showing all locations.` },
+    () => { const items = live.recent(W, { titles: false }); return { items: items.length ? items : live.recent(W, { titles: false, place: "any" }), span: "last 7 days · all new jobs", note: "Nothing new for your job titles, so showing all new postings." }; },
+  ];
+  for (const step of steps) { const s = step(); if (s && s.items.length) return s; }
+  return { items: [], span: "last 7 days" };
+}
 function bubbleRow() {
-  const day = live.recent(24), items = day.length ? day : live.recent(168);
-  return bubbles(items.slice(0, 24), { esc, mono, ready: live.loadState() === "ready", span: day.length ? "last 24 hours" : "last 7 days" });
+  const { items, span, note } = bubbleLadder();
+  return bubbles(items.slice(0, 24), { esc, mono, ready: live.loadState() === "ready", span, note });
 }
 
 function today() {
