@@ -142,7 +142,7 @@ class GoogleSignInHandler implements AuthenticationSuccessHandler, Authenticatio
         }
         SessionService.SessionCookie session = sessions.create(user.get(), request.getHeader(HttpHeaders.USER_AGENT));
         response.addHeader(HttpHeaders.SET_COOKIE, SessionCookies.set(session, clock.instant(), properties.session().secureCookie()));
-        redirect(response, "/");
+        redirect(response, "/?app");
     }
 
     @Override

@@ -150,7 +150,7 @@ class GoogleSignInIT extends AccountsIntegrationTest {
         MvcResult callback = callback(started, started.state(), "the-code");
 
         assertThat(callback.getResponse().getStatus()).isEqualTo(302);
-        assertThat(callback.getResponse().getHeader("Location")).isEqualTo("/");
+        assertThat(callback.getResponse().getHeader("Location")).isEqualTo("/?app");
         String session = sessionCookieOf(callback);
         assertThat(session).hasSize(43);
         assertThat(callback.getResponse().getHeader("Set-Cookie")).doesNotContain("JSESSIONID");

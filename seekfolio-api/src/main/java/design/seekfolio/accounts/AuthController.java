@@ -133,7 +133,8 @@ class AuthController {
             sessions.revoke(old);
         }
         SessionService.SessionCookie session = sessions.create(user.get(), request.getHeader(HttpHeaders.USER_AGENT));
-        return redirect("/")
+        // "?app": a browser with no signed-in hint yet would otherwise flash the sign-in page (see app.js).
+        return redirect("/?app")
                 .header(HttpHeaders.SET_COOKIE, SessionCookies.set(session, clock.instant(), properties.session().secureCookie()))
                 .build();
     }

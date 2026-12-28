@@ -28,7 +28,7 @@ class AuthFlowIT extends AccountsIntegrationTest {
         MvcResult verified = verify(lastToken());
 
         assertThat(verified.getResponse().getStatus()).isEqualTo(302);
-        assertThat(verified.getResponse().getHeader("Location")).isEqualTo("/");
+        assertThat(verified.getResponse().getHeader("Location")).isEqualTo("/?app");
         String session = sessionCookieOf(verified);
         assertThat(session).hasSize(43);
 

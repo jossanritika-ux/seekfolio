@@ -49,7 +49,7 @@ class SignInConfirmIT extends AccountsIntegrationTest {
         MvcResult signedIn = verify(token);
 
         assertThat(signedIn.getResponse().getStatus()).isEqualTo(302);
-        assertThat(signedIn.getResponse().getHeader("Location")).isEqualTo("/");
+        assertThat(signedIn.getResponse().getHeader("Location")).isEqualTo("/?app");
         assertThat(sessionCookieOf(signedIn)).isNotNull();
     }
 
@@ -165,7 +165,7 @@ class SignInConfirmIT extends AccountsIntegrationTest {
                 .header("Origin", ORIGIN)
                 .header("Sec-Fetch-Site", "same-origin")).andReturn();
 
-        assertThat(result.getResponse().getHeader("Location")).isEqualTo("/");
+        assertThat(result.getResponse().getHeader("Location")).isEqualTo("/?app");
         assertThat(sessionCookieOf(result)).isNotNull();
     }
 
