@@ -12,7 +12,9 @@ import { extractText, guessProfile, ERRORS } from "./resume-parse.js";
 import { createSync, applyRules, applySaved, mergeFound, resumeCut } from "./sync.js";
 import { setPendingTerms } from "./consent.js";
 import "./scroll.js";
-import { parseConnections, knownAt } from "./connections.js";
+import { findSkillsLine, moveUps, emptyNote } from "./tailor-lines.js";
+import { TAILOR_PATTERNS, tailorSkillsIn } from "./skill-patterns.js";
+import { schoolsOf, employersOf, searchLinks } from "./linkedin-search.js";
 import { footerHtml } from "./site-footer.js";
 import "./analytics.js";
 
@@ -30,24 +32,25 @@ const fresh = () => ({
   prompts: { lumen: true, fernway: true, northstar: true }, opened: [], snoozed: {},
   prefs: { askApply: true }, applyWith: "tailored", showVisa: false, gmail: true, gmailSend: true, lookups: {}, addedPeople: {}, messages: [], compose: null, closedDismissed: {}, versionsDeleted: {}, addingLink: false,
   links: [{ label: "Portfolio", url: "ritikajossan.design", note: "Password: shared on request", def: true }, { label: "Case study", url: "ritikajossan.design/outline-ds", note: "" }],
-  onb: { file: false, resumeLines: null, err: "", csv: false, profile: { name: "Ritika Jossan", title: "Product Designer", loc: "Seattle, WA", years: "5 years", site: "ritikajossan.design", email: "ritika.jossan@example.com" }, skills: [...D.SKILLS_FOUND], newSkill: "", setup: { Remote: true, Hybrid: true, "On-site": false } },
+  onb: { file: false, resumeLines: null, err: "", profile: { name: "Ritika Jossan", title: "Product Designer", loc: "Seattle, WA", years: "5 years", site: "ritikajossan.design", email: "ritika.jossan@example.com" }, skills: [...D.SKILLS_FOUND], newSkill: "", setup: { Remote: true, Hybrid: true, "On-site": false } },
   week: { replies: 2, interviews: 1 }, current: "northstar", profileTab: "fit",
-  conn: null, liNone: false, stash: {}, target: null, mode: "demo", liveTab: "all", liveSort: "Newest", liveSaved: {},
+  stash: {}, target: null, mode: "demo", liveTab: "all", liveSort: "Newest", liveSaved: {},
 });
 let S;
 const renamed = (text) => [["maya.chen@gmail.com", "ritika.jossan@example.com"], ["mayachen.design", "ritikajossan.design"], ["Maya_Chen", "Ritika_Jossan"], ["Maya Chen", "Ritika Jossan"], ["Thanks, Maya", "Thanks, Ritika"], ["Thanks,\\nMaya", "Thanks,\\nRitika"], ["Sincerely,\\nMaya", "Sincerely,\\nRitika"]].reduce((t, [from, to]) => t.split(from).join(to), text);
-try { const { conn, ...rest } = JSON.parse(localStorage.getItem(KEY) || "{}"); S = { ...fresh(), ...JSON.parse(renamed(JSON.stringify(rest))), ...(conn ? { conn } : {}) }; } catch { S = fresh(); }
+// An earlier visit may have kept an imported Connections.csv (`conn`) in this browser. It was never uploaded; it is dropped here.
+try { const { conn, liNone, ...rest } = JSON.parse(localStorage.getItem(KEY) || "{}"); S = { ...fresh(), ...JSON.parse(renamed(JSON.stringify(rest))) }; if (conn !== undefined) localStorage.setItem(KEY, JSON.stringify(rest)); } catch { S = fresh(); }
 if (S.loc === "Seattle / Hybrid") S.loc = "Hybrid"; // saved before the Location option lost its city
 // Sample fields a real account starts without. `blank` marks a browser whose samples were removed, so the dev user
 // (or a signed-out visit) on the same browser gets them back.
 function blankSamples() {
   if (S.blank) return;
-  Object.assign(S, { apps: [], week: { replies: 0, interviews: 0 }, prompts: {}, links: [], gmail: false, liNone: true, blank: true, onb: { ...S.onb, skills: [], profile: { name: "", title: "", loc: "", years: "", site: "", email: "" } } });
+  Object.assign(S, { apps: [], week: { replies: 0, interviews: 0 }, prompts: {}, links: [], gmail: false, blank: true, onb: { ...S.onb, skills: [], profile: { name: "", title: "", loc: "", years: "", site: "", email: "" } } });
 }
 function restoreSamples() {
   if (!S.blank) return;
   const f = fresh();
-  Object.assign(S, { apps: f.apps, week: f.week, prompts: f.prompts, links: f.links, gmail: f.gmail, liNone: false, onb: f.onb });
+  Object.assign(S, { apps: f.apps, week: f.week, prompts: f.prompts, links: f.links, gmail: f.gmail, onb: f.onb });
   delete S.blank;
 }
 let ui = { modal: null, sheet: null, toast: null, demo: false, prog: 0, findTimer: null };
@@ -78,22 +81,13 @@ const citySelect = () => combo("city", "City", "city", [{ code: "", name: "All c
 const ev = (text, k) => `<span class="evidence ${{ s: "strong", r: "reworded", m: "missing" }[k]}">${esc(text)}<span class="mk">${D.MK[k]}</span></span>`;
 const jobById = (id) => D.JOBS.find((j) => j.id === id);
 
-/* ---------------- imported LinkedIn connections ---------------- */
-// Once a file is imported, "who you know" comes from it instead of the sample text.
+/* ---------------- people you may know ---------------- */
 const initialsOf = (n) => n.split(/\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase();
-const imported = (company) => knownAt(S.conn, company).map((p) => ({ id: "c" + p.i, ini: initialsOf(p.n), name: p.n, title: p.t || "Position not listed", degree: "1ST CONNECTION", url: p.u, imported: true }));
-const noConn = () => !S.conn && (S.liNone || real());
-const knowsAt = (j) => (S.conn || S.liNone ? imported(j.company) : D.PEOPLE[j.id]?.know || []);
-const wayText = (j) => {
-  if (!S.conn && !S.liNone) return j.way;
-  const know = imported(j.company), rest = j.way.split(" · ").filter((s) => !s.startsWith("you know"));
-  const mine = know.length === 1 ? `you know ${know[0].name}` : know.length ? `you know ${know.length} people` : "";
-  return [mine, ...rest].filter(Boolean).join(" · ") || "search alumni and ex-colleagues on LinkedIn";
-};
+const knowsAt = (j) => (real() ? [] : D.PEOPLE[j.id]?.know || []);
+const wayText = (j) => (real() ? j.way.split(" · ").filter((s) => !s.startsWith("you know")).join(" · ") || "search alumni and ex-colleagues on LinkedIn" : j.way);
 /* Illustrative contacts for demos: these people are made up. Only the Demo controls panel says so.
-   They give way to an imported file of your own, and never carry an email address. */
+   They never carry an email address. */
 const SAMPLE_NAMES = ["Sam Ortiz", "Priya Shah", "Alex Rivera", "Mina Kaur", "Jordan Lee", "Dev Thomas", "Nina Brooks", "Omar Haddad", "Grace Lin", "Theo Okafor"];
-const sampleOn = () => !S.conn || S.conn.list.every((p) => p.u.startsWith("https://example.com/"));
 function samplePeople(j) {
   const start = [...j.company].reduce((n, c) => n + c.charCodeAt(0), 0);
   const field = /engineer|developer/i.test(j.title) ? "Engineering" : /design/i.test(j.title) ? "Design" : "Product";
@@ -103,12 +97,14 @@ function samplePeople(j) {
     team: [person(2, "Recruiter", { tag: "RECRUITER" }), person(3, `${field} Manager`, { tag: "HIRING MANAGER" }), person(4, `${field} Director`, { tag: "TEAM" })],
   };
 }
-const liveWay = (j) => { const mine = imported(j.company); if (mine.length) return { know: mine, team: [] }; if (real() || !sampleOn()) return { know: [], team: [] }; const s = samplePeople(j); return noConn() ? { ...s, know: [] } : s; };
+const liveWay = (j) => (real() ? { know: [], team: [] } : samplePeople(j));
 const anyJob = (id) => { const j = jobById(id); if (j) return j; const l = live.find(id) || (S.target?.id === id ? S.target : null); return l && { ...l, live: true, meta: "" }; };
 const currentJob = () => anyJob(S.current) || jobById("northstar");
 const jobPath = (id) => (jobById(id) ? "job/" : "live/") + id;
-const connCount = () => (S.conn ? S.conn.list.length : real() ? 0 : 412);
-const filePick = (label, cls = "") => `<label class="btn file-btn ${cls}">${label}<input type="file" class="sr-only" accept=".csv,text/csv" data-a="csvfile" data-change></label>`;
+// LinkedIn searches for a company, built here and opened in the user's own LinkedIn account. A signed-in account gets its schools and
+// past employers from its own resume lines; the demo uses the sample resume's.
+const DEMO_BACKGROUND = { schools: ["University of Washington"], employers: ["Outline Systems"] };
+const background = () => (real() ? { schools: schoolsOf(ownLines()), employers: employersOf(ownLines()) } : DEMO_BACKGROUND);
 // An account that has not agreed to keeping its resume text must tick this before it can add one (see readResume).
 const RESUME_CONSENT = "Store the text of my resume on my account so it is here when I sign in and so SeekFolio can tailor it. I can delete it any time in Settings.";
 const resumeGate = () => real() && sync.consentKnown() && !sync.hasConsent("resume_storage");
@@ -136,18 +132,6 @@ async function readResume(file) {
     if (stored) { sync.pushResume(S); if (resumeCut(S)) ui.note = "Your resume was long, so only the first part was saved."; }
   } catch (e) { S.onb.err = e.code ? e.message : ERRORS.unreadable; }
   ui.reading = false; render();
-}
-function readConnections(file) {
-  if (!file) return;
-  if (file.size > 3e6) return toast("That file is too large. Choose LinkedIn’s Connections.csv.");
-  file.text().then((text) => {
-    const list = parseConnections(text);
-    if (!list?.length) return toast("No connections found. Choose LinkedIn’s Connections.csv.");
-    const before = S.conn;
-    S.conn = { file: file.name, list }; S.liNone = false; S.compose = null;
-    try { save(); } catch { S.conn = before; return toast("That file is too big to keep in this browser."); }
-    toast(`${list.length} connections imported. They stay in this browser.`);
-  }).catch(() => toast("Couldn’t read that file."));
 }
 /* A real account (signed in, not the dev user) never sees the sample person, applications, messages or stats. */
 const real = () => sync.real();
@@ -189,25 +173,26 @@ const baseLines = () => ownLines() || D.RESUME_LINES;
 // A signed-in account that never added a resume (it finished onboarding before upload existed) has nothing to tailor.
 const needsResume = () => real() && !ownLines();
 const resumePrompt = (cls = "") => `<p class="t-body-14" role="status">${ui.reading ? "Reading your resume…" : "Add your resume to tailor it for this job."}</p>${S.onb.err ? `<p class="t-body-14" role="alert">${esc(S.onb.err)}</p>` : ""}${resumeNote()}<div class="foot-actions">${resumePick("Upload resume", cls)}</div>`;
-// The line of skills in an uploaded resume: "Skills: A · B · C", or the line under a "Skills" heading.
-function ownSkillLine(lines) {
-  const at = lines.findIndex((l, i) => /^(technical |core |key )?skills\s*:/i.test(l) || /^(technical |core |key )?skills$/i.test(lines[i - 1] || ""));
-  if (at < 0) return null;
-  const [, head = "", list] = lines[at].match(/^((?:(?:technical |core |key )?skills\s*:\s*))?(.*)$/i), sep = [" · ", ", ", " | ", " • "].find((x) => list.includes(x));
-  return sep ? { at, head, sep, items: list.split(sep) } : null;
-}
 const SKILL_LINE = D.RESUME_LINES.length - 1;
+const lineHint = (l) => (l.length > 48 ? l.slice(0, 48).trimEnd() + "…" : l);
 function kit() {
   const j = currentJob(), own = ownLines();
   if (!j.live) return own ? { changes: [], ask: [] } : { changes: D.CHANGES, ask: D.TAILOR_SKILLS };
-  const named = skillsOf(j), inResume = own ? skillsIn(own.join("\n")) : IN_RESUME, ask = named.filter((n) => !inResume.includes(n)).map((n) => [n, "Named in the posting"]);
-  const changes = own ? [] : REWORDS.filter(([skill]) => named.includes(skill)).map(([skill, line, after]) => ({ id: "lv" + line, skill, line, after, note: "The posting names this. Uses experience already in your resume." }));
-  const sl = own ? ownSkillLine(own) : { at: SKILL_LINE, head: "", sep: " · ", items: D.RESUME_LINES[SKILL_LINE].split(" · ") };
-  if (!sl) return { changes, ask, named, live: true };
-  const have = sl.items, first = have.filter((s) => named.includes(s)), added = ask.map(([s]) => s).filter((s) => S.tailor.skills[s] === "have");
+  // An uploaded resume is matched on the wider tailoring list, on the posting's text when it is loaded (else the list's signals) and on the resume's lines.
+  const text = live.textFor(j), mentions = own ? tailorSkillsIn : skillsIn;
+  const named = own ? TAILOR_PATTERNS.map(([n]) => n).filter((n) => skillsOf(j).includes(n) || (text && tailorSkillsIn(text).includes(n))) : skillsOf(j);
+  const inResume = own ? tailorSkillsIn(own.join("\n")) : IN_RESUME, ask = named.filter((n) => !inResume.includes(n)).map((n) => [n, "Named in the posting"]);
+  const sl = own ? findSkillsLine(own, mentions) : { at: SKILL_LINE, head: "", sep: " · ", items: D.RESUME_LINES[SKILL_LINE].split(" · ") };
+  // An uploaded resume has no canned rewordings. Its lines that name the posting's skills are offered earlier in their own section.
+  const changes = own
+    ? moveUps(own, named, mentions, sl ? sl.at : -1).map(({ line, with: to }) => ({ id: `lvmove${line}-${to}`, skill: "Line order", line, with: to, after: own[to], note: `Swaps two lines of the same section so this one, which names skills the posting asks for, comes first (it trades places with “${lineHint(own[line])}”). No line is added, deleted or reworded.` }))
+    : REWORDS.filter(([skill]) => named.includes(skill)).map(([skill, line, after]) => ({ id: "lv" + line, skill, line, after, note: "The posting names this. Uses experience already in your resume." }));
+  const done = { changes, ask, named, shown: named.length - ask.length, skillsLine: !!sl, live: true };
+  if (!sl) return done;
+  const have = sl.items, first = have.filter((s) => mentions(s).some((n) => named.includes(n))), added = ask.map(([s]) => s).filter((s) => S.tailor.skills[s] === "have");
   const after = sl.head + [...first, ...have.filter((s) => !first.includes(s)), ...added].join(sl.sep);
   if (after !== baseLines()[sl.at]) changes.push({ id: "lvskills", skill: "Skills order", line: sl.at, after, note: added.length ? "Puts the posting’s skills first and adds the ones you confirmed." : "Puts the skills this posting names first." });
-  return { changes, ask, named, live: true };
+  return done;
 }
 // Each job keeps its own tailoring and cover letter.
 function useJob(id) {
@@ -228,15 +213,17 @@ const tailorInfo = () => {
   return { ch, done, req, pendingSkills, state, left: ch.length - done };
 };
 const resumeText = () => {
-  const { ch } = tailorInfo();
-  return baseLines().map((l, i) => {
-    if (S.tailor.lineEdits[i] != null) return S.tailor.lineEdits[i];
-    const c = ch.find((x) => x.line === i);
-    if (c && chStatus(c) === "accepted") return c.after;
-    if (c && chStatus(c) === "edited") return S.tailor.edits[c.id];
-    return l;
-  });
+  const { ch } = tailorInfo(), base = baseLines(), lines = [...base];
+  for (const c of ch) {
+    const st = chStatus(c);
+    if (st !== "accepted" && st !== "edited") continue;
+    if (c.with != null) lines[c.with] = base[c.line]; // a line-order change swaps two lines
+    lines[c.line] = st === "accepted" ? c.after : S.tailor.edits[c.id];
+  }
+  return lines.map((l, i) => (S.tailor.lineEdits[i] != null ? S.tailor.lineEdits[i] : l));
 };
+// The change a line belongs to: its own line, or the other line of a swap.
+const changeAt = (ch, i) => ch.find((x) => x.line === i || x.with === i);
 
 /* Resume actions on a live posting */
 function liveResume(j) {
@@ -325,7 +312,7 @@ function today() {
         ${real() ? `<p class="t-body-14 muted" style="margin-top:24px">Your week fills in as you track applications.</p>` : `<p class="t-body-14 muted" style="margin-top:24px">Outreach sent for 4 of 6 applications. Counts come from your updates.</p>
         <p class="t-body-14 muted" style="margin-top:12px">Reached someone: 2 replies from 4 jobs. No outreach: 0 replies from 2 jobs.</p>`}</section>
       <section class="panel"><h2 class="t-heading-20">Working for you</h2>
-        ${real() ? `<p class="t-body-14 muted" style="margin-top:16px">Nothing running yet. When you save a job or turn on alerts, you will see it here.</p>` : [["Gmail · sends only when you click", "Connected"], [noConn() ? "LinkedIn connections" : `LinkedIn connections · ${connCount()}`, S.conn ? "From your file" : noConn() ? "Not added" : "Imported Nov 30"], [`Job sources · ${BOARDS.length} company boards`, top.at ? `Fetched ${top.at}` : "Loading"]].map(([a, b]) => `<div class="bul" style="margin-top:16px"><div class="t-body-14">${a}</div><div class="eyebrow">${b}</div></div>`).join("")}
+        ${real() ? `<p class="t-body-14 muted" style="margin-top:16px">Nothing running yet. When you save a job or turn on alerts, you will see it here.</p>` : [["Gmail · sends only when you click", "Connected"], ["LinkedIn searches", "Open in your account"], [`Job sources · ${BOARDS.length} company boards`, top.at ? `Fetched ${top.at}` : "Loading"]].map(([a, b]) => `<div class="bul" style="margin-top:16px"><div class="t-body-14">${a}</div><div class="eyebrow">${b}</div></div>`).join("")}
         <a class="t-body-14" style="display:inline-block;margin-top:24px;text-decoration:none" href="#/profile/accounts">Manage in Profile → Connected accounts</a></section>
     </aside></div><p class="eyebrow" style="text-align:center;margin-top:48px">More replies, less busywork.</p></div>`;
 }
@@ -483,19 +470,19 @@ function tailor() {
     <div class="row between"><a class="back t-body-14" href="#/${jobPath(S.current)}">← Back to job</a><span class="eyebrow">${esc(j.company)} / ${esc(j.title)}</span></div>
     <p class="eyebrow brand" style="margin-top:16px">Tailor resume / You approve</p>
     <h1 class="t-heading-28" style="margin-top:8px">A stronger resume. Still your experience.</h1>
-    <p class="t-body-15 muted" style="margin-top:8px">${t.ch.length} suggested changes · ${t.pendingSkills} skill${t.pendingSkills === 1 ? "" : "s"} to confirm. ${k.live ? `The posting names ${k.named.length} skill${k.named.length === 1 ? "" : "s"} SeekFolio checks for; your resume shows ${k.named.filter((n) => IN_RESUME.includes(n)).length}.` : `Required skills <b style="color:var(--text-primary)">6 of 9 → ${t.req} of 9</b> as you approve changes.`}</p>
+    <p class="t-body-15 muted" style="margin-top:8px">${t.ch.length} suggested change${t.ch.length === 1 ? "" : "s"} · ${t.pendingSkills} skill${t.pendingSkills === 1 ? "" : "s"} to confirm. ${k.live ? `The posting names ${k.named.length} skill${k.named.length === 1 ? "" : "s"} SeekFolio checks for; your resume shows ${k.shown}.` : `Required skills <b style="color:var(--text-primary)">6 of 9 → ${t.req} of 9</b> as you approve changes.`}</p>
     <div class="two" style="margin-top:24px">
       <div>
         ${k.ask.length ? `<section class="panel"><h2 class="t-heading-20">Not in your resume. Which of these are true?</h2><p class="t-body-14 muted" style="margin-top:8px">Nothing is added until you approve the change. These questions are optional and never block download.</p>
           ${k.ask.map(([s, kind], i) => { const a = S.tailor.skills[s]; return `<div class="row between" style="padding:${i ? "2px" : "0"} 0;${i ? "border-top:1px solid var(--border-default);" : ""}margin-top:${i ? "2px" : "16px"}"><span class="t-body-15">${s} <span class="t-body-14 muted">${kind}</span></span>${a ? `<span class="t-body-14">${a === "have" ? "✓ You have this" : "Not added"} · <button class="link" data-a="undoskill" data-v="${esc(s)}">Undo</button></span>` : `<span class="row" style="gap:8px">${btn("I have this", { a: "skillhave", v: s, cls: "sm" })}${btn("I don’t", { a: "skillno", v: s, cls: "sm" })}</span>`}</div>`; }).join("")}</section>` : ""}
-        ${t.ch.length ? "" : `<section class="panel"><p class="t-body-14">There’s nothing in your resume to reword for this posting. SeekFolio won’t add experience you don’t have.</p></section>`}
+        ${t.ch.length ? "" : `<section class="panel"><p class="t-body-14">${esc(emptyNote(k))}</p></section>`}
         <p class="t-body-14-m" style="margin:24px 0 16px">${t.done} of ${t.ch.length} reviewed</p>
         <div class="stack" style="margin:0">${t.ch.map(changeCard).join("")}</div>
       </div>
       <div class="stack" style="margin:0">
         <section class="panel"><div class="row between"><h2 class="t-heading-20">Resume preview</h2>${check(S.tailor.hl, "Highlight changes", "hlchanges", "").replace('class="check-row"', 'class="check-row" style="width:auto"')}</div>
           <p class="t-body-14 muted" style="margin-top:8px">Click any line to edit it yourself. Dashed lines are waiting. Highlighted lines are accepted or edited.</p>
-          <div class="resume-paper" style="margin-top:16px"><h4>${esc(real() ? "" : "Ritika Jossan")}</h4>${lines.map((l, i) => { const c = t.ch.find((x) => x.line === i); const waiting = c && chStatus(c) === "waiting"; const hl = S.tailor.hl && (S.tailor.lineEdits[i] != null || (c && ["accepted", "edited"].includes(chStatus(c)))); return `<div class="ln ${waiting ? "waiting" : ""} ${hl ? "hl" : ""}" contenteditable="true" spellcheck="false" data-a="lineedit" data-i="${i}" data-input>${esc(l)}</div>`; }).join("")}</div>
+          <div class="resume-paper" style="margin-top:16px"><h4>${esc(real() ? "" : "Ritika Jossan")}</h4>${lines.map((l, i) => { const c = changeAt(t.ch, i); const waiting = c && chStatus(c) === "waiting"; const hl = S.tailor.hl && (S.tailor.lineEdits[i] != null || (c && ["accepted", "edited"].includes(chStatus(c)))); return `<div class="ln ${waiting ? "waiting" : ""} ${hl ? "hl" : ""}" contenteditable="true" spellcheck="false" data-a="lineedit" data-i="${i}" data-input>${esc(l)}</div>`; }).join("")}</div>
           <p class="t-body-14 muted" style="margin-top:12px">Only your words change. Your layout, fonts and spacing stay as you uploaded them.</p></section>
         <section class="panel row" style="gap:16px">${btn("Download PDF", { a: "pdfresume", cls: t.state === "done" ? "primary" : "", dis: t.state !== "done" })}${btn("Download Word", { a: "dlresume", dis: t.state !== "done" })}<span class="t-body-14 muted">${t.state === "done" ? "Every change is decided. Your tailored resume is saved for this job." : `${t.left} change${t.left === 1 ? "" : "s"} left to review. Download unlocks when each one is accepted, edited or rejected.`}</span></section>
       </div></div></div>`;
@@ -587,8 +574,8 @@ function profile(tab) {
       ${row(0, `<div style="max-width:520px"><div class="row" style="gap:12px"><span class="t-heading-16">Gmail · ${esc(real() ? sync.email() : "ritika.jossan@example.com")}</span><span class="badge ${S.gmail ? "accepted" : ""}">${S.gmail ? "Connected" : "Not connected"}</span></div>
         ${S.gmail ? `<div class="row" style="gap:12px;margin-top:12px"><span class="grow"><b class="t-body-14-m">✓ Send emails you approve</b><br><span class="t-body-14 muted">Only when you click Send or Schedule</span></span><button class="toggle ${S.gmailSend ? "on" : ""}" role="switch" aria-checked="${S.gmailSend}" aria-label="Send emails you approve" data-a="gmailsend"></button></div>` : ""}
         <p class="t-body-14 muted" style="margin-top:12px">Send-only access. SeekFolio can’t read your inbox, labels or contacts. Replies arrive in your Gmail.</p></div>${btn(S.gmail ? "Disconnect" : "Connect Gmail", { a: "gmailtoggle" })}`)}
-      ${row(1, `<div style="max-width:520px"><div class="row" style="gap:12px"><span class="t-heading-16">LinkedIn connections</span><span class="badge ${noConn() ? "" : "accepted"}">${S.conn ? "From your file" : noConn() ? "Not added" : "Imported Nov 30"}</span></div><p class="t-body-14 muted" style="margin-top:4px">${noConn() ? "Add your Connections.csv" : `${connCount()} connections${S.conn ? ` from ${esc(S.conn.file)}, kept in this browser only` : ""}`}. Used to show who you know at each company. You copy each message and open LinkedIn yourself.</p>
-        ${real() ? "" : `<div class="eyebrow" style="margin-top:16px">Your background for LinkedIn searches · from your resume</div><p class="t-body-14" style="margin-top:4px">University of Washington · Outline Systems · Brightline</p>`}</div><div class="row">${filePick(noConn() ? "Add file" : "Update file")}${S.conn ? btn("Remove", { a: "delconn", cls: "ghost u" }) : ""}${btn("Edit", { a: "toast", v: "Editing your search background is simulated.", cls: "ghost u" })}</div>`)}
+      ${row(1, `<div style="max-width:520px"><div class="row" style="gap:12px"><span class="t-heading-16">LinkedIn searches</span><span class="badge">Opens in your account</span></div><p class="t-body-14 muted" style="margin-top:4px">Each job’s People page opens LinkedIn searches in your own LinkedIn account. SeekFolio does not read LinkedIn and uploads nothing. You copy each message and open LinkedIn yourself.</p>
+        <div class="eyebrow" style="margin-top:16px">Your background for LinkedIn searches · from your resume</div><p class="t-body-14" style="margin-top:4px">${real() ? esc([...background().schools, ...background().employers].join(" · ") || "No schools or past employers found in your resume") : "University of Washington · Outline Systems · Brightline"}</p></div>${real() ? "" : `<div class="row">${btn("Edit", { a: "toast", v: "Editing your search background is simulated.", cls: "ghost u" })}</div>`}`)}
       ${row(2, `<div style="max-width:520px"><div class="row" style="gap:12px"><span class="t-heading-16">Email lookups (Hunter)</span><span class="badge">Built in</span></div><p class="t-body-14 muted" style="margin-top:4px">${hunterLeft} of 25 lookups left this month. Runs only when you open a hiring team. Only verified emails are shown.</p></div>`)}
       ${row(3, `<div style="max-width:520px"><div class="t-heading-16">Job sources</div><p class="t-body-14 muted" style="margin-top:4px">${isDemo() ? "Public company job boards" : `${BOARDS.length} company job boards`}${((at) => (at ? `, fetched ${at}` : ""))(live.top(0).at)}.</p></div><span class="badge">Active</span>`)}
       ${row(4, `<div style="max-width:520px"><div class="t-heading-16">Your data</div><p class="t-body-14 muted" style="margin-top:4px">Everything stays in this browser.</p></div><div class="row">${btn("Download my data", { a: "dldata" })}${btn("Delete my data", { a: "delask", cls: "ghost u" })}</div>`)}
@@ -607,8 +594,7 @@ function peopleSheet() {
   const f = j.live ? "any" : sh.loc || "near";
   const team = [...pp.team, ...(S.addedPeople[j.id] || [])];
   const inHome = (p) => p.where === home || p.added;
-  // An imported file has no locations, so the location filter doesn't apply to it.
-  const know = j.live ? pp.know : S.conn || S.liNone ? imported(j.company) : pp.know.filter((p) => f === "any" || (f === "near" ? p.where === home : p.where === "Seattle"));
+  const know = j.live ? pp.know : real() ? [] : pp.know.filter((p) => f === "any" || (f === "near" ? p.where === home : p.where === "Seattle"));
   const knowShown = sh.allKnow ? know : know.slice(0, 8);
   const shown = f === "any" ? team : f === "near" ? team.filter(inHome) : team.filter((p) => p.where === "Seattle");
   const others = f === "near" ? team.filter((p) => !inHome(p)) : [];
@@ -620,13 +606,14 @@ function peopleSheet() {
   return `<div class="scrim right" data-a="closesheet"><aside class="sheet" role="dialog" aria-modal="true" aria-label="Your way in" data-stop>
     <div class="row between" style="align-items:flex-start"><div><h2 class="t-heading-28">Your way in</h2><p class="t-body-14 muted" style="margin-top:4px">${esc(co)} · ${esc(j.title)} · ${esc(j.live ? j.location || "Location not stated" : j.meta.split(" · ")[2])}</p></div><button class="btn ghost sm" data-a="closesheet" aria-label="Close">✕</button></div>
     <div class="row wrap-row" style="margin-top:16px">${j.live ? "" : [["near", `Near this role · ${home}`], ["me", "Near me · Seattle"], ["any", "Anywhere"]].map(([k, l]) => `<button class="chip ${f === k ? "selected" : ""}" style="height:40px;min-height:40px" data-a="peopleloc" data-v="${k}">${l}</button>`).join("")}</div>
-    ${noConn() ? `<section class="panel" data-drop="csv" style="margin-top:24px"><h3 class="t-heading-16">See who you already know at ${esc(co)}</h3><p class="t-body-14 muted" style="margin-top:4px">Add your LinkedIn connections file. It is read in this browser and never uploaded.</p><div class="row wrap-row" style="margin-top:12px">${filePick("Choose Connections.csv", "primary")}${real() ? "" : btn("Use sample data", { a: "lisample", cls: "ghost u" })}</div><p class="t-body-14 muted" style="margin-top:12px">To get it: LinkedIn → Settings → Data privacy → Get a copy of your data → Connections. LinkedIn emails you the file when it’s ready.</p></section>` : `<div class="eyebrow" style="margin-top:24px">You know · ${know.length} · from your LinkedIn import</div>
-    ${know.length ? knowShown.map((p) => card(p, true)).join("") + (know.length > knowShown.length ? `<div style="margin-top:8px">${btn(`Show all ${know.length}`, { a: "allknow" })}</div>` : "") : `<p class="t-body-14 muted" style="margin-top:8px">${S.conn ? `No one at ${esc(co)} in your imported file.` : "No one you know here yet. Import connections in Profile → Connected accounts."}</p>`}`}
+    ${know.length ? `<div class="eyebrow" style="margin-top:24px">You know · ${know.length}</div>
+    ${knowShown.map((p) => card(p, true)).join("")}${know.length > knowShown.length ? `<div style="margin-top:8px">${btn(`Show all ${know.length}`, { a: "allknow" })}</div>` : ""}` : ""}
     <div class="eyebrow" style="margin-top:24px">Hiring team · ${shown.length}${f === "near" ? " in " + home : ""}</div>
     ${shown.length ? shown.map((p) => card(p)).join("") : `<p class="t-body-14 muted" style="margin-top:8px">No hiring team found for this filter yet. Try the LinkedIn searches below or add someone you found.</p>`}
     ${others.length ? `<div class="row between" style="margin-top:8px"><p class="t-body-14 muted">${others.length} more outside ${home}: ${others.map((p) => `${esc(p.name)} (${esc(p.title === "Recruiter" ? "Recruiter, " + p.where : p.where)})`).join(" and ")}</p>${btn(sh.more ? "Hide" : "Show", { a: "peoplemore" })}</div>${sh.more ? others.map((p) => card(p)).join("") : ""}` : ""}
     <div class="eyebrow" style="margin-top:24px">Find more on LinkedIn · opens in your account</div>
-    ${[["2nd connections at " + co, "2nd connections"], ["University of Washington alumni at " + co, "UW alumni"], ["People who also worked at Outline Systems", "Outline Systems"]].map(([l]) => `<div class="row between" style="padding:12px 0;border-top:1px solid var(--border-default)"><span class="t-body-14">${esc(l)}</span>${j.live ? `<a class="btn ghost" style="text-decoration:none" target="_blank" rel="noopener noreferrer" href="https://www.linkedin.com/search/results/people/?keywords=${encodeURIComponent(l.replace("2nd connections at ", "").replace("People who also worked at ", ""))}">Open ↗</a>` : btn("Open ↗", { a: "toast", v: "Opens a LinkedIn search in your own account (simulated). SeekFolio doesn’t read LinkedIn.", cls: "ghost" })}</div>`).join("")}
+    <p class="t-body-14 muted" style="margin-top:4px">These searches open in your own LinkedIn account in a new tab. SeekFolio does not read LinkedIn and uploads nothing.</p>
+    ${searchLinks(co, background()).map(([l, href]) => `<div class="row between" style="padding:12px 0;border-top:1px solid var(--border-default)"><span class="t-body-14">${esc(l)}</span>${j.live ? `<a class="btn ghost" style="text-decoration:none" target="_blank" rel="noopener noreferrer" href="${esc(href)}">Open ↗</a>` : btn("Open ↗", { a: "toast", v: "Opens a LinkedIn search in your own account (simulated). SeekFolio doesn’t read LinkedIn.", cls: "ghost" })}</div>`).join("")}
     <div style="margin-top:16px">${sh.adding ? `<div class="panel"><div class="t-body-14-m">Add a person</div><input class="fieldbox" style="margin-top:12px" placeholder="Name" aria-label="Name" data-a="addpname" data-input value="${esc(sh.nm || "")}"><input class="fieldbox" style="margin-top:8px" placeholder="Title (optional)" aria-label="Title" data-a="addptitle" data-input value="${esc(sh.tt || "")}"><div class="row" style="margin-top:12px">${btn("Add", { a: "addperson", cls: "primary" })}${btn("Cancel", { a: "addpcancel", cls: "ghost" })}</div></div>` : btn("+ Add a person", { a: "addpstart" })}</div>
     <p class="t-body-14 muted" style="margin-top:24px">Locations are “Based in”, from LinkedIn profiles. Emails come from Hunter and show only when verified.</p></aside></div>`;
 }
@@ -636,7 +623,7 @@ function resumeSheet() {
   return `<div class="scrim right" data-a="closesheet"><aside class="sheet" role="dialog" aria-modal="true" aria-label="Tailored resume preview" data-stop>
     <div class="row between" style="align-items:flex-start"><div><h2 class="t-heading-28">Tailored for ${esc(first)}</h2><p class="t-body-14 muted" style="margin-top:4px">${t.ch.length} changes · Dec 2 · same layout as your original</p></div><button class="btn ghost sm" data-a="closesheet" aria-label="Close">✕</button></div>
     <div style="margin-top:16px">${check(S.tailor.hl, "Highlight changes", "hlchanges", "")}</div>
-    <div class="resume-paper" style="margin-top:12px"><h4>${esc(real() ? "" : "Ritika Jossan")}</h4>${lines.map((l, i) => { const c = t.ch.find((x) => x.line === i); const hl = S.tailor.hl && c && ["accepted", "edited"].includes(chStatus(c)); return `<div class="ln ${hl ? "hl" : ""}">${esc(l)}</div>`; }).join("")}</div>
+    <div class="resume-paper" style="margin-top:12px"><h4>${esc(real() ? "" : "Ritika Jossan")}</h4>${lines.map((l, i) => { const c = changeAt(t.ch, i); const hl = S.tailor.hl && c && ["accepted", "edited"].includes(chStatus(c)); return `<div class="ln ${hl ? "hl" : ""}">${esc(l)}</div>`; }).join("")}</div>
     <div class="row" style="margin-top:16px">${btn("Download PDF", { a: "pdfresume", cls: "primary" })}${btn("Download Word", { a: "dlresume" })}${btn("Edit changes", { a: "editchanges" })}</div>
     <p class="t-body-14 muted" style="margin-top:12px">Saves as “${real() ? "Resume" : "Ritika Jossan – Resume"} – ${esc(j.company)}” in PDF or Word. Upload this file on the company site.</p></aside></div>`;
 }
@@ -646,7 +633,7 @@ const allPeople = (jid) => { const j = anyJob(jid); if (!j) return []; const pp 
 function initCompose(j, p) {
   const first = p.name.split(" ")[0], isApp = S.apps.some((a) => a.id === j.id + "-app");
   const lead = isApp ? `I just applied for the ${j.title} role.` : `I’m planning to apply for the ${j.title} role.`;
-  // For imported people the file only says you're connected, so the draft claims nothing more.
+  // For sample people the draft claims nothing beyond a LinkedIn connection.
   const body = p.imported
     ? `Hi ${first},\n\n${lead} We’re connected on LinkedIn, and I’d value your view of the team. If it feels right, would you be open to a referral or a short chat?\n\nThanks,${signoff()}`
     : p.degree
@@ -721,10 +708,10 @@ function onboarding(step) {
   if (step === "rules") { let f = fitFields().split('<div class="divider" style="margin-top:24px;padding-top:16px"><button')[0];
     f = f.replace('<label class="field-label t-body-14">Salary floor</label>', `<div class="row between t-body-14-m" style="margin-top:16px"><span>Work setup</span></div><div class="row wrap-row" style="gap:16px">${["Remote", "Hybrid", "On-site"].map((k) => check(o.setup[k], k, "onbsetup", k)).join("")}</div><label class="field-label t-body-14">Salary floor</label>`);
     return onbShell("rules", `<h1 class="t-heading-28">What are you looking for?</h1><p class="t-body-15 muted" style="margin-top:8px">These five rules decide which jobs fit. Job titles decide which jobs appear. You can change them any time.</p><section class="panel" style="margin-top:24px">${f}</section>${nav("onb/check", "onb/finding", "Find my matches")}`, { wide: true }); }
-  if (step === "finding") { const items = [[real() ? "Read your details" : "Read your resume", ""], ["Set your fit rules", ""], isDemo() ? ["Searching company job boards", ""] : [`Searching ${BOARDS.length} company job boards`, `Checked ${Math.min(ui.prog * 8, BOARDS.length)} of ${BOARDS.length}`], ["Checking each posting", ""], ...(S.conn ? [["Looking for people you know", ""]] : [])];
+  if (step === "finding") { const items = [[real() ? "Read your details" : "Read your resume", ""], ["Set your fit rules", ""], isDemo() ? ["Searching company job boards", ""] : [`Searching ${BOARDS.length} company job boards`, `Checked ${Math.min(ui.prog * 8, BOARDS.length)} of ${BOARDS.length}`], ["Checking each posting", ""]];
     return onbShell("finding", `<h1 class="t-heading-28">Finding matches…</h1><p class="t-body-15 muted" style="margin-top:8px">This takes a moment. You can leave this page open.</p><section class="panel" style="margin-top:24px">${items.map(([l, sub], i) => `<div class="prog"><span class="dot ${i < ui.prog ? "done" : i === ui.prog ? "now" : ""}">${i < ui.prog ? "✓" : i === ui.prog ? "●" : ""}</span><span class="t-body-15 grow">${l}</span>${i === ui.prog && sub ? `<span class="eyebrow">${sub}</span>` : ""}</div>`).join("")}</section>`); }
   if (step === "ready") { const news = D.JOBS.filter((j) => j.status === "new"), know = news.filter((j) => wayText(j).startsWith("you know")).length;
-    return onbShell("ready", `<h1 class="t-heading-28">You’re set</h1><p class="t-body-15" style="margin-top:8px">We found ${news.length} matches for you, ${esc(pf.name.split(" ")[0])}. All ${news.length} fit your 5 rules. ${noConn() ? "Open any job to see who you already know there." : `${know} of them ${know === 1 ? "has" : "have"} people you know.`}</p>
+    return onbShell("ready", `<h1 class="t-heading-28">You’re set</h1><p class="t-body-15" style="margin-top:8px">We found ${news.length} matches for you, ${esc(pf.name.split(" ")[0])}. All ${news.length} fit your 5 rules. ${real() ? "Open any job to search LinkedIn for people you may know there." : `${know} of them ${know === 1 ? "has" : "have"} people you know.`}</p>
       <div class="stack" style="margin-top:24px">${["kestrel", "tidepool"].map(jobById).map((j) => `<div class="panel"><div class="row" style="gap:16px">${mono(j.mono, j.company)}<div class="grow"><div class="t-heading-16">${esc(j.company)}</div><div class="t-body-14 muted">${esc(j.title)}${wayText(j).startsWith("you know") ? " · " + esc(wayText(j)) : ""}</div></div>${match(j.match)}</div></div>`).join("")}<p class="t-body-14 muted">+ ${news.length - 2} more in your list</p></div>
       <section class="panel" style="margin-top:24px"><h2 class="t-heading-16">How SeekFolio works with you</h2>${promises.map((p) => `<div class="row" style="gap:12px;padding:6px 0"><span class="brand-text">✓</span><span class="t-body-14">${p}</span></div>`).join("")}</section>
       <div style="margin-top:32px">${btn("See my matches →", { a: "nav", v: "jobs", cls: "primary" })}</div>`); }
@@ -759,7 +746,7 @@ function render() {
   const [r, p, p2] = route(); const y = window.scrollY;
   const onb = r === "welcome" || r === "onb";
   if (sync.required() && !onb) { go("welcome"); return; } // an account with no confirmed rules finishes onboarding first
-  if (onb && p === "finding" && !ui.findTimer) { ui.prog = 0; S.liNone = !S.conn; ui.findTimer = setInterval(() => { ui.prog++; if (ui.prog >= (S.conn ? 6 : 5)) { clearInterval(ui.findTimer); ui.findTimer = null; if (route()[1] === "finding") go(real() ? "today" : "onb/ready"); } else render(); }, 700); }
+  if (onb && p === "finding" && !ui.findTimer) { ui.prog = 0; ui.findTimer = setInterval(() => { ui.prog++; if (ui.prog >= 5) { clearInterval(ui.findTimer); ui.findTimer = null; if (route()[1] === "finding") go(real() ? "today" : "onb/ready"); } else render(); }, 700); }
   if (!(onb && p === "finding") && ui.findTimer) { clearInterval(ui.findTimer); ui.findTimer = null; }
   const cur = { today: "today", jobs: "jobs", job: "jobs", message: "jobs", tailor: "jobs", cover: "jobs", live: "jobs", applied: "applied", app: "applied", profile: "profile" }[r] || "today";
   const view = { today: today, jobs: () => live.jobsView(), live: () => live.detailView(p), job: () => jobDetail(p), message: () => compose(p, p2), tailor, cover, applied, app: () => appDetail(p), profile: () => profile(p || S.profileTab) }[r] || today;
@@ -843,13 +830,10 @@ const A = {
   dldata: () => download("seekfolio-data.json", JSON.stringify(S, null, 2), "application/json"),
   delask: () => { ui.modal = { type: "confirm", title: "Delete my data?", body: "This clears saved jobs, applications, resume versions and messages stored in this browser. It can’t be undone.", ok: "Delete my data", act: "reset", id: "" }; render(); },
   onbfile: (el) => { S.onb.file = el.dataset.v; S.onb.err = ""; ui.fromServer = false; render(); },
-  lisample: () => { S.liNone = false; S.compose = null; toast("Sample connections added."); },
-  csvfile: (el) => readConnections(el.files[0]),
   agreeage: () => { const a = agree(); a.age = !a.age; setPendingTerms(a.age && a.terms); render(); },
   agreeterms: () => { const a = agree(); a.terms = !a.terms; setPendingTerms(a.age && a.terms); render(); },
   resumetick: () => { ui.resumeTick = !ui.resumeTick; render(); },
   resumefile: (el) => { const f = el.files[0]; el.value = ""; readResume(f); },
-  delconn: () => { S.conn = null; S.liNone = true; S.compose = null; toast("Imported connections removed."); },
   allknow: () => { ui.sheet.allKnow = true; render(); },
   onbfield: (el) => { S.onb.profile[el.dataset.k] = el.value; sync.pushProfile(S); },
   onbskilldel: (el) => { S.onb.skills = S.onb.skills.filter((x) => x !== el.dataset.v); sync.pushProfile(S); render(); },
@@ -905,7 +889,7 @@ const A = {
 
 const sync = createSync({ api, session, devEmail: DEV_EMAIL });
 const account = createAccount({ esc, btn, check, resumePick, sync, render: () => render(), toast, download, S: () => S, ui: () => ui, navigate: (u) => location.assign(u) });
-const live = createLive({ paged: () => sync.real(), saveSearch: () => account.saveSearchButton(), resumeBar: liveResume, known: imported, way: liveWay, ava, S: () => S, ui: () => ui, render: () => render(), esc, btn, mono, select, fitFields, toast, go, visaOn, setUndo: (fn) => { A._undo = fn; } });
+const live = createLive({ paged: () => sync.real(), saveSearch: () => account.saveSearchButton(), resumeBar: liveResume, way: liveWay, ava, S: () => S, ui: () => ui, render: () => render(), esc, btn, mono, select, fitFields, toast, go, visaOn, setUndo: (fn) => { A._undo = fn; } });
 Object.assign(A, live.actions, account.actions);
 
 const assistant = createAssistant({
@@ -929,7 +913,7 @@ document.addEventListener("click", (e) => {
 document.addEventListener("change", (e) => { const el = e.target.closest("[data-change]"); if (el) A[el.dataset.a]?.(el, e); });
 document.addEventListener("input", (e) => { const el = e.target.closest("[data-input]"); if (el) A[el.dataset.a]?.(el, e); });
 document.addEventListener("dragover", (e) => { if (e.target.closest("[data-drop]")) e.preventDefault(); });
-document.addEventListener("drop", (e) => { const z = e.target.closest("[data-drop]"); if (z) { e.preventDefault(); (z.dataset.drop === "resume" ? readResume : readConnections)(e.dataTransfer.files[0]); } });
+document.addEventListener("drop", (e) => { const z = e.target.closest("[data-drop]"); if (z) { e.preventDefault(); readResume(e.dataTransfer.files[0]); } });
 // Dropdowns close on an outside click or Escape, and move with the arrow keys.
 document.addEventListener("click", (e) => { if (ui.dd && e.target.isConnected && !e.target.closest(".dd")) { ui.dd = null; render(); } });
 document.addEventListener("keydown", (e) => {
