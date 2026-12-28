@@ -13,6 +13,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -143,6 +144,32 @@ public class JobApiController {
                             result.page(), result.jobs())));
         } catch (JsonProcessingException e) {
             throw new IllegalStateException("search response could not be serialised", e);
+        }
+    }
+
+    /** The distinct places of the open postings, for the Country, State and City choices. */
+    @GetMapping("/places")
+    public ResponseEntity<byte[]> places(HttpServletRequest request) {
+        ResponseEntity<byte[]> limited = limited(request);
+        if (limited != null) {
+            return limited;
+        }
+        List<Map<String, Object>> places = snapshot().items().stream().flatMap(item -> Stream.concat(
+                        item.places() == null ? Stream.<Place>empty() : item.places().stream(),
+                        item.countries() == null ? Stream.<Place>empty()
+                                : item.countries().stream().map(country -> new Place(country, null, null))))
+                .distinct().map(place -> {
+                    Map<String, Object> entry = new HashMap<>();
+                    entry.put("country", place.country());
+                    entry.put("region", place.region());
+                    entry.put("city", place.city());
+                    return entry;
+                }).toList();
+        try {
+            return ResponseEntity.ok().cacheControl(CacheControl.noStore()).contentType(MediaType.APPLICATION_JSON)
+                    .body(JSON.writeValueAsBytes(Map.of("places", places)));
+        } catch (JsonProcessingException e) {
+            throw new IllegalStateException("places could not be serialised", e);
         }
     }
 

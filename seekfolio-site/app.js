@@ -905,7 +905,7 @@ const A = {
 
 const sync = createSync({ api, session, devEmail: DEV_EMAIL });
 const account = createAccount({ esc, btn, check, resumePick, sync, render: () => render(), toast, download, S: () => S, ui: () => ui, navigate: (u) => location.assign(u) });
-const live = createLive({ saveSearch: () => account.saveSearchButton(), resumeBar: liveResume, known: imported, way: liveWay, ava, S: () => S, ui: () => ui, render: () => render(), esc, btn, mono, select, fitFields, toast, go, visaOn, setUndo: (fn) => { A._undo = fn; } });
+const live = createLive({ paged: () => sync.real(), saveSearch: () => account.saveSearchButton(), resumeBar: liveResume, known: imported, way: liveWay, ava, S: () => S, ui: () => ui, render: () => render(), esc, btn, mono, select, fitFields, toast, go, visaOn, setUndo: (fn) => { A._undo = fn; } });
 Object.assign(A, live.actions, account.actions);
 
 const assistant = createAssistant({

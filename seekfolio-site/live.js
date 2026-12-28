@@ -173,7 +173,10 @@ export function createLive(h) {
     return `<div class="strip"><div class="eyebrow">Your way in${w.know.length ? " · from your LinkedIn import" : ""}</div><div class="row wrap-row" style="gap:16px;margin-top:8px"><span class="row" style="gap:0">${all.slice(0, 3).map(h.ava).join("")}</span><span class="grow t-body-14">${esc(line)}</span>${btn(`Reach out · ${all.length}`, { a: "people", id: j.id })}</div></div>`;
   }
   const L = { status: "idle", jobs: [], failed: [], at: null, boardCount: null, page: 1, filters: "" };
-  const PER_PAGE = 20;
+  const PER_PAGE = 10;
+  // The Jobs page asks the server for one filtered page. A server without that endpoint (404) leaves `on` false,
+  // and the page filters the whole list itself, as it used to.
+  const R = { on: true, key: null, query: "", status: "idle", total: 0, jobs: [], seen: {}, timer: 0, places: null };
 
   async function load() {
     if (L.status === "loading") return;
@@ -209,7 +212,61 @@ export function createLive(h) {
     return `<p class="t-body-14 muted" style="margin-top:16px" role="status">Loading the posting…</p>`;
   }
 
-  const find = (id) => L.jobs.find((j) => j.id === id) || h.S().liveSaved[id];
+  const find = (id) => L.jobs.find((j) => j.id === id) || R.seen[id] || h.S().liveSaved[id];
+
+  // Signed in against the real server, unless it turned out not to have the endpoint.
+  const serverSide = () => R.on && !!h.paged?.();
+  const number = (text) => { const n = parseInt(text, 10); return Number.isNaN(n) ? null : n; };
+  const chosen = (map) => Object.keys(map).filter((k) => map[k]);
+  const searchBody = (S) => ({
+    titles: chosen(S.titles), q: S.query.trim(), country: S.country, region: S.region, city: S.city,
+    sort: S.liveSort === "Most rules fit" ? "fit" : "newest", page: L.page, pageSize: PER_PAGE,
+    hidden: Object.keys(S.jobState).filter((id) => S.jobState[id] === "hidden"),
+    rules: { level: S.level, years: number(S.exp), location: S.loc, salaryFloor: number(S.salary.replace(/\D/g, "")), skills: chosen(S.skills), sponsorNeeded: !!h.visaOn() },
+  });
+
+  // Asks for the page when what is asked for has changed. Typing in the search box waits for a pause.
+  function wantPage(S) {
+    const body = searchBody(S), key = JSON.stringify(body);
+    if (key === R.key) return;
+    const typing = R.key !== null && body.q !== R.query;
+    R.key = key; R.query = body.q; R.status = "loading";
+    clearTimeout(R.timer);
+    R.timer = setTimeout(() => fetchPage(body, key), typing ? 300 : 0);
+  }
+
+  async function fetchPage(body, key) {
+    try {
+      const d = await api.send("POST", "/api/jobs/search", body);
+      if (key !== R.key) return; // a newer choice is already on its way
+      R.jobs = d.jobs; R.total = d.total; R.status = "ready";
+      for (const j of d.jobs) R.seen[j.id] = j;
+      L.boardCount = Number.isInteger(d.boardCount) ? d.boardCount : null; L.failed = d.failedSources || []; L.at = d.fetchedAt ? new Date(d.fetchedAt) : null;
+      if (d.page !== L.page) { L.page = d.page; R.key = JSON.stringify({ ...body, page: d.page }); }
+    } catch (e) {
+      if (key !== R.key) return;
+      if (e.status === 404 || e.status === 405) R.on = false; else R.status = "error";
+    }
+    h.render();
+  }
+
+  async function loadPlaces() {
+    R.places = [];
+    try {
+      const d = await getJson("/api/jobs/places");
+      R.places = d.places.map((p) => ({ countries: [p.country], places: [p] }));
+    } catch (e) {
+      if (e.status === 404 || e.status === 405) R.on = false; else R.places = null;
+      if (!R.places && R.on) return;
+    }
+    h.render();
+  }
+  // What the place filters choose from: the server's distinct places, or the loaded list.
+  const placed = () => {
+    if (L.status === "ready" || !serverSide()) { ensure(); return L.jobs; }
+    if (!R.places) setTimeout(() => { if (!R.places) loadPlaces(); }, 0);
+    return R.places || [];
+  };
   const initials = (s) => s.slice(0, 2).toUpperCase();
   const ago = (d) => { const a = age(d); return a ? `Posted ${a === "Today" ? "today" : a}` : "Date not stated"; };
   const summary = (f) => [`<span class="ok">✓ ${f.fit} of ${f.rules.length} rules fit</span>`, f.miss ? `<span class="bad">✕ ${f.miss} ${f.miss === 1 ? "doesn’t" : "don’t"}</span>` : "", f.unknown ? `<span class="muted">${f.unknown} not stated</span>` : ""].filter(Boolean).join(" · ");
@@ -242,16 +299,20 @@ export function createLive(h) {
   }
 
   function jobsView() {
-    ensure();
-    const S = h.S(), rows = L.status === "ready" || S.liveTab === "saved" ? filtered() : [];
-    const state = L.status === "idle" || L.status === "loading" ? `<div class="panel" role="status">${"Loading real postings from company job boards…"}</div>`
-      : L.status === "error" ? `<div class="panel"><h3 class="t-heading-16">Couldn’t load live jobs</h3><p class="t-body-14 muted" style="margin-top:8px">Check your internet connection, then try again.</p><div style="margin-top:16px">${btn("Try again", { a: "livereload", cls: "primary" })}</div></div>` : "";
+    const S = h.S(), paged = serverSide() && S.liveTab !== "saved";
+    if (!serverSide()) ensure();
     const filters = JSON.stringify([S.query, S.liveTab, S.liveSort, S.titles, S.level, S.exp, S.loc, S.salary, S.skills, S.auth, S.country, S.region, S.city]);
     if (filters !== L.filters) { L.filters = filters; L.page = 1; }
-    const pages = Math.max(1, Math.ceil(rows.length / PER_PAGE));
-    if (rows.length) L.page = Math.min(L.page, pages); // e.g. after hiding the last job on the last page
-    const list = S.liveTab === "saved" || L.status === "ready"
-      ? rows.slice((L.page - 1) * PER_PAGE, L.page * PER_PAGE).map(card).join("") || `<div class="panel"><h3 class="t-heading-16">${S.liveTab === "saved" ? "Nothing saved yet" : "No postings match"}</h3><p class="t-body-14 muted" style="margin-top:8px">${S.liveTab === "saved" ? "Live jobs you save show up here." : "Your job titles, search or location are hiding every posting."}</p>${S.liveTab === "saved" ? "" : `<div style="margin-top:16px">${btn("Expand filters to view jobs", { a: "liveall", cls: "primary" })}</div>`}</div>`
+    if (paged) wantPage(S);
+    const rows = paged ? R.jobs.map((j) => ({ j, f: fitFor(j, S, h.visaOn()) })) : L.status === "ready" || S.liveTab === "saved" ? filtered() : [];
+    const total = paged ? R.total : rows.length;
+    const status = paged ? (R.status === "loading" && R.jobs.length ? "ready" : R.status) : L.status;
+    const state = status === "idle" || status === "loading" ? `<div class="panel" role="status">${"Loading real postings from company job boards…"}</div>`
+      : status === "error" ? `<div class="panel"><h3 class="t-heading-16">Couldn’t load live jobs</h3><p class="t-body-14 muted" style="margin-top:8px">Check your internet connection, then try again.</p><div style="margin-top:16px">${btn("Try again", { a: "livereload", cls: "primary" })}</div></div>` : "";
+    const pages = Math.max(1, Math.ceil(total / PER_PAGE));
+    if (total && !paged) L.page = Math.min(L.page, pages); // e.g. after hiding the last job on the last page
+    const list = S.liveTab === "saved" || status === "ready"
+      ? (paged ? rows : rows.slice((L.page - 1) * PER_PAGE, L.page * PER_PAGE)).map(card).join("") || `<div class="panel"><h3 class="t-heading-16">${S.liveTab === "saved" ? "Nothing saved yet" : "No postings match"}</h3><p class="t-body-14 muted" style="margin-top:8px">${S.liveTab === "saved" ? "Live jobs you save show up here." : "Your job titles, search or location are hiding every posting."}</p>${S.liveTab === "saved" ? "" : `<div style="margin-top:16px">${btn("Expand filters to view jobs", { a: "liveall", cls: "primary" })}</div>`}</div>`
       : state;
     return `<div class="wrap"><h1 class="t-heading-28">Jobs</h1>
       <p class="t-body-15 muted" style="margin-top:8px">${`Real postings from ${boards() ? boards() + " " : ""}company job boards.`}${L.at ? ` Fetched at ${L.at.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}.` : ""} <button class="link" data-a="livereload">Refresh</button></p>
@@ -261,9 +322,9 @@ export function createLive(h) {
         <button class="btn rules-toggle" data-a="rulestoggle" aria-expanded="${!!h.ui().rulesOpen}">${h.ui().rulesOpen ? "Hide fit rules" : "Edit fit rules"}</button>
         <aside class="panel rules-panel ${h.ui().rulesOpen ? "open" : ""}"><h2 class="t-heading-16" style="margin-bottom:24px">Your fit rules</h2>${h.fitFields()}</aside>
         <section><div class="segmented">${[["all", "All"], ["saved", `Saved · ${Object.keys(S.liveSaved).length}`]].map(([k, l]) => `<button class="tab ${S.liveTab === k ? "active" : ""}" data-a="livetab" data-v="${k}">${l}</button>`).join("")}</div>
-          <p class="t-body-14 muted" style="padding-top:12px">${L.status === "ready" || S.liveTab === "saved" ? `${rows.length} posting${rows.length === 1 ? "" : "s"}. Anything a posting doesn’t say shows as “not stated”.` : ""}</p>
+          <p class="t-body-14 muted" style="padding-top:12px">${status === "ready" || S.liveTab === "saved" ? `${total} posting${total === 1 ? "" : "s"}. Anything a posting doesn’t say shows as “not stated”.` : ""}</p>
           <div class="stack" style="margin-top:16px">${list}</div>
-          ${pager(rows.length, pages)}</section>
+          ${pager(total, pages)}</section>
       </div></div>`;
   }
 
@@ -300,7 +361,7 @@ export function createLive(h) {
   const actions = {
     livehunter: (el) => findTeam(el.dataset.v),
     livecopy: (el) => { navigator.clipboard?.writeText(el.dataset.v); h.toast("Email copied."); },
-    livereload: () => { L.status = "idle"; load(); },
+    livereload: () => { R.key = null; R.places = null; if (serverSide() && h.S().liveTab !== "saved") { R.status = "idle"; h.render(); } else { L.status = "idle"; load(); } },
     // Clears everything that narrows the list. Jobs marked "Not interested" stay hidden.
     liveall: () => { const S = h.S(); Object.keys(S.titles).forEach((t) => { S.titles[t] = false; }); S.query = S.country = S.region = S.city = ""; S.liveTab = "all"; L.page = 1; h.go("jobs"); h.render(); },
     livetab: (el) => { h.S().liveTab = el.dataset.v; h.render(); },
@@ -344,11 +405,11 @@ export function createLive(h) {
   }
   const loadState = () => L.status;
   // Countries among the loaded jobs, for the Country filter in the fit settings.
-  const countries = () => { ensure(); return countryOptions(L.jobs); };
+  const countries = () => countryOptions(placed());
 
   // States of a country, and cities of a state (of the country when no state), for the State and City filters.
-  const regions = (country) => { ensure(); return regionOptions(L.jobs, country); };
-  const cities = (country, region) => { ensure(); return cityOptions(L.jobs, country, region); };
+  const regions = (country) => regionOptions(placed(), country);
+  const cities = (country, region) => cityOptions(placed(), country, region);
 
   return { jobsView, detailView, actions, find, textFor, top, newest, recent, loadState, countries, regions, cities };
 }

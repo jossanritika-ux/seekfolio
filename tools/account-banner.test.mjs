@@ -26,7 +26,7 @@ test("Today: Not now hides it for this visit, still sending nothing", async () =
   location.hash = "#/jobs"; await settle();
   location.hash = "#/today"; await settle();
   assert.equal(banner(), null, "it stays hidden when coming back to Today in the same visit");
-  assert.equal(calls.some((c) => c.method !== "GET"), false);
+  assert.equal(calls.some((c) => c.method !== "GET" && !String(c.path ?? c.url ?? c.key).includes("/api/jobs/search")) /* the search only reads */, false);
 });
 
 test("Settings: when the account cannot be loaded there is a retry that loads it", async () => {
