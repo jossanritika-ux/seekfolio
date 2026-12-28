@@ -53,15 +53,12 @@ class IngestConfiguration {
         return () -> registry.activeBoards().size();
     }
 
-    /** What {@code /api/jobs} reads to name the logo of each posting's company. */
+    /**
+     * What {@code /api/jobs} reads to name the logo of each posting's company: the board table, where a
+     * deployment with no configured boards keeps them, over the configured list.
+     */
     @Bean
-    LogoDomains logoDomains(IngestProperties properties) {
-        Map<String, String> bySource = new HashMap<>();
-        for (Board board : properties.boards()) {
-            if (board.logoDomain() != null) {
-                bySource.put(board.source(), board.logoDomain());
-            }
-        }
-        return bySource::get;
+    LogoDomains logoDomains(IngestProperties properties, BoardRegistry registry, Clock clock) {
+        return new RegistryLogoDomains(properties.boards(), registry, clock);
     }
 }
