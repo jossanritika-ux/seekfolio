@@ -36,8 +36,8 @@ class ProdProfileTest {
             ApiProperties api = context.getBean(ApiProperties.class);
             assertThat(api.corsOrigin()).isEqualTo("https://seekfolio.org");
             assertThat(api.trustForwarded()).isTrue();
-            assertThat(api.rateLimit().burst()).isEqualTo(20);
-            assertThat(api.rateLimit().requestsPerMinute()).isEqualTo(20);
+            assertThat(api.rateLimit().burst()).isEqualTo(60);
+            assertThat(api.rateLimit().requestsPerMinute()).isEqualTo(60);
             assertThat(context.getEnvironment().getProperty("server.address")).isEqualTo("127.0.0.1");
             assertThat(context.getEnvironment().getProperty("server.forward-headers-strategy")).isEqualTo("none");
             assertThat(context.getEnvironment().getProperty("server.port")).isEqualTo("8081");

@@ -33,8 +33,9 @@ seekfolio:
     warm-on-start: true
     # Low on purpose: /api/jobs is about 2.2 MB raw / 0.58 MB gzipped for ~295 jobs (bandwidth budget).
     rate-limit:
-      burst: 20
-      requests-per-minute: 20
+      # Each page turn, filter change and search is a request.
+      burst: 60
+      requests-per-minute: 60
   accounts:
     # REQUIRED, no default: ProdAccountsGuard stops the start-up, naming this variable, when it is unset or
     # is not an https address (for example https://seekfolio.org).

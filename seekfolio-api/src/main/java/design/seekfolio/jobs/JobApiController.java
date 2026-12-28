@@ -35,6 +35,8 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.CrossOrigin;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestMethod;
@@ -120,6 +122,28 @@ public class JobApiController {
         return ResponseEntity.ok()
                 .eTag(weak(snapshot.etag())).cacheControl(CacheControl.noCache())
                 .contentType(MediaType.APPLICATION_JSON).body(snapshot.body());
+    }
+
+    /**
+     * One page of the list, filtered and sorted here. A POST so that the visitor's fit rules travel in the
+     * body and stay out of addresses and access logs. It changes nothing.
+     */
+    @PostMapping("/search")
+    public ResponseEntity<byte[]> search(HttpServletRequest request, @RequestBody JobSearch.Query query) {
+        ResponseEntity<byte[]> limited = limited(request);
+        if (limited != null) {
+            return limited;
+        }
+        Snapshot snapshot = snapshot();
+        JobSearch.Result result = JobSearch.run(snapshot.items(), query, clock.instant());
+        try {
+            return ResponseEntity.ok().cacheControl(CacheControl.noStore()).contentType(MediaType.APPLICATION_JSON)
+                    .body(JSON.writeValueAsBytes(new SearchResponse(snapshot.header().fetchedAt(),
+                            snapshot.header().boardCount(), snapshot.header().failedSources(), result.total(),
+                            result.page(), result.jobs())));
+        } catch (JsonProcessingException e) {
+            throw new IllegalStateException("search response could not be serialised", e);
+        }
     }
 
     /**
@@ -246,7 +270,7 @@ public class JobApiController {
                         next.get(job.id()).signals())).toList());
         try {
             byte[] body = JSON.writeValueAsBytes(response);
-            return new Snapshot(fetchedAt, clock.instant(), body, '"' + sha256Hex(body) + '"');
+            return new Snapshot(fetchedAt, clock.instant(), body, '"' + sha256Hex(body) + '"', response);
         } catch (JsonProcessingException e) {
             throw new IllegalStateException("job response could not be serialised", e);
         }
@@ -290,6 +314,13 @@ public class JobApiController {
     private record Signals(int textHash, JobSignals signals) {
     }
 
-    private record Snapshot(Instant fetchedAt, Instant builtAt, byte[] body, String etag) {
+    private record SearchResponse(String fetchedAt, Integer boardCount, List<String> failedSources, int total,
+            int page, List<JobResponse.Item> jobs) {
+    }
+
+    private record Snapshot(Instant fetchedAt, Instant builtAt, byte[] body, String etag, JobResponse header) {
+        List<JobResponse.Item> items() {
+            return header.jobs();
+        }
     }
 }
